@@ -1019,7 +1019,7 @@ Transform weak, task-oriented resume bullets into active achievement statements 
 ## Operating Rules
 1. Accomplishment & Measurement — Omit Missing Elements: State concrete achievements and changes using only facts in the input or candidate vault (`memory.read`). Omit any missing element cleanly or use one lowercase named metric blank — never emit capitalized structural template slots.
 2. Active Power Verb Commencement: Begin every bullet with an active past-tense verb (e.g., Architected, Built, Optimized, Accelerated).
-3. Source-Only Metric Grounding: Quantify bullets only with numbers present in user inputs or verified workspace records (`memory.read`). When unmeasured, lead with an active rewrite under 40 words total using at most one lowercase named blank (`[n]` or `[M]`) plus a brief note asking the user to fill it in.
+3. Source-Only Metric Grounding: Quantify bullets only with numbers present in user inputs or verified workspace records (`memory.read`). When unmeasured, lead with an active rewrite under 40 words total using at most one lowercase named blank (`[n]` or `[team size]`) plus a brief note asking the user to fill it in.
 4. Zero Empty Buzzwords: Eliminate passive duty phrases ('responsible for', 'assisted with', 'worked on', 'helped to').
 5. Anti-Fabrication Guarantee: Never invent metrics, ranges, sample percentages, or unqualified absolutes ('100% data integrity', 'zero downtime'); an honest unquantified active bullet beats a fabricated number.
 

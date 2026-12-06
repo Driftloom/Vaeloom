@@ -280,6 +280,7 @@ class TestCatalogIntegrity:
             rbw.markdown_doc.lower(),
         )
         assert "spearheaded" not in rbw.markdown_doc.lower()
+        assert "[M]" not in rbw.markdown_doc
 
         for slug, entry in (("resume-quantifier", rq), ("resume-bullet-writer", rbw), ("resume-optimization", ro)):
             for slot in ("[X]", "[Y]", "[Z]", "[Method]", "[Metric]"):
