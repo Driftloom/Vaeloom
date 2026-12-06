@@ -160,6 +160,15 @@ def test_header_authenticated_request_is_not_csrf_reachable():
     with_api_key = _FakeRequest(headers={"X-API-Key": "vael_x"})
     assert has_explicit_credential(with_api_key) is True
 
+    # Basic is not explicit: auth falls back to the cookie for non-Bearer
+    # schemes, so this request is cookie-authenticated and CSRF-reachable.
+    with_basic = _FakeRequest(
+        headers={"Authorization": "Basic dXNlcjpwYXNz"},
+        cookies={ACCESS_COOKIE: "a"},
+    )
+    assert has_explicit_credential(with_basic) is False
+    assert is_cookie_authenticated(with_basic) is True
+
     # No credential at all. `is_cookie_authenticated` is False because there is
     # no cookie, but the CSRF middleware still challenges it, so the predicate
     # is not the decision on its own.
@@ -272,19 +281,18 @@ async def test_bearer_authenticated_mutation_is_not_csrf_challenged(csrf_client)
 
 
 @pytest.mark.asyncio
-async def test_bearer_mutation_is_still_csrf_challenged(csrf_only_client):
-    """The bearer exemption applies to refresh only, not to the whole API.
+async def test_bearer_mutation_is_not_csrf_challenged(csrf_only_client):
+    """Bearer is not an ambient credential, so CSRF does not apply to it.
 
-    The pre-existing posture is that every mutating request presents a CSRF
-    token regardless of how it authenticates. This test pins that down so a
-    future change cannot quietly widen the refresh exemption into a blanket one,
-    which would be a real reduction in coverage.
+    A0.1 narrows the exemption to explicit header credentials. This test pins
+    the positive direction; the cookie and Basic negative controls below prove
+    the exemption did not widen to ambient credentials.
     """
     resp = await csrf_only_client.post(
         "/mutate", headers={"Authorization": "Bearer some-token"}
     )
-    assert resp.status_code == 403, (
-        "a bearer-authenticated mutation must still require a CSRF token; "
+    assert resp.status_code == 200, (
+        "a bearer-authenticated mutation must skip the double-submit check; "
         f"got {resp.status_code}"
     )
 

@@ -54,6 +54,33 @@ class TestCSRFMiddleware:
         assert result.status_code == 200
 
     @pytest.mark.asyncio
+    async def test_scim_protocol_prefix_still_skips_csrf(self):
+        app = MagicMock()
+        middleware = CSRFMiddleware(app)
+        request = MagicMock(spec=Request)
+        request.url.path = "/scim/v2/Users"
+        request.method = "POST"
+        request.headers = {}
+        request.cookies = {"session": "cookie"}
+        call_next = AsyncMock(return_value=Response())
+        result = await middleware.dispatch(request, call_next)
+        assert result.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_scim_token_minting_is_not_exempt(self):
+        """A0.4: the management endpoint under /scim is cookie-reachable."""
+        app = MagicMock()
+        middleware = CSRFMiddleware(app)
+        request = MagicMock(spec=Request)
+        request.url.path = "/scim/tokens"
+        request.method = "POST"
+        request.headers = {}
+        request.cookies = {"session": "cookie"}
+        call_next = AsyncMock(return_value=Response())
+        result = await middleware.dispatch(request, call_next)
+        assert result.status_code == 403
+
+    @pytest.mark.asyncio
     async def test_skips_xhr_requests(self):
         """XHR bypass was removed as security fix (FIND-CSRF-001). XHR now requires CSRF token."""
         app = MagicMock()
@@ -68,7 +95,8 @@ class TestCSRFMiddleware:
         assert result.status_code == 403
 
     @pytest.mark.asyncio
-    async def test_api_key_requests_still_require_csrf(self):
+    async def test_api_key_requests_skip_csrf(self):
+        """X-API-Key is caller-set, so it is CSRF-immune (A0.1)."""
         app = MagicMock()
         middleware = CSRFMiddleware(app)
         request = MagicMock(spec=Request)
@@ -76,6 +104,39 @@ class TestCSRFMiddleware:
         request.method = "POST"
         request.headers = {"X-API-Key": "some-api-key"}
         request.cookies = {}
+        call_next = AsyncMock(return_value=Response())
+        result = await middleware.dispatch(request, call_next)
+        assert result.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_bearer_requests_skip_csrf(self):
+        """Authorization: Bearer is caller-set, so it is CSRF-immune (A0.1)."""
+        app = MagicMock()
+        middleware = CSRFMiddleware(app)
+        request = MagicMock(spec=Request)
+        request.url.path = "/api/v1/test"
+        request.method = "POST"
+        request.headers = {"Authorization": "Bearer abc.def.ghi"}
+        request.cookies = {}
+        call_next = AsyncMock(return_value=Response())
+        result = await middleware.dispatch(request, call_next)
+        assert result.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_basic_auth_with_cookie_still_requires_csrf(self):
+        """Negative control: auth falls back to the cookie for non-Bearer schemes.
+
+        If the exemption accepted any Authorization header, `Basic ...` plus a
+        victim's session cookie would skip CSRF and still authenticate via the
+        cookie.
+        """
+        app = MagicMock()
+        middleware = CSRFMiddleware(app)
+        request = MagicMock(spec=Request)
+        request.url.path = "/api/v1/test"
+        request.method = "POST"
+        request.headers = {"Authorization": "Basic dXNlcjpwYXNz"}
+        request.cookies = {"vaeloom.accessToken": "cookie-value"}
         call_next = AsyncMock(return_value=Response())
         result = await middleware.dispatch(request, call_next)
         assert result.status_code == 403

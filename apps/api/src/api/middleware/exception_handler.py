@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..config import settings
+from ..errors import ERROR_REGISTRY, default_code_for_status, docs_url_for, get_error_spec
 
 logger = logging.getLogger(__name__)
 
@@ -19,18 +20,21 @@ ERROR_TYPE_BASE = "https://api.vaeloom.app/errors"
 #: and legacy detail keys are preserved — so this is wire-compatible.
 PROBLEM_MEDIA_TYPE = "application/problem+json"
 
-_STATUS_TITLES = {
-    400: ("bad-request", "Bad Request"),
-    401: ("unauthorized", "Unauthorized"),
-    403: ("forbidden", "Forbidden"),
-    404: ("not-found", "Not Found"),
-    409: ("conflict", "Conflict"),
-    413: ("payload-too-large", "Payload Too Large"),
-    422: ("validation-error", "Validation Error"),
-    429: ("rate-limited", "Too Many Requests"),
-    500: ("internal-error", "Internal Server Error"),
-    503: ("unavailable", "Service Unavailable"),
-}
+
+def request_id_for(request: Request | None) -> str:
+    """The request id that is also sent as ``X-Request-ID``.
+
+    CorrelationIDMiddleware sets ``request.state.correlation_id`` before the
+    CSRF/Auth middleware run and mirrors it to ``X-Request-ID`` on the response.
+    Handlers use the same value; when a request bypassed the middleware (unit
+    tests, direct handler calls) a fresh UUID keeps the contract non-null.
+    """
+    if request is not None:
+        with contextlib.suppress(Exception):
+            rid = getattr(request.state, "correlation_id", None)
+            if rid:
+                return str(rid)
+    return str(uuid.uuid4())
 
 
 def problem_envelope(
@@ -38,23 +42,28 @@ def problem_envelope(
     message: object,
     details: object = None,
     request: Request | None = None,
+    code: str | None = None,
 ) -> dict:
-    """RFC 7807 superset envelope (Loop 3).
+    """The one product error envelope (A0.2 / §36.8).
 
-    Adds stable ``type``/``title``/``status``/``instance`` fields WITHOUT
-    removing the existing ``success``/``error`` shape — the web client parses
-    ``error.message``/``detail`` today, so this is purely additive. See
-    ``docs/backend/error-contract.md`` for the migration path.
+    ``error.code`` is a stable snake_case string from ``api.errors``;
+    ``request_id`` and ``docs_url`` are always present. ``success`` and
+    ``error.message``/``error.details`` remain for existing clients, and the
+    handlers keep adding the legacy top-level ``detail``.
     """
-    slug, title = _STATUS_TITLES.get(status_code, ("error", "Error"))
+    resolved_code = code or default_code_for_status(status_code)
+    spec = get_error_spec(resolved_code)
+    title = spec.title if resolved_code in ERROR_REGISTRY else "Error"
     body: dict = {
         "success": False,
         "error": {
-            "code": status_code,
+            "code": resolved_code,
             "message": message,
             "details": details,
+            "request_id": request_id_for(request),
+            "docs_url": docs_url_for(resolved_code),
         },
-        "type": f"{ERROR_TYPE_BASE}/{slug}",
+        "type": f"{ERROR_TYPE_BASE}/{resolved_code.replace('_', '-')}",
         "title": title,
         "status": status_code,
     }
@@ -64,24 +73,53 @@ def problem_envelope(
     return body
 
 
+def _exc_code_and_details(exc: StarletteHTTPException) -> tuple[str | None, object]:
+    """Extract an explicit code/details from an exception, if it carries them.
+
+    Two supported forms:
+    - ``ApiError``: attributes ``code`` / ``details``.
+    - ``HTTPException(detail={"code": ..., "message": ..., "details": ...})``:
+      services that must not import the dependency layer can still name a code.
+    """
+    code = getattr(exc, "code", None)
+    details = getattr(exc, "details", None)
+    detail = exc.detail
+    if isinstance(detail, dict) and "code" in detail:
+        code = detail.get("code") or code
+        details = detail.get("details", details)
+    return code, details
+
+
+def _exc_message(exc: StarletteHTTPException) -> object:
+    if isinstance(exc.detail, dict) and "code" in exc.detail:
+        return exc.detail.get("message") or exc.detail.get("detail") or get_error_spec(
+            str(exc.detail.get("code"))
+        ).title
+    return exc.detail
+
+
 async def unified_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     # Preserve the legacy top-level ``detail`` key. ``denial()`` and
     # ``validation_exception_handler()`` both do this, and the web client parses
     # ``detail``; omitting it here made every HTTPException 4xx/5xx report
     # ``detail: undefined`` even though the envelope carried ``error.message``.
+    code, details = _exc_code_and_details(exc)
+    message = _exc_message(exc)
+    body = problem_envelope(exc.status_code, message, details, request, code=code)
     return JSONResponse(
         status_code=exc.status_code,
-        content={
-            **problem_envelope(exc.status_code, exc.detail, None, request),
-            "detail": exc.detail,
-        },
+        content={**body, "detail": message},
         media_type=PROBLEM_MEDIA_TYPE,
+        headers={"X-Request-ID": body["error"]["request_id"]},
     )
 
 
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    """422s in the same envelope (FastAPI's default ``{"detail": [...]}`` shape
-    is preserved verbatim under ``detail`` for backward compatibility).
+    """422s in the same envelope.
+
+    FastAPI's default ``{"detail": [...]}`` shape is preserved verbatim under
+    ``detail`` for backward compatibility. Field errors additionally land in
+    ``error.details.fields`` (§36.8 rule 9).
 
     Pydantic v2 error dicts carry ``ctx.error`` (an exception instance) which
     is not JSON-serializable — stringify the context so the handler itself
@@ -91,16 +129,15 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
     raw_errors = exc.errors()
     try:
-        details = _json.loads(_json.dumps(raw_errors, default=str))
+        fields = _json.loads(_json.dumps(raw_errors, default=str))
     except Exception:
-        details = [{"msg": str(e)} for e in raw_errors]
+        fields = [{"msg": str(e)} for e in raw_errors]
+    body = problem_envelope(422, "Validation failed", {"fields": fields}, request)
     return JSONResponse(
         status_code=422,
-        content={
-            **problem_envelope(422, "Validation failed", details, request),
-            "detail": details,
-        },
+        content={**body, "detail": fields},
         media_type=PROBLEM_MEDIA_TYPE,
+        headers={"X-Request-ID": body["error"]["request_id"]},
     )
 
 
@@ -109,21 +146,23 @@ def denial(
     detail: str,
     request: Request | None = None,
     headers: dict | None = None,
+    code: str | None = None,
+    details: object = None,
 ) -> JSONResponse:
-    """Middleware denial with the same envelope (Loop 3).
+    """Middleware denial with the same envelope (Loop 3 + A0.2).
 
     Middleware short-circuits before exception handlers, so denials here build
     the envelope directly. Legacy ``detail`` key is preserved verbatim —
     clients parsing ``detail`` keep working. Pass-through ``headers`` keeps
     Retry-After / X-IP-Allowlist behavior intact.
     """
+    body = problem_envelope(status_code, detail, details, request, code=code)
+    response_headers = dict(headers or {})
+    response_headers.setdefault("X-Request-ID", body["error"]["request_id"])
     return JSONResponse(
         status_code=status_code,
-        content={
-            **problem_envelope(status_code, detail, None, request),
-            "detail": detail,
-        },
-        headers=headers,
+        content={**body, "detail": detail},
+        headers=response_headers,
         media_type=PROBLEM_MEDIA_TYPE,
     )
 
@@ -158,21 +197,27 @@ async def llm_provider_exception_handler(request: Request, exc: Exception) -> JS
         exc,
     )
     detail = "LLM provider unavailable"
+    body = problem_envelope(
+        503, detail, str(exc)[:500], request, code="service_unavailable"
+    )
     return JSONResponse(
         status_code=503,
-        content={
-            **problem_envelope(503, detail, str(exc)[:500], request),
-            "detail": detail,
-        },
+        content={**body, "detail": detail},
         media_type=PROBLEM_MEDIA_TYPE,
+        headers={"X-Request-ID": body["error"]["request_id"]},
     )
 
 
 async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     correlation_id = getattr(request.state, "correlation_id", None) or str(uuid.uuid4())
     logger.exception("Unhandled exception  correlation_id=%s  path=%s  method=%s", correlation_id, request.url.path, request.method)
-    error = problem_envelope(500, "Internal server error", None, request)
+    error = problem_envelope(500, "Internal server error", None, request, code="internal_error")
     # Only leak the correlation_id in non-production (debug) mode (FIND-SEC-015).
     if getattr(settings, "debug", False):
         error["error"]["correlation_id"] = correlation_id
-    return JSONResponse(status_code=500, content=error, media_type=PROBLEM_MEDIA_TYPE)
+    return JSONResponse(
+        status_code=500,
+        content={**error, "detail": "Internal server error"},
+        media_type=PROBLEM_MEDIA_TYPE,
+        headers={"X-Request-ID": error["error"]["request_id"]},
+    )

@@ -164,8 +164,13 @@ def has_explicit_credential(request: Request) -> bool:
     the browser's ambient credential handling, so a cross-site attacker cannot
     make a victim's browser include them. This is what distinguishes the SDK and
     CLI from a browser session.
+
+    Only ``Bearer …`` qualifies: the auth middleware falls back to the session
+    cookie for any other scheme, so treating ``Basic …`` as explicit would
+    describe the request as header-authenticated when it is in fact
+    cookie-authenticated.
     """
-    if request.headers.get("Authorization"):
+    if request.headers.get("Authorization", "").startswith("Bearer "):
         return True
     return bool(request.headers.get("X-API-Key"))
 
