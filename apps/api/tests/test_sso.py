@@ -109,7 +109,15 @@ class TestSSO:
         s = Settings(sso_providers='{"google":{"issuer":"https://accounts.google.com","client_id":"id","client_secret":"secret"}}')
         assert s.sso_providers["google"]["client_id"] == "id"
 
-    async def test_sso_provider_config_empty(self):
+    async def test_sso_provider_config_empty(self, monkeypatch):
+        # `SSO_PROVIDERS` is read from the process environment by
+        # pydantic-settings, and a developer workstation's `.env` normally
+        # carries a populated provider map (real Google/Microsoft client
+        # credentials). This test asserts the *default* -- no configured
+        # provider -- so the environment variable must be cleared first.
+        # Without this the test only passes on a machine with no `.env`,
+        # which is CI and nothing else.
+        monkeypatch.delenv("SSO_PROVIDERS", raising=False)
         from api.config import Settings
         s = Settings()
         assert s.sso_providers == {}

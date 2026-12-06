@@ -1,14 +1,17 @@
 """
-Dead for MVP — tested in isolation, not wired to any router.
+SAML 2.0 service-provider helpers.
 
-`services/sso.py:137` SAMLSSOProvider stub is the runtime path (raises NotImplementedError
-and is excluded from get_sso_provider map). This file `services/saml.py` is a real
-`signxml` SAML implementation kept for ENT track, covered by `tests/test_saml.py` but
-intentionally not imported by `routers/auth.py`. Enable by importing into
-`sso.py` map when `SAML_IDP_METADATA_URL` + IdP is provisioned.
+The router (`routers/auth.py` ``/auth/saml/*``) is the runtime path: the SP
+mints a one-time request id, the callback verifies the signed assertion, checks
+``Destination`` and ``InResponseTo``, consumes the request id, and binds JIT
+users to a verified tenant. This module does the XML parsing, signature
+verification, and attribute extraction; it makes no database calls.
+
+``services/sso.py`` remains the OAuth/OIDC factory and does not include SAML.
 """
 import base64
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -23,6 +26,100 @@ DSIG_NS = "http://www.w3.org/2000/09/xmldsig#"
 
 class SAMLValidationError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class SAMLResponseEnvelope:
+    """The parts of a SAML ``Response`` the SP must check besides the assertion.
+
+    ``InResponseTo`` and ``Destination`` live on the protocol response, not the
+    assertion, so ``parse_saml_response`` alone cannot enforce them.
+    """
+
+    response: ET.Element
+    assertion: ET.Element
+
+    @property
+    def in_response_to(self) -> str | None:
+        value = self.response.get("InResponseTo")
+        return value.strip() if value else None
+
+    @property
+    def destination(self) -> str | None:
+        value = self.response.get("Destination")
+        return value.strip() if value else None
+
+    def subject_confirmation_in_response_to(self) -> list[str]:
+        """Every ``SubjectConfirmationData/@InResponseTo`` in the assertion.
+
+        When present these are inside the signed assertion, so they are the
+        strongest form of the binding. The SP requires agreement with the
+        response-level value rather than choosing one.
+        """
+        return [
+            el.get("InResponseTo").strip()
+            for el in self.assertion.findall(
+                f".//{{{SAML_XMLNS}}}SubjectConfirmationData"
+            )
+            if el.get("InResponseTo")
+        ]
+
+
+def parse_response_envelope(saml_response: str) -> SAMLResponseEnvelope:
+    """Decode a base64 SAML response into its response and assertion elements."""
+    try:
+        raw = base64.b64decode(saml_response, validate=True)
+        root = ET.fromstring(raw)
+    except Exception as exc:  # base64, XML, and encoding failures alike
+        raise SAMLValidationError(f"Failed to parse SAML response: {exc}") from exc
+
+    if root.tag != f"{{{SAML_PROTOCOL}}}Response":
+        raise SAMLValidationError("Root element is not a SAML Response")
+    assertion = root.find(f".//{{{SAML_XMLNS}}}Assertion")
+    if assertion is None:
+        raise SAMLValidationError("No Assertion found in SAML Response")
+    return SAMLResponseEnvelope(response=root, assertion=assertion)
+
+
+def validate_request_binding(
+    envelope: SAMLResponseEnvelope,
+    *,
+    expected_destination: str,
+) -> str:
+    """Enforce ``InResponseTo`` and ``Destination`` and return the bound id.
+
+    The canonical request id is the one inside ``SubjectConfirmationData`` —
+    that element is covered by the assertion signature. The response-level
+    ``InResponseTo`` is not signed, so on its own an attacker could point a
+    captured assertion at a different request id. Requiring agreement closes
+    that gap. A response without SubjectConfirmation is rejected: this SP only
+    accepts the Web SSO profile.
+    """
+    confirmation_values = envelope.subject_confirmation_in_response_to()
+    if not confirmation_values:
+        raise SAMLValidationError(
+            "SAML assertion is missing SubjectConfirmationData InResponseTo"
+        )
+    unique_values = set(confirmation_values)
+    if len(unique_values) != 1:
+        raise SAMLValidationError("SAML SubjectConfirmation carries conflicting request ids")
+    signed_request_id = unique_values.pop()
+
+    in_response_to = envelope.in_response_to
+    if not in_response_to:
+        raise SAMLValidationError("SAML Response is missing InResponseTo")
+    if in_response_to != signed_request_id:
+        raise SAMLValidationError(
+            "SAML Response InResponseTo does not match the signed assertion"
+        )
+
+    destination = envelope.destination
+    if not destination:
+        raise SAMLValidationError("SAML Response is missing Destination")
+    if destination != expected_destination:
+        raise SAMLValidationError("SAML Response Destination does not match this SP")
+
+    return signed_request_id
 
 
 def _signxml_available() -> bool:

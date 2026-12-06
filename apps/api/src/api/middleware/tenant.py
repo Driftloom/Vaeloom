@@ -131,7 +131,14 @@ async def check_user_workspace_access(session: AsyncSession, workspace_id: str, 
             pass
 
     res = await session.execute(stmt)
-    return res.scalar_one_or_none() is not None
+    # This is an EXISTENCE check, not a single-row fetch. The outer join to
+    # ``workspace_users`` returns one row per membership, and the owner
+    # matches on the ``Workspace.user_id`` branch for EVERY membership row,
+    # so a workspace with two members matched the owner twice. Demanding
+    # exactly one row raised MultipleResultsFound and answered 500 to the
+    # owner of every workspace that had a second member -- which is exactly
+    # what accepting an invitation creates.
+    return res.first() is not None
 
 
 class TenantMiddleware(BaseHTTPMiddleware):
@@ -193,6 +200,42 @@ class TenantMiddleware(BaseHTTPMiddleware):
                 )
         else:
             tenant_id = None
+
+        # A4 — tenant status gate. A suspended tenant must stop serving
+        # traffic immediately, including to access tokens minted before the
+        # suspension. The middleware is the one place every authenticated
+        # request passes through, so the check lives here; login and refresh
+        # have their own checks because they are pre-auth paths this
+        # middleware skips.
+        if tenant_id:
+            from ..services.tenant_status import (
+                is_tenant_lifecycle_admin_path,
+                resolve_tenant_gate_state,
+            )
+
+            if not is_tenant_lifecycle_admin_path(path):
+                sf_status = self.session_factory
+                if sf_status is None:
+                    from ..database import async_session_factory as _default_factory
+
+                    sf_status = _default_factory
+                async with sf_status() as status_session:
+                    gate = await resolve_tenant_gate_state(status_session, tenant_id)
+                # The plan and entitlements travel with the status: the tenant
+                # rate limiter (A6) needs them, and this is the same row.
+                request.state.tenant_status = gate.status
+                request.state.tenant_plan = gate.plan
+                request.state.tenant_settings = gate.settings
+                if (gate.status or "").strip().upper() != "ACTIVE":
+                    from .exception_handler import denial as _denial
+
+                    return _denial(
+                        403,
+                        "This tenant is suspended. Contact your administrator.",
+                        request,
+                        code="tenant_suspended",
+                        details={"tenant_id": tenant_id},
+                    )
 
         # Authoritative Workspace Identity (P0):
         # Client-supplied workspace ID (header, path, or query param) is NEVER authoritative by itself.

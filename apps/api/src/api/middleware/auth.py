@@ -45,6 +45,15 @@ PUBLIC_PREFIXES = frozenset({
     "/scim",
 })
 
+# A public prefix can still contain endpoints that are not part of the public
+# protocol it serves. SCIM clients authenticate with a SCIM bearer token, but
+# the endpoint that *issues* those tokens is a tenant-admin operation and must
+# see the normal product auth. Exact paths only: adding a suffix here must not
+# open a prefix.
+PUBLIC_PREFIX_EXCEPTIONS = frozenset({
+    "/scim/tokens",
+})
+
 # External webhook senders (GitHub/Stripe-style) authenticate with per-connector
 # HMAC signatures, not user JWTs. The inbound-webhook route performs full HMAC
 # verification itself, so the middleware lets signature-bearing requests through
@@ -55,6 +64,44 @@ _WEBHOOK_HMAC_HEADERS = ("x-hub-signature-256", "x-webhook-signature")
 
 def _carries_webhook_signature(request: Request) -> bool:
     return any(request.headers.get(header) for header in _WEBHOOK_HMAC_HEADERS)
+
+
+def extract_api_key_credential(request: Request) -> str | None:
+    """Return the API key presented on the request, or ``None``.
+
+    One definition, used by the auth path and by both rate limiters, so the
+    rules cannot drift: a key is only an API key when it is presented in the
+    ``X-API-Key`` slot (never in ``Authorization``, where a Bearer value
+    belongs) or as a ``Bearer vael_…`` value, and only when it has the
+    ``vael_`` prefix and is long enough to be a real key.
+
+    The shape gate is not cosmetic: it keeps a malformed header off the
+    database lookup path entirely.
+    """
+    headers = getattr(request, "headers", None)
+    if headers is None:
+        return None
+
+    api_key_raw = headers.get("X-API-Key")
+    auth_header = headers.get("Authorization", "")
+    if not isinstance(auth_header, str):
+        auth_header = ""
+
+    if not isinstance(api_key_raw, str) or not api_key_raw.strip():
+        api_key_raw = None
+    if isinstance(api_key_raw, str) and api_key_raw.startswith("Bearer "):
+        # Wrong slot: Authorization values (incl. test mocks returning one
+        # string for every header) must not enter the API-key DB lookup.
+        api_key_raw = None
+    if isinstance(api_key_raw, str) and (
+        not api_key_raw.startswith("vael_") or len(api_key_raw) < 20
+    ):
+        # Shape gate: real keys are vael_<32B64> (len >= 40). Anything else
+        # cannot match a stored prefix — skip the DB round-trip entirely.
+        api_key_raw = None
+    if not api_key_raw and auth_header.startswith("Bearer vael_"):
+        api_key_raw = auth_header.removeprefix("Bearer ").strip()
+    return api_key_raw
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -69,7 +116,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if path in PUBLIC_PATHS:
             return await call_next(request)
         for prefix in PUBLIC_PREFIXES:
-            if path.startswith(prefix):
+            if path.startswith(prefix) and path not in PUBLIC_PREFIX_EXCEPTIONS:
                 return await call_next(request)
 
         if (
@@ -86,24 +133,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # Check for X-API-Key header or Bearer vael_ key. isinstance guards:
         # header values must be str — anything else (mocks, ASGI edge cases)
         # falls through to the standard Bearer path instead of hitting the DB.
-        api_key_raw = request.headers.get("X-API-Key")
+        api_key_raw = extract_api_key_credential(request)
         auth_header = request.headers.get("Authorization", "")
-        if not isinstance(api_key_raw, str) or not api_key_raw.strip():
-            api_key_raw = None
-        if isinstance(api_key_raw, str) and api_key_raw.startswith("Bearer "):
-            # Wrong slot: Authorization values (incl. test mocks returning one
-            # string for every header) must not enter the API-key DB lookup.
-            api_key_raw = None
-        if isinstance(api_key_raw, str) and (
-            not api_key_raw.startswith("vael_") or len(api_key_raw) < 20
-        ):
-            # Shape gate: real keys are vael_<32B64> (len >= 40). Anything else
-            # cannot match a stored prefix — skip the DB round-trip entirely.
-            api_key_raw = None
         if not isinstance(auth_header, str):
             auth_header = ""
-        if not api_key_raw and auth_header.startswith("Bearer vael_"):
-            api_key_raw = auth_header.removeprefix("Bearer ").strip()
 
         if api_key_raw:
             from datetime import UTC, datetime
@@ -144,6 +177,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 }
                 request.state.user_id = user_id
                 request.state.tenant_id = tenant_id
+                # The key is now a validated identity. The rate limiter uses
+                # this marker to give the key its own budget instead of the
+                # user's: an API key is a separate caller, not the member who
+                # created it.
+                request.state.api_key_id = str(matched_key.id)
+                request.state.auth_via = "api_key"
                 return await call_next(request)
 
         # HttpOnly session cookie (GAP-AUTH-01). The browser client cannot read

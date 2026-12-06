@@ -10,6 +10,42 @@ from api.config import settings
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.fixture
+async def admin_headers(db_session):
+    """JWT for a user holding a real admin membership row (D-061).
+
+    Authorization no longer reads ``roles``/``realm_access`` from the token, so
+    the identity must exist in the database with an admin membership. The token
+    deliberately omits ``tenant_id``: several IAM tests assert the 400 that a
+    tenant-less admin still gets from the handler.
+    """
+    from api.models.schema import User, Workspace, WorkspaceUser
+
+    user_id = uuid.uuid4()
+    user = User(
+        id=user_id,
+        email=f"iam-admin-{user_id.hex[:8]}@test.com",
+        display_name="IAM Admin",
+        status="ACTIVE",
+    )
+    workspace = Workspace(user_id=user_id, name="IAM Admin Workspace")
+    db_session.add_all([user, workspace])
+    await db_session.flush()
+    db_session.add(WorkspaceUser(workspace_id=workspace.id, user_id=user_id, role="admin"))
+    await db_session.flush()
+
+    token = jwt.encode(
+        {
+            "sub": str(user_id),
+            "email": user.email,
+            "exp": datetime.now(timezone.utc) + timedelta(hours=1),
+        },
+        settings.jwt_secret,
+        algorithm=settings.jwt_algorithm,
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
 class TestIAM:
     async def _auth_header(self, client: AsyncClient) -> dict:
         res = await client.post("/api/v1/auth/signup", json={
@@ -103,8 +139,8 @@ class TestIAM:
             return res.json()["id"]
         return None
 
-    async def test_list_users(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_list_users(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         res = await client.get("/api/v1/iam/users", headers=headers)
         assert res.status_code == 400
 
@@ -122,8 +158,11 @@ class TestIAM:
         test_app.dependency_overrides[get_db] = override_get_db
 
         async def auth_admin():
-            return {"sub": "test-user", "tenant_id": "test-tenant", "roles": ["admin"]}
+            return {"sub": "test-user", "tenant_id": "test-tenant"}
         test_app.dependency_overrides[get_current_user] = auth_admin
+
+        from api.dependencies import get_membership_roles
+        test_app.dependency_overrides[get_membership_roles] = lambda: ["admin"]
 
         from httpx import AsyncClient, ASGITransport
         transport = ASGITransport(app=test_app)
@@ -132,15 +171,15 @@ class TestIAM:
             assert res.status_code == 200
             assert "items" in res.json()
 
-    async def test_update_user_not_found(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_update_user_not_found(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         res = await client.put(f"/api/v1/iam/users/{uuid.uuid4()}", json={
             "display_name": "Nope",
         }, headers=headers)
         assert res.status_code == 404
 
-    async def test_get_user(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_get_user(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         created = await client.post("/api/v1/iam/users", json={
             "email": "iam-existing@test.com",
             "display_name": "IAM User",
@@ -152,20 +191,20 @@ class TestIAM:
         assert res.status_code == 200
         assert res.json()["email"] == "iam-existing@test.com"
 
-    async def test_get_user_not_found(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_get_user_not_found(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         res = await client.get(f"/api/v1/iam/users/{uuid.uuid4()}", headers=headers)
         assert res.status_code == 404
 
-    async def test_create_user(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_create_user(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         user = await self._create_user(client, headers, email="create-test@test.com")
         assert "id" in user
         assert user["email"] == "create-test@test.com"
         assert user["active"] is True
 
-    async def test_update_user(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_update_user(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         user = await self._create_user(client, headers)
         uid = user["id"]
         res = await client.put(f"/api/v1/iam/users/{uid}", json={
@@ -174,24 +213,24 @@ class TestIAM:
         assert res.status_code == 200
         assert res.json()["display_name"] == "Updated Name"
 
-    async def test_deactivate_user(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_deactivate_user(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         user = await self._create_user(client, headers)
         uid = user["id"]
         res = await client.delete(f"/api/v1/iam/users/{uid}", headers=headers)
         assert res.status_code == 204
 
-    async def test_deactivate_nonexistent_user(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_deactivate_nonexistent_user(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         res = await client.delete(f"/api/v1/iam/users/{uuid.uuid4()}", headers=headers)
         assert res.status_code == 404
 
-    async def test_iam_requires_auth(self, client: AsyncClient):
+    async def test_iam_requires_auth(self, client: AsyncClient, admin_headers):
         res = await client.get("/api/v1/iam/users")
         assert res.status_code == 401
 
-    async def test_assign_roles(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_assign_roles(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         user = await self._create_user(client, headers)
         uid = user["id"]
         role_id = "00000000-0000-0000-0000-000000000001"
@@ -200,15 +239,15 @@ class TestIAM:
         }, headers=headers)
         assert res.status_code == 200
 
-    async def test_assign_roles_nonexistent_user(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_assign_roles_nonexistent_user(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         res = await client.post(f"/api/v1/iam/users/{uuid.uuid4()}/roles", json={
             "role_ids": ["00000000-0000-0000-0000-000000000001"],
         }, headers=headers)
         assert res.status_code == 404
 
-    async def test_remove_role(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_remove_role(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         user = await self._create_user(client, headers)
         uid = user["id"]
         role_id = "00000000-0000-0000-0000-000000000001"
@@ -216,34 +255,34 @@ class TestIAM:
         res = await client.delete(f"/api/v1/iam/users/{uid}/roles/{role_id}", headers=headers)
         assert res.status_code == 204
 
-    async def test_remove_role_not_found(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_remove_role_not_found(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         user = await self._create_user(client, headers)
         uid = user["id"]
         res = await client.delete(f"/api/v1/iam/users/{uid}/roles/fake-role-id", headers=headers)
         assert res.status_code == 404
 
-    async def test_get_permissions(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_get_permissions(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         user = await self._create_user(client, headers)
         uid = user["id"]
         res = await client.get(f"/api/v1/iam/users/{uid}/permissions", headers=headers)
         assert res.status_code == 200
         assert isinstance(res.json(), list)
 
-    async def test_update_user_not_found_handler(self, client: AsyncClient, monkeypatch):
+    async def test_update_user_not_found_handler(self, client: AsyncClient, admin_headers, monkeypatch):
         from api.services.iam_service import iam_service
         async def fake_update(user_id, dto, db=None):
             return None
         monkeypatch.setattr(iam_service, "update_user", fake_update)
-        headers = self._admin_headers()
+        headers = admin_headers
         res = await client.put(f"/api/v1/iam/users/{uuid.uuid4()}", json={
             "display_name": "Nope",
         }, headers=headers)
         assert res.status_code == 404
 
-    async def test_create_organization_invite(self, client: AsyncClient):
-        headers = self._admin_headers()
+    async def test_create_organization_invite(self, client: AsyncClient, admin_headers):
+        headers = admin_headers
         res = await client.post("/api/v1/iam/organizations/invites", json={
             "email": "invitee@company.test",
             "role": "Editor",

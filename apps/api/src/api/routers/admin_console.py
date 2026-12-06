@@ -7,6 +7,7 @@ from ..database import get_db
 from ..dependencies import require_role
 from ..services.tenant_provisioning import ProvisioningError, tenant_provisioner
 from ..services.tenant_settings import TenantSettings, TenantSettingsError, tenant_settings_manager
+from ..services.tenant_status import set_tenant_status
 
 router = APIRouter()
 
@@ -15,6 +16,14 @@ class TenantProvisionRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     domain: str = Field(..., min_length=1, max_length=255)
     admin_email: str = Field(..., min_length=5, max_length=320)
+
+
+class TenantStatusRequest(BaseModel):
+    reason: str | None = Field(
+        default=None,
+        max_length=255,
+        description="Why the tenant is being suspended or restored (recorded in the audit log).",
+    )
 
 
 @router.get("/admin/users")
@@ -158,6 +167,55 @@ async def admin_provisioning_status(
     _admin=Depends(require_role("admin")),
 ):
     return await tenant_provisioner.get_provisioning_status(tenant_id)
+
+
+@router.post("/admin/tenants/{tenant_id}/suspend")
+async def admin_suspend_tenant(
+    tenant_id: str,
+    body: TenantStatusRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+    admin=Depends(require_role("admin")),
+):
+    """Suspend a tenant (A4).
+
+    A suspended tenant stops serving traffic immediately: login, refresh, and
+    every authenticated request are refused with ``403 tenant_suspended``.
+    The action is audited with the reason.
+    """
+    tenant = await set_tenant_status(
+        db,
+        tenant_id,
+        "SUSPENDED",
+        actor_id=str(getattr(admin, "id", "") or ""),
+        reason=body.reason if body else None,
+    )
+    return {
+        "tenant_id": str(tenant.id),
+        "status": tenant.status,
+        "suspended": True,
+    }
+
+
+@router.post("/admin/tenants/{tenant_id}/restore")
+async def admin_restore_tenant(
+    tenant_id: str,
+    body: TenantStatusRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+    admin=Depends(require_role("admin")),
+):
+    """Restore a suspended tenant (A4). Audited with the reason."""
+    tenant = await set_tenant_status(
+        db,
+        tenant_id,
+        "ACTIVE",
+        actor_id=str(getattr(admin, "id", "") or ""),
+        reason=body.reason if body else None,
+    )
+    return {
+        "tenant_id": str(tenant.id),
+        "status": tenant.status,
+        "suspended": False,
+    }
 
 
 @router.get("/admin/tenants/{tenant_id}/settings")

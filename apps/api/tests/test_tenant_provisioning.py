@@ -42,7 +42,7 @@ class TestProvisionTenant:
                 WorkspaceUser.user_id == uuid.UUID(result["admin_user_id"]),
             )
         )).scalar_one()
-        assert wu.role == "ADMIN"
+        assert wu.role == "admin"
 
     async def test_rejects_duplicate_domain(self, db_session):
         provisioner = TenantProvisioner()

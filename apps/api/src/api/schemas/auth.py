@@ -45,6 +45,11 @@ class SignupRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128, description="User password (min 8 characters)")
     display_name: str | None = None
     terms_accepted: bool = Field(True, description="Explicit agreement to Terms of Service and Privacy Policy")
+    invitation_token: str | None = Field(
+        None,
+        max_length=512,
+        description="Workspace invitation token. When present the account joins the inviting tenant instead of creating a personal one.",
+    )
 
     @field_validator("terms_accepted")
     @classmethod
@@ -175,6 +180,11 @@ class MeResponse(BaseModel):
     user: PublicUser
     workspaces: list[Any] = []
     capabilities: MeCapabilities = MeCapabilities()
+    #: The caller's tenant. Additive: older clients ignore it; the acceptance
+    #: check for A1 needs the server to state which tenant the session is in.
+    tenant_id: uuid.UUID | None = None
+    tenant_slug: str | None = None
+    tenant_kind: str | None = None
 
     model_config = {"from_attributes": True}
 

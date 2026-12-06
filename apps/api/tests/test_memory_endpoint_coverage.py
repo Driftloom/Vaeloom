@@ -1,10 +1,17 @@
 """Direct endpoint coverage for the memory feed, history, and chunks routes.
 
 These three endpoints previously had no direct test. Negative controls assert
-the exact 403 body, and isolation is cross-user: signups share a single tenant
-(auth_service reuses ``Tenant.slug == "default"``), so a cross-tenant 404 is not
-reachable over HTTP — the workspace-membership check is the real guard, and a
-test that expected 404 would be asserting a fiction.
+the exact status for each boundary, and there are two of them:
+
+* **cross-tenant** — a different tenant's memory is not visible at all, so
+  the answer is 404. Signups each provision their own tenant (A1), so this
+  is reachable over HTTP; a 403 here would confirm that the id exists in
+  *some* tenant and turn the endpoint into a cross-tenant existence oracle.
+* **same tenant, no workspace membership** — the memory is visible to the
+  tenant, so the denial is the workspace-membership 403.
+
+Both are asserted, because a suite that only pinned one of them would pass
+against a middleware that got the other one wrong.
 """
 
 import uuid
@@ -288,7 +295,15 @@ class TestMemoryHistory:
         assert version["snapshot"]["title"] == "After"
 
     async def test_history_rejects_foreign_user(self, client: AsyncClient):
-        """Negative control: user B cannot read user A's memory history."""
+        """Negative control: user B cannot read user A's memory history.
+
+        User B is in another tenant (every signup provisions its own tenant),
+        so the memory is not visible to them at all. The answer is 404, not
+        403: a 403 would confirm that the id exists in *some* tenant, which
+        turns the endpoint into a cross-tenant existence oracle. This is the
+        same rule the workspace-scoped routes follow
+        (``require_workspace_role`` answers 404 for a foreign workspace).
+        """
         headers_a = await _signup(client)
         ws_a = await _create_workspace(client, headers_a)
         memory_id = await _create_memory(client, headers_a, ws_a)
@@ -297,7 +312,67 @@ class TestMemoryHistory:
         res = await client.get(
             f"/api/v1/memories/{memory_id}/history", headers=headers_b
         )
-        assert res.status_code == 403
+        assert res.status_code == 404, res.text
+
+    async def test_history_rejects_same_tenant_non_member(
+        self, client: AsyncClient, monkeypatch
+    ):
+        """Negative control: the workspace-membership guard still answers 403.
+
+        The 404 above is the tenant boundary. This is the other boundary: a
+        caller who *is* in the tenant but does not belong to the memory's
+        workspace. The memory is visible to them, so the denial is a 403 and
+        names the workspace rule rather than pretending the memory is gone.
+        """
+        owner = await _signup(client)
+        ws_visible = await _create_workspace(client, owner, name="Visible WS")
+        ws_private = await _create_workspace(client, owner, name="Private WS")
+        memory_id = await _create_memory(client, owner, ws_private)
+
+        # A second account in the *same* tenant: it joins through an
+        # invitation to the other workspace, so it is a tenant member without
+        # being a member of the workspace that holds the memory.
+        invited_email = "same-tenant-not-member@vaeloom.test"
+        captured: list[str] = []
+
+        async def fake_send(
+            to_email: str,
+            workspace_name: str,
+            inviter_name: str,
+            invite_url: str,
+            role: str = "member",
+            expires_days: int = 7,
+        ) -> dict:
+            captured.append(invite_url.rsplit("/", 1)[-1])
+            return {"success": True, "simulated": False}
+
+        from api.services.email_service import email_service
+
+        monkeypatch.setattr(email_service, "send_workspace_invitation", fake_send)
+
+        invite = await client.post(
+            f"/api/v1/workspaces/{ws_visible}/invitations",
+            json={"email": invited_email, "role": "member"},
+            headers=owner,
+        )
+        assert invite.status_code == 202, invite.text
+        assert captured, "no invitation email was delivered"
+
+        signup = await client.post(
+            "/api/v1/auth/signup",
+            json={
+                "email": invited_email,
+                "password": "TestPassword123!",
+                "invitation_token": captured[-1],
+            },
+        )
+        assert signup.status_code == 201, signup.text
+        insider = {"Authorization": f"Bearer {signup.json()['access_token']}"}
+
+        res = await client.get(
+            f"/api/v1/memories/{memory_id}/history", headers=insider
+        )
+        assert res.status_code == 403, res.text
         assert (
             res.json()["detail"]
             == "Forbidden: User does not have access to specified workspace"
@@ -374,7 +449,11 @@ class TestMemoryChunks:
         assert body["chunks"][1]["content"] == "Second chunk text"
 
     async def test_chunks_reject_foreign_user(self, client: AsyncClient):
-        """Negative control: user B cannot read user A's chunk provenance."""
+        """Negative control: user B cannot read user A's chunk provenance.
+
+        Cross-tenant, so 404: the id must not be an existence oracle across
+        tenants (see the history test above for the full reasoning).
+        """
         headers_a = await _signup(client)
         ws_a = await _create_workspace(client, headers_a)
         memory_id = await _create_memory(client, headers_a, ws_a)
@@ -383,7 +462,62 @@ class TestMemoryChunks:
         res = await client.get(
             f"/api/v1/memories/{memory_id}/chunks", headers=headers_b
         )
-        assert res.status_code == 403
+        assert res.status_code == 404, res.text
+
+    async def test_chunks_reject_same_tenant_non_member(
+        self, client: AsyncClient, monkeypatch
+    ):
+        """Negative control: a tenant member without the workspace is refused.
+
+        Same tenant, so the memory is visible and the denial is the
+        workspace-membership 403 — not the cross-tenant 404.
+        """
+        owner = await _signup(client)
+        ws_visible = await _create_workspace(client, owner, name="Visible WS")
+        ws_private = await _create_workspace(client, owner, name="Private WS")
+        memory_id = await _create_memory(client, owner, ws_private)
+
+        invited_email = "same-tenant-not-member-chunks@vaeloom.test"
+        captured: list[str] = []
+
+        async def fake_send(
+            to_email: str,
+            workspace_name: str,
+            inviter_name: str,
+            invite_url: str,
+            role: str = "member",
+            expires_days: int = 7,
+        ) -> dict:
+            captured.append(invite_url.rsplit("/", 1)[-1])
+            return {"success": True, "simulated": False}
+
+        from api.services.email_service import email_service
+
+        monkeypatch.setattr(email_service, "send_workspace_invitation", fake_send)
+
+        invite = await client.post(
+            f"/api/v1/workspaces/{ws_visible}/invitations",
+            json={"email": invited_email, "role": "member"},
+            headers=owner,
+        )
+        assert invite.status_code == 202, invite.text
+        assert captured, "no invitation email was delivered"
+
+        signup = await client.post(
+            "/api/v1/auth/signup",
+            json={
+                "email": invited_email,
+                "password": "TestPassword123!",
+                "invitation_token": captured[-1],
+            },
+        )
+        assert signup.status_code == 201, signup.text
+        insider = {"Authorization": f"Bearer {signup.json()['access_token']}"}
+
+        res = await client.get(
+            f"/api/v1/memories/{memory_id}/chunks", headers=insider
+        )
+        assert res.status_code == 403, res.text
         assert (
             res.json()["detail"]
             == "Forbidden: User does not have access to specified workspace"

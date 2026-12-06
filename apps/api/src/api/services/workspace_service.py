@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 
 from ..models.schema import Workspace, WorkspaceUser
 from ..schemas.workspace import WorkspaceResponse
@@ -67,7 +67,7 @@ class WorkspaceService:
         admin_subquery = select(WorkspaceUser.workspace_id).where(
             WorkspaceUser.workspace_id == wid,
             WorkspaceUser.user_id == uid,
-            WorkspaceUser.role.in_(["ADMIN", "OWNER"]),
+            func.lower(WorkspaceUser.role).in_(["admin", "owner"]),
         )
         result = await db.execute(
             select(Workspace).where(

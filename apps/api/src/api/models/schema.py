@@ -18,6 +18,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -78,7 +79,14 @@ class Tenant(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     slug: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     domain: Mapped[str | None] = mapped_column(String(500))
+    #: ``personal`` for a tenant provisioned by signup, ``organization`` for
+    #: every pre-existing tenant (the shared ``default`` tenant included).
+    #: Used by the provisioning report; never by an authorization decision.
+    kind: Mapped[str] = mapped_column(String(20), default="organization")
     status: Mapped[str] = mapped_column(String(20), default="ACTIVE")
+    #: NULL means no domain has been proven for this tenant. JIT SSO refuses to
+    #: place a new identity in a tenant whose domain is not verified.
+    domain_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     isolation: Mapped[str] = mapped_column(String(50), default="pooled")
     plan: Mapped[str] = mapped_column(String(50), default="free")
     settings: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -246,13 +254,98 @@ class WorkspaceUser(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    role: Mapped[str] = mapped_column(String(20), default="MEMBER")
+    role: Mapped[str] = mapped_column(String(20), default="member")
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     workspace: Mapped["Workspace"] = relationship("Workspace", back_populates="members")
     user: Mapped["User"] = relationship("User", back_populates="workspace_users")
 
     __table_args__ = (UniqueConstraint("workspace_id", "user_id"),)
+
+
+class WorkspaceInvitation(Base):
+    """Pending workspace invitation (A2).
+
+    The raw token is never stored. ``token_hash`` is SHA-256 of the bearer
+    value that is sent by email; acceptance looks the row up by that hash.
+    ``tenant_id`` is carried explicitly (rather than resolved through the
+    workspace owner) so the RLS policy and the service layer can reject a
+    cross-tenant invitation without a second join.
+    """
+
+    __tablename__ = "workspace_invitations"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), default="member")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    workspace: Mapped["Workspace"] = relationship("Workspace")
+    tenant: Mapped["Tenant"] = relationship("Tenant")
+
+    __table_args__ = (
+        Index("idx_workspace_invitations_workspace", "workspace_id"),
+        Index("idx_workspace_invitations_tenant", "tenant_id"),
+        Index("idx_workspace_invitations_email", "email"),
+        Index("idx_workspace_invitations_token", "token_hash"),
+        # One live invitation per (workspace, address). Expired/revoked rows do
+        # not block a re-invite because the predicate only covers ``pending``.
+        Index(
+            "uq_workspace_invitations_pending",
+            "workspace_id",
+            "email",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+    )
+
+
+class SamlRequestCache(Base):
+    """One-time SAML AuthnRequest registry (A3).
+
+    The SP issues a request id on ``/saml/login`` and requires the IdP to echo
+    it in ``InResponseTo``. The row is consumed atomically on the callback, so a
+    captured response cannot be replayed. ``relay_state`` is stored server-side
+    rather than trusted from the callback.
+
+    RLS is keyed on ``app.lookup_saml_request_id`` (migration 0074): the
+    pre-auth callback has no tenant context, and the request id is the only
+    scope it legitimately has.
+    """
+
+    __tablename__ = "saml_request_cache"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    request_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=True
+    )
+    relay_state: Mapped[str | None] = mapped_column(String(2048))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("idx_saml_request_cache_request", "request_id"),
+        Index("idx_saml_request_cache_expires", "expires_at"),
+    )
 
 
 class Connector(Base):

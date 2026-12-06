@@ -71,29 +71,38 @@ class TestGetUserId:
 
 class TestRequireRole:
     @pytest.mark.asyncio
-    async def test_success_when_user_has_role(self):
+    async def test_success_when_membership_has_role(self):
         checker = require_role("admin")
-        result = await checker(current_user={"roles": ["admin", "user"]})
-        assert result == {"roles": ["admin", "user"]}
+        user = {"sub": "user-1", "roles": []}
+        result = await checker(current_user=user, user_roles=["admin"])
+        assert result == user
 
     @pytest.mark.asyncio
-    async def test_success_when_role_in_realm_access(self):
+    async def test_owner_satisfies_admin_minimum(self):
         checker = require_role("admin")
-        user = {"realm_access": {"roles": ["admin"]}}
-        result = await checker(current_user=user)
-        assert result == user
+        user = {"sub": "user-1"}
+        assert await checker(current_user=user, user_roles=["owner"]) == user
+
+    @pytest.mark.asyncio
+    async def test_token_roles_are_ignored(self):
+        """D-061: a roles/realm_access claim is not a membership."""
+        checker = require_role("admin")
+        user = {"roles": ["admin"], "realm_access": {"roles": ["admin"]}}
+        with pytest.raises(HTTPException) as exc:
+            await checker(current_user=user, user_roles=[])
+        assert exc.value.status_code == 403
 
     @pytest.mark.asyncio
     async def test_raises_401_when_not_authenticated(self):
         checker = require_role("admin")
         with pytest.raises(HTTPException) as exc:
-            await checker(current_user=None)
+            await checker(current_user=None, user_roles=[])
         assert exc.value.status_code == 401
 
     @pytest.mark.asyncio
     async def test_raises_403_when_role_missing(self):
         checker = require_role("admin")
         with pytest.raises(HTTPException) as exc:
-            await checker(current_user={"roles": ["user"]})
+            await checker(current_user={"roles": []}, user_roles=["member"])
         assert exc.value.status_code == 403
         assert "admin" in exc.value.detail

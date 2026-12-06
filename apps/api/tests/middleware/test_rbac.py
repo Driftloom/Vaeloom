@@ -1,7 +1,8 @@
 import pytest
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends
 from httpx import AsyncClient, ASGITransport
 
+from api.dependencies import get_membership_roles
 from api.middleware.rbac import (
     require_role,
     require_permission,
@@ -14,6 +15,7 @@ class TestRBACConfig:
     def test_role_hierarchy_order(self):
         assert ROLE_HIERARCHY["viewer"] < ROLE_HIERARCHY["editor"]
         assert ROLE_HIERARCHY["editor"] < ROLE_HIERARCHY["admin"]
+        assert ROLE_HIERARCHY["admin"] < ROLE_HIERARCHY["owner"]
 
     def test_viewer_permissions(self):
         perms = ROLE_PERMISSIONS["viewer"]
@@ -35,19 +37,33 @@ class TestRBACConfig:
         assert "workspace:manage_billing" in perms
 
 
+def _override_identity(app: FastAPI, user: dict | None, roles: list[str] | None):
+    """Override the authenticated user and the per-request membership lookup.
+
+    The token payload deliberately carries no ``roles`` claim: authorization
+    must come from the overridden membership resolver (D-061).
+    """
+    from api.dependencies import get_current_user
+
+    async def fake_current_user():
+        return user
+
+    async def fake_membership_roles():
+        return roles or []
+
+    app.dependency_overrides[get_current_user] = fake_current_user
+    app.dependency_overrides[get_membership_roles] = fake_membership_roles
+
+
 @pytest.mark.asyncio
 class TestRequireRole:
     def _build_app(self, user_roles: list[str] | None = None):
-        from api.dependencies import get_current_user
-
         app = FastAPI()
-
-        async def fake_current_user():
-            if user_roles is None:
-                return None
-            return {"sub": "user-1", "email": "test@test.com", "roles": user_roles}
-
-        app.dependency_overrides[get_current_user] = fake_current_user
+        _override_identity(
+            app,
+            None if user_roles is None else {"sub": "user-1", "email": "test@test.com"},
+            user_roles,
+        )
 
         @app.get("/admin")
         async def admin_endpoint(_=Depends(require_role("admin"))):
@@ -70,6 +86,13 @@ class TestRequireRole:
             res = await ac.get("/admin")
             assert res.status_code == 200
 
+    async def test_owner_can_access_admin_route(self):
+        app = self._build_app(user_roles=["owner"])
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            res = await ac.get("/admin")
+            assert res.status_code == 200
+
     async def test_admin_can_access_editor_route(self):
         app = self._build_app(user_roles=["admin"])
         transport = ASGITransport(app=app)
@@ -84,6 +107,13 @@ class TestRequireRole:
             res = await ac.get("/admin")
             assert res.status_code == 403
             assert "Requires role: admin" in res.json()["detail"]
+
+    async def test_member_cannot_access_editor_route(self):
+        app = self._build_app(user_roles=["member"])
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            res = await ac.get("/editor")
+            assert res.status_code == 403
 
     async def test_viewer_cannot_access_editor_route(self):
         app = self._build_app(user_roles=["viewer"])
@@ -101,19 +131,14 @@ class TestRequireRole:
             assert res.status_code == 401
             assert "Not authenticated" in res.json()["detail"]
 
-    async def test_realm_access_roles(self):
-        from api.dependencies import get_current_user
-
+    async def test_token_realm_access_roles_are_ignored(self):
+        """A realm_access claim must not substitute for membership (D-061)."""
         app = FastAPI()
-
-        async def fake_current_user():
-            return {
-                "sub": "user-1",
-                "email": "test@test.com",
-                "realm_access": {"roles": ["admin"]},
-            }
-
-        app.dependency_overrides[get_current_user] = fake_current_user
+        _override_identity(
+            app,
+            {"sub": "user-1", "email": "test@test.com", "realm_access": {"roles": ["admin"]}},
+            [],
+        )
 
         @app.get("/admin")
         async def admin_endpoint(_=Depends(require_role("admin"))):
@@ -122,22 +147,18 @@ class TestRequireRole:
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
             res = await ac.get("/admin")
-            assert res.status_code == 200
+            assert res.status_code == 403
 
 
 @pytest.mark.asyncio
 class TestRequirePermission:
     def _build_app(self, user_roles: list[str] | None = None):
-        from api.dependencies import get_current_user
-
         app = FastAPI()
-
-        async def fake_current_user():
-            if user_roles is None:
-                return None
-            return {"sub": "user-1", "email": "test@test.com", "roles": user_roles}
-
-        app.dependency_overrides[get_current_user] = fake_current_user
+        _override_identity(
+            app,
+            None if user_roles is None else {"sub": "user-1", "email": "test@test.com"},
+            user_roles,
+        )
 
         @app.get("/read")
         async def read_endpoint(_=Depends(require_permission("workspace:read"))):

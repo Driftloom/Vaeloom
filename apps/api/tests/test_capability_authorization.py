@@ -44,6 +44,44 @@ GATED_TOOL = "draft_email"
 UNGATED_TOOL = "search_documents"
 
 
+@pytest.fixture(autouse=True)
+def captured_invitations(monkeypatch) -> list[dict]:
+    """Capture invitation emails instead of touching a provider.
+
+    A2 replaced the old "invite" endpoint -- which inserted a membership row
+    directly -- with a real invitation: a row, an email, and an acceptance.
+    The tests below only use an invitation to *set up* a member, so they
+    follow the real flow: the owner records an invitation, the invitee signs
+    up presenting the token, and the membership is written by the signup.
+    """
+    captured: list[dict] = []
+
+    async def fake_send(
+        to_email: str,
+        workspace_name: str,
+        inviter_name: str,
+        invite_url: str,
+        role: str = "member",
+        expires_days: int = 7,
+    ) -> dict:
+        captured.append(
+            {
+                "to_email": to_email,
+                "workspace_name": workspace_name,
+                "inviter_name": inviter_name,
+                "invite_url": invite_url,
+                "role": role,
+                "expires_days": expires_days,
+            }
+        )
+        return {"success": True, "simulated": False}
+
+    from api.services.email_service import email_service
+
+    monkeypatch.setattr(email_service, "send_workspace_invitation", fake_send)
+    return captured
+
+
 async def _signup(client: AsyncClient, label: str) -> tuple[str, dict]:
     """Create a user and return (token, auth headers)."""
     email = f"capsec_{label}_{uuid.uuid4().hex[:8]}@test.com"
@@ -65,17 +103,40 @@ async def _make_owner(client: AsyncClient, label: str) -> tuple[dict, str]:
     return {**auth, "X-Workspace-Id": wid}, wid
 
 
-async def _make_member(client: AsyncClient, label: str, owner_headers: dict, wid: str) -> dict:
-    """A second, non-owner user who is a member of the owner's workspace."""
-    token, auth = await _signup(client, label)
-    email = auth_email(token)
+async def _make_member(
+    client: AsyncClient,
+    label: str,
+    owner_headers: dict,
+    wid: str,
+    invitations: list[dict],
+) -> dict:
+    """A second, non-owner user who is a member of the owner's workspace.
+
+    The invitation is the authority: the invitee is created in the owner's
+    tenant and gets the membership by accepting at signup.
+    """
+    email = f"capsec_{label}_{uuid.uuid4().hex[:8]}@test.com"
     res = await client.post(
-        f"/api/v1/workspaces/{wid}/invites",
-        json={"email": email, "role": "MEMBER"},
+        f"/api/v1/workspaces/{wid}/invitations",
+        json={"email": email, "role": "member"},
         headers=owner_headers,
     )
-    assert res.status_code == 201, res.text
-    return {**auth, "X-Workspace-Id": wid}
+    assert res.status_code == 202, res.text
+    assert invitations, "no invitation email was delivered"
+    invite_token = invitations[-1]["invite_url"].rsplit("/", 1)[-1]
+
+    signup = await client.post(
+        "/api/v1/auth/signup",
+        json={
+            "email": email,
+            "password": "TestPassword123!",
+            "name": f"{label} Tester",
+            "invitation_token": invite_token,
+        },
+    )
+    assert signup.status_code == 201, signup.text
+    token = signup.json()["access_token"]
+    return {"Authorization": f"Bearer {token}", "X-Workspace-Id": wid}
 
 
 def auth_email(token: str) -> str:
@@ -142,9 +203,13 @@ class TestApprovalGateBypass:
 class TestOwnerBoundary:
     """S3: privileged operations had no privilege boundary."""
 
-    async def test_member_cannot_dispatch_a_tool(self, client: AsyncClient):
+    async def test_member_cannot_dispatch_a_tool(
+        self, client: AsyncClient, captured_invitations: list[dict]
+    ):
         owner_headers, wid = await _make_owner(client, "own-dispatch")
-        member = await _make_member(client, "member-dispatch", owner_headers, wid)
+        member = await _make_member(
+            client, "member-dispatch", owner_headers, wid, captured_invitations
+        )
         cap_id = await _create(client, owner_headers, UNGATED_TOOL, "tool")
 
         res = await client.post(
@@ -154,9 +219,13 @@ class TestOwnerBoundary:
         )
         assert res.status_code == 403
 
-    async def test_member_cannot_delete_a_capability(self, client: AsyncClient):
+    async def test_member_cannot_delete_a_capability(
+        self, client: AsyncClient, captured_invitations: list[dict]
+    ):
         owner_headers, wid = await _make_owner(client, "own-delete")
-        member = await _make_member(client, "member-delete", owner_headers, wid)
+        member = await _make_member(
+            client, "member-delete", owner_headers, wid, captured_invitations
+        )
         cap_id = await _create(client, owner_headers, "member-delete-target", "tool")
 
         res = await client.delete(f"/api/v1/capabilities/{cap_id}", headers=member)
@@ -166,9 +235,13 @@ class TestOwnerBoundary:
         owner_res = await client.delete(f"/api/v1/capabilities/{cap_id}", headers=owner_headers)
         assert owner_res.status_code == 204
 
-    async def test_member_cannot_run_the_github_sweep(self, client: AsyncClient):
+    async def test_member_cannot_run_the_github_sweep(
+        self, client: AsyncClient, captured_invitations: list[dict]
+    ):
         owner_headers, wid = await _make_owner(client, "own-ghsync")
-        member = await _make_member(client, "member-ghsync", owner_headers, wid)
+        member = await _make_member(
+            client, "member-ghsync", owner_headers, wid, captured_invitations
+        )
 
         res = await client.post(
             "/api/v1/capabilities/sync-github",
@@ -177,14 +250,18 @@ class TestOwnerBoundary:
         )
         assert res.status_code == 403
 
-    async def test_member_can_still_read_and_configure(self, client: AsyncClient):
+    async def test_member_can_still_read_and_configure(
+        self, client: AsyncClient, captured_invitations: list[dict]
+    ):
         """Negative control for the owner boundary.
 
         The gate is scoped to privileged operations. A member losing read or
         workspace-scoped configuration write would be over-restriction.
         """
         owner_headers, wid = await _make_owner(client, "own-config")
-        member = await _make_member(client, "member-config", owner_headers, wid)
+        member = await _make_member(
+            client, "member-config", owner_headers, wid, captured_invitations
+        )
         cap_id = await _create(client, owner_headers, "member-config-target", "tool")
 
         listed = await client.get("/api/v1/capabilities", headers=member)

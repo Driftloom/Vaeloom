@@ -205,12 +205,17 @@ class TestWorkspaces:
     async def test_create_workspace_invite(self, client: AsyncClient):
         headers = await self._auth_header(client)
         wid = await self._create_workspace(client, headers, "InviteWS")
-        res = await client.post(f"/api/v1/workspaces/{wid}/invites", json={
+        res = await client.post(f"/api/v1/workspaces/{wid}/invitations", json={
             "email": "teammate@vaeloom.test",
             "role": "Editor",
         }, headers=headers)
-        assert res.status_code == 201
+        # 202: the invitation row is durable whether or not email delivery
+        # succeeded. "sent" would be a claim the mock provider cannot back.
+        assert res.status_code == 202
         data = res.json()
+        assert data["status"] == "recorded"
         assert data["email"] == "teammate@vaeloom.test"
         assert data["workspace_id"] == wid
-        assert data["status"] == "invited"
+        assert data["role"] == "editor"
+        assert data["delivery"] in ("sent", "pending")
+        assert data["invitation_id"]

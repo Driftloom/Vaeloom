@@ -6,8 +6,10 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models.schema import OnboardingState, Workspace
-from ..schemas.onboarding import VALID_ONBOARDING_STEPS, OnboardingStateResponse
+from ..models.schema import OnboardingState, User, Workspace
+from ..schemas.onboarding import VALID_ONBOARDING_STEPS, OnboardingStateResponse, ResumeScan
+from ..utils.sanitize import sanitize_text
+from .workspace_service import workspace_service
 
 logger = logging.getLogger(__name__)
 
@@ -67,15 +69,28 @@ class OnboardingService:
                     .limit(1)
                 )
                 invited_ws = mem_res.scalar_one_or_none()
-                if invited_ws and state.workspace_id != invited_ws:
-                    state.workspace_id = invited_ws
+                if invited_ws:
+                    changed = False
+                    if state.workspace_id != invited_ws:
+                        state.workspace_id = invited_ws
+                        changed = True
+                    # The workspace step is complete once the user belongs to
+                    # a workspace -- and the invitation path creates the
+                    # onboarding state already pointing at the invited
+                    # workspace. Comparing the two before recording the step
+                    # skipped it for exactly the users the invitation was
+                    # made for.
                     completed = set(state.completed_steps or [])
-                    completed.add("WORKSPACE")
-                    state.completed_steps = list(completed)
+                    if "WORKSPACE" not in completed:
+                        completed.add("WORKSPACE")
+                        state.completed_steps = list(completed)
+                        changed = True
                     if state.current_step in ("PROFILE", "WORKSPACE"):
                         state.current_step = "RESUME"
-                    await db.commit()
-                    await db.refresh(state)
+                        changed = True
+                    if changed:
+                        await db.commit()
+                        await db.refresh(state)
 
         return OnboardingStateResponse.model_validate(state)
 

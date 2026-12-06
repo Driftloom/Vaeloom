@@ -235,12 +235,18 @@ class TestEnterpriseMemory:
         export_cross = await client.get(f"/api/v1/memories/export?workspace_id={ws_a}", headers=headers_b)
         assert export_cross.status_code == 403
 
-        # User B attempts to supersede User A's memory -> 403 Forbidden
+        # User B attempts to supersede User A's memory -> 404 Not Found
+        #
+        # User B is in another tenant (every signup provisions its own tenant),
+        # so the memory is not visible to them at all. 404, not 403: a 403
+        # would confirm that the id exists in *some* tenant and turn the
+        # endpoint into a cross-tenant existence oracle. The same rule the
+        # workspace-scoped routes follow.
         supersede_cross = await client.post(f"/api/v1/memories/{mem_a_id}/supersede", json={
             "reason": "Unauthorized malicious revision",
             "title": "Tampered Title",
         }, headers=headers_b)
-        assert supersede_cross.status_code == 403
+        assert supersede_cross.status_code == 404, supersede_cross.text
 
         # User B attempts bulk operation on User A's memory -> does not update User A's memory
         bulk_cross = await client.post("/api/v1/memories/bulk-status", json={
@@ -256,3 +262,79 @@ class TestEnterpriseMemory:
         assert check_a.status_code == 200
         assert check_a.json()["status"] == "active"
         assert check_a.json()["title"] == "Confidential Strategic Plans A"
+
+    async def test_supersede_rejects_same_tenant_non_member(
+        self, client: AsyncClient, monkeypatch
+    ):
+        """A tenant member without the workspace is refused with 403.
+
+        The cross-tenant case answers 404 (the memory is invisible); this one
+        is the workspace-membership guard, and it has to keep its own status
+        code — otherwise a caller inside the tenant could not tell "you may
+        not touch this workspace" from "this memory does not exist".
+        """
+        owner, ws_visible = await self._auth_header(client, "owner_sames@test.com")
+        # A second workspace the owner owns: the invited account is a tenant
+        # member but not a member of *this* workspace.
+        ws_private = await client.post(
+            "/api/v1/workspaces", json={"name": "Private WS"}, headers=owner
+        )
+        ws_private = ws_private.json()["id"]
+
+        res = await client.post("/api/v1/memories", json={
+            "type": "note",
+            "title": "Private Note",
+            "content": "Same tenant, different workspace.",
+            "workspace_id": ws_private,
+        }, headers=owner)
+        mem_id = res.json()["id"]
+
+        invited_email = "same_tenant_not_member@vaeloom.test"
+        captured: list[str] = []
+
+        async def fake_send(
+            to_email: str,
+            workspace_name: str,
+            inviter_name: str,
+            invite_url: str,
+            role: str = "member",
+            expires_days: int = 7,
+        ) -> dict:
+            captured.append(invite_url.rsplit("/", 1)[-1])
+            return {"success": True, "simulated": False}
+
+        from api.services.email_service import email_service
+
+        monkeypatch.setattr(email_service, "send_workspace_invitation", fake_send)
+
+        invite = await client.post(
+            f"/api/v1/workspaces/{ws_visible}/invitations",
+            json={"email": invited_email, "role": "member"},
+            headers=owner,
+        )
+        assert invite.status_code == 202, invite.text
+        assert captured, "no invitation email was delivered"
+
+        signup = await client.post(
+            "/api/v1/auth/signup",
+            json={
+                "email": invited_email,
+                "password": "Password123!",
+                "invitation_token": captured[-1],
+            },
+        )
+        assert signup.status_code == 201, signup.text
+        insider = {"Authorization": f"Bearer {signup.json()['access_token']}"}
+
+        supersede = await client.post(f"/api/v1/memories/{mem_id}/supersede", json={
+            "reason": "Should be refused",
+            "title": "Tampered Title",
+        }, headers=insider)
+        assert supersede.status_code == 403, supersede.text
+
+        # Negative control: the owner can still supersede it.
+        ok = await client.post(f"/api/v1/memories/{mem_id}/supersede", json={
+            "reason": "Legitimate correction",
+            "title": "Corrected Note",
+        }, headers=owner)
+        assert ok.status_code == 201, ok.text
