@@ -36,7 +36,7 @@ from api.services.llm_service import LLMProviderError, LLMTransientError, llm_se
 
 pytestmark = pytest.mark.asyncio
 
-UNAVAILABLE_TYPE = "https://api.vaeloom.app/errors/unavailable"
+UNAVAILABLE_TYPE = "https://api.vaeloom.app/errors/service-unavailable"
 
 
 @pytest.fixture(autouse=True)
@@ -97,7 +97,7 @@ class TestProductionAppRegistration:
         assert resp.status_code == 503
         assert resp.headers["content-type"].startswith("application/problem+json")
         assert body["success"] is False
-        assert body["error"]["code"] == 503
+        assert body["error"]["code"] == "service_unavailable"
         assert body["status"] == 503
         assert body["type"] == UNAVAILABLE_TYPE
         assert body["title"] == "Service Unavailable"
@@ -152,7 +152,7 @@ class TestProductionAppRegistration:
         assert resp.status_code == 500
         assert body["type"] == "https://api.vaeloom.app/errors/internal-error"
         assert body["title"] == "Internal Server Error"
-        assert body["error"]["code"] == 500
+        assert body["error"]["code"] == "internal_error"
 
     async def test_httpx_timeout_is_still_500(self):
         """NEGATIVE CONTROL. llm_service retries and re-raises raw
@@ -215,7 +215,7 @@ class TestMemorySearchEndpoint:
         res = await self._search(client)
 
         assert res.status_code == 503
-        assert res.json()["error"]["code"] == 503
+        assert res.json()["error"]["code"] == "service_unavailable"
 
     async def test_search_returns_500_on_a_genuine_bug(self, raw_client: AsyncClient, monkeypatch):
         """NEGATIVE CONTROL, on the same endpoint and the same seam.

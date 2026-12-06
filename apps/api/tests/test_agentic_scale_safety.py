@@ -143,7 +143,9 @@ class TestBudgetAdminEndpoints:
     def app_client(self):
         app = FastAPI()
         app.include_router(agent_costs_router, prefix="/api/v1")
+        from api.dependencies import get_membership_roles
         app.dependency_overrides[get_current_user] = lambda: {"id": "admin-1", "roles": ["admin"]}
+        app.dependency_overrides[get_membership_roles] = lambda: ["admin"]
         return TestClient(app)
 
     def test_put_and_get_and_delete_budget(self, app_client):

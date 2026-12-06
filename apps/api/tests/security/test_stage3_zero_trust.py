@@ -79,8 +79,15 @@ async def test_gdpr_tenant_data_export_isolation(client: AsyncClient, db_session
     assert "Cross-tenant violation" in res_exp_b.text
 
 
-async def test_invited_member_onboarding_flow(client: AsyncClient, db_session: AsyncSession):
-    """Verify that an invited user automatically inherits the invited workspace during onboarding."""
+async def test_invited_member_onboarding_flow(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch
+):
+    """Verify that an invited user inherits the invited workspace during onboarding.
+
+    The invitation is the authority. A signup that presents a valid token
+    lands in the *inviting* tenant and gets the invited workspace, so the
+    onboarding state points at that workspace instead of a fresh one.
+    """
     # 1. Owner signs up and creates "Engineering HQ" workspace
     res_owner = await client.post(
         "/api/v1/auth/signup",
@@ -98,26 +105,50 @@ async def test_invited_member_onboarding_flow(client: AsyncClient, db_session: A
     assert ws_res.status_code == 201
     ws_id = ws_res.json()["id"]
 
-    # 2. Member signs up
+    # 2. Owner invites the member to "Engineering HQ"
     member_email = f"member_{uuid.uuid4().hex[:6]}@vaeloom.test"
+    invitations: list[dict] = []
+
+    async def fake_send(
+        to_email: str,
+        workspace_name: str,
+        inviter_name: str,
+        invite_url: str,
+        role: str = "member",
+        expires_days: int = 7,
+    ) -> dict:
+        invitations.append({"to_email": to_email, "invite_url": invite_url, "role": role})
+        return {"success": True, "simulated": False}
+
+    from api.services.email_service import email_service
+
+    monkeypatch.setattr(email_service, "send_workspace_invitation", fake_send)
+
+    invite_res = await client.post(
+        f"/api/v1/workspaces/{ws_id}/invitations",
+        headers=owner_headers,
+        json={"email": member_email, "role": "member"},
+    )
+    assert invite_res.status_code == 202, invite_res.text
+    assert invitations, "no invitation email was delivered"
+    invite_token = invitations[-1]["invite_url"].rsplit("/", 1)[-1]
+
+    # 3. The member accepts by signing up with the invitation token
     res_member = await client.post(
         "/api/v1/auth/signup",
-        json={"email": member_email, "password": "VaeloomSecure2026!", "display_name": "New Team Member"},
+        json={
+            "email": member_email,
+            "password": "VaeloomSecure2026!",
+            "display_name": "New Team Member",
+            "invitation_token": invite_token,
+        },
     )
-    assert res_member.status_code == 201
+    assert res_member.status_code == 201, res_member.text
     member_token = res_member.json()["access_token"]
     member_id = uuid.UUID(res_member.json()["user"]["id"])
     member_headers = {"Authorization": f"Bearer {member_token}"}
 
-    # 3. Owner invites the member to "Engineering HQ"
-    invite_res = await client.post(
-        f"/api/v1/workspaces/{ws_id}/invites",
-        headers=owner_headers,
-        json={"email": member_email, "role": "member"},
-    )
-    assert invite_res.status_code == 201
-
-    # 4. Member checks onboarding state -> automatically linked to invited workspace!
+    # 4. Member checks onboarding state -> linked to the invited workspace!
     ob_res = await client.get("/api/v1/onboarding", headers=member_headers)
     assert ob_res.status_code == 200
     ob_data = ob_res.json()

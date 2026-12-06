@@ -52,24 +52,62 @@ async def test_password_entropy_enforcement(client: AsyncClient):
     assert "access_token" in res4.json()
 
 
+async def _tenant_admin(client: AsyncClient, tag: str) -> tuple[dict, str]:
+    """Sign up a tenant admin and return (headers, tenant_id).
+
+    Signup provisions a personal tenant per account (A1), so two signups are
+    two tenants — which is exactly the shape this test needs. The account owns
+    its default workspace, and the workspace owner is an implicit admin.
+    """
+    res = await client.post(
+        "/api/v1/auth/signup",
+        json={
+            "email": f"{tag}_{uuid.uuid4().hex[:6]}@vaeloom.test",
+            "password": "VaeloomSecure2026!",
+            "display_name": f"{tag} admin",
+        },
+    )
+    assert res.status_code == 201, res.text
+    headers = {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+    me = await client.get("/api/v1/auth/me", headers=headers)
+    assert me.status_code == 200, me.text
+    tenant_id = me.json()["tenant_id"]
+    assert tenant_id, "a signed-up account must belong to a tenant"
+    return headers, tenant_id
+
+
 async def test_scim_per_tenant_isolation(client: AsyncClient, db_session: AsyncSession):
     """Verify that SCIM tokens are strictly bound to a tenant and cannot read or mutate other tenants' users."""
-    # 1. Create two distinct tenants
-    tenant_a = Tenant(name="Acme Corp", slug=f"acme-{uuid.uuid4().hex[:6]}")
-    tenant_b = Tenant(name="Beta Labs", slug=f"beta-{uuid.uuid4().hex[:6]}")
-    db_session.add_all([tenant_a, tenant_b])
-    await db_session.commit()
-    await db_session.refresh(tenant_a)
-    await db_session.refresh(tenant_b)
+    # 1. Two tenants, each with its own admin.
+    #
+    # A0.4: minting a SCIM token is a tenant-admin operation. The tenant comes
+    # from the authenticated context, never from the query string, so the
+    # caller has to be an admin of the tenant the token will be bound to.
+    headers_a, tenant_a = await _tenant_admin(client, "scim-a")
+    headers_b, tenant_b = await _tenant_admin(client, "scim-b")
+    assert tenant_a != tenant_b
 
     # 2. Generate SCIM tokens for both tenants
-    res_tok_a = await client.post(f"/scim/tokens?tenant_id={tenant_a.id}&name=TokenA")
-    assert res_tok_a.status_code == 201
+    res_tok_a = await client.post("/scim/tokens?name=TokenA", headers=headers_a)
+    assert res_tok_a.status_code == 201, res_tok_a.text
     token_a = res_tok_a.json()["token"]
+    assert res_tok_a.json()["tenant_id"] == tenant_a
 
-    res_tok_b = await client.post(f"/scim/tokens?tenant_id={tenant_b.id}&name=TokenB")
-    assert res_tok_b.status_code == 201
+    res_tok_b = await client.post("/scim/tokens?name=TokenB", headers=headers_b)
+    assert res_tok_b.status_code == 201, res_tok_b.text
     token_b = res_tok_b.json()["token"]
+    assert res_tok_b.json()["tenant_id"] == tenant_b
+
+    # 2b. Negative control: an admin cannot mint a token for another tenant,
+    # and an anonymous caller cannot mint one at all.
+    cross_mint = await client.post(
+        f"/scim/tokens?tenant_id={tenant_b}&name=CrossMint", headers=headers_a
+    )
+    assert cross_mint.status_code == 403, cross_mint.text
+
+    anon_mint = await client.post("/scim/tokens?name=AnonMint")
+    assert anon_mint.status_code == 401, anon_mint.text
 
     # 3. Tenant A provisions a user via SCIM
     user_a_email = f"user_a_{uuid.uuid4().hex[:6]}@acme.test"

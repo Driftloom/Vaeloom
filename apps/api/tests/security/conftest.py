@@ -61,7 +61,7 @@ from sqlalchemy.pool import NullPool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import api.models
-from api.config import Settings
+from api.config import Settings, settings
 from api.database import Base, get_db
 from api.services.memory_type_packs import CAREER_TYPES
 from api.middleware.auth import AuthMiddleware
@@ -101,16 +101,24 @@ def _build_test_app(db_session, enable_rate_limit=False):
     from api.infrastructure.metrics import MetricsMiddleware
     test_app.add_middleware(MetricsMiddleware)
 
-    if enable_rate_limit:
-        test_app.add_middleware(RateLimitMiddleware, requests_per_minute=5, window_seconds=60)
-
+    # Mirror main.py's middleware order. Starlette executes last-added first,
+    # so the order below means: Auth → Tenant → tenant limiter → prompt guard
+    # → platform limiter → metrics → CORS. The platform limiter is OUTER to
+    # Auth in production (it is the pre-crypto flood guard); here it used to
+    # be added before Auth, which put it INNER and let an invalid credential
+    # bypass the bucket entirely.
     test_app.add_middleware(PromptInjectionMiddleware)
     from sqlalchemy.ext.asyncio import async_sessionmaker as _sm
 
     _test_session_factory = _sm(db_session.bind, expire_on_commit=False)
     from api.middleware.tenant import TenantMiddleware
+    from api.middleware.tenant_rate_limit import TenantRateLimitMiddleware
+    test_app.add_middleware(TenantRateLimitMiddleware)
     test_app.add_middleware(TenantMiddleware, session_factory=_test_session_factory)
     test_app.add_middleware(AuthMiddleware, session_factory=_test_session_factory)
+
+    if enable_rate_limit:
+        test_app.add_middleware(RateLimitMiddleware, requests_per_minute=5, window_seconds=60)
 
     test_app.include_router(health.router, prefix="/health")
     test_app.include_router(auth.router, prefix="/api/v1/auth")
@@ -210,6 +218,13 @@ async def db_session(db_path):
     @event.listens_for(engine.sync_engine, "connect")
     def _register_sqlite_functions(dbapi_connection, _connection_record):
         dbapi_connection.create_function("cosine_distance", 2, lambda a, b: 0.0)
+        # Signup provisions a personal tenant and checks the generated slug
+        # under `app.lookup_slug` so the pre-insert SELECT is visible to the
+        # PostgreSQL RLS policy. SQLite has no RLS and no `set_config`; the
+        # shim returns the value so the statement is a no-op lookup, which is
+        # exactly what this suite's security assertions need. Mirrors
+        # tests/conftest.py.
+        dbapi_connection.create_function("set_config", 3, lambda a, b, c: b)
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -342,6 +357,49 @@ def xss_payloads():
 @pytest_asyncio.fixture(autouse=True)
 async def mock_llm(monkeypatch):
     from api.services.llm_service import LLMService
+
+    # `_try_react_loop`'s `has_llm` guard checks SIX sources, not one:
+    # `settings.llm_api_key`, `settings.ollama_api_key`,
+    # `settings.groq_api_key`, and the `OLLAMA_API_KEY` / `GROQ_API_KEY` /
+    # `OPENAI_API_KEY` environment variables. Clearing only
+    # `settings.llm_api_key` leaves `has_llm` True on any machine whose
+    # `.env` carries an Ollama key, so the ReAct ladder runs and the static
+    # dispatch path (the one most tests assert against) is never reached.
+    for _k in (
+        "llm_api_key",
+        "ollama_api_key",
+        "groq_api_key",
+        "openai_api_key",
+        "anthropic_api_key",
+        "gemini_api_key",
+    ):
+        if hasattr(settings, _k):
+            monkeypatch.setattr(settings, _k, "")
+    for _env in (
+        "LLM_API_KEY",
+        "OLLAMA_API_KEY",
+        "GROQ_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+    ):
+        monkeypatch.setenv(_env, "")
+
+    # The TypeSafe AI Jev gateway is a separate provider from the LLM service
+    # and `apps/api/.env` usually carries a `JEV_API_KEY`. Without this guard
+    # a test makes a live network call to `api.typesafe.ai`, so its result
+    # depends on the vendor's model of the minute rather than on the code
+    # under test. Clearing the key leaves `JevService` on its deterministic
+    # local fallback -- the same path CI exercises.
+    if hasattr(settings, "jev_api_key"):
+        monkeypatch.setattr(settings, "jev_api_key", "")
+    monkeypatch.setenv("JEV_API_KEY", "")
+    try:
+        from api.services.jev_service import jev_service
+
+        monkeypatch.setattr(jev_service, "api_key", "")
+    except Exception:
+        pass
 
     fake_embedding = [0.1] * 1536
 

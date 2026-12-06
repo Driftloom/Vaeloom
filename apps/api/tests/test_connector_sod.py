@@ -22,6 +22,64 @@ async def _signup(client: AsyncClient, tag: str):
     return {"Authorization": f"Bearer {res.json()['access_token']}"}, email
 
 
+async def _invite(
+    client: AsyncClient,
+    owner_headers: dict,
+    workspace_id: str,
+    email: str,
+    role: str,
+    monkeypatch,
+) -> str:
+    """Invite ``email`` to ``workspace_id`` and return the raw invitation token.
+
+    The invitation is the only supported way to put a second account into
+    another account's tenant (A1: every signup gets its own personal tenant).
+    A ``WorkspaceUser`` row written straight into the database does not move
+    the user between tenants, so the workspace stays invisible to them — the
+    separation-of-duties check would then never be reached.
+    """
+    captured: list[str] = []
+
+    async def fake_send(
+        to_email: str,
+        workspace_name: str,
+        inviter_name: str,
+        invite_url: str,
+        role: str = "member",
+        expires_days: int = 7,
+    ) -> dict:
+        captured.append(invite_url.rsplit("/", 1)[-1])
+        return {"success": True, "simulated": False}
+
+    from api.services.email_service import email_service
+
+    monkeypatch.setattr(email_service, "send_workspace_invitation", fake_send)
+
+    res = await client.post(
+        f"/api/v1/workspaces/{workspace_id}/invitations",
+        json={"email": email, "role": role},
+        headers=owner_headers,
+    )
+    assert res.status_code == 202, res.text
+    assert captured, "no invitation email was delivered"
+    return captured[-1]
+
+
+async def _accept(client: AsyncClient, email: str, invitation_token: str):
+    """Sign up presenting an invitation token, so the account joins the inviter's tenant."""
+    res = await client.post(
+        "/api/v1/auth/signup",
+        json={
+            "email": email,
+            "password": "TestPassword123!",
+            "name": "SoD Tester",
+            "invitation_token": invitation_token,
+        },
+    )
+    assert res.status_code == 201, res.text
+    return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+
 async def _user_id(db: AsyncSession, email: str) -> uuid.UUID:
     res = await db.execute(select(User.id).where(User.email == email))
     return res.scalar_one()
@@ -51,25 +109,31 @@ async def _make_connector(client: AsyncClient, headers: dict, extra_config: dict
 
 class TestConnectorSeparationOfDuties:
     async def test_member_delete_forbidden_owner_allowed(
-        self, client: AsyncClient, db_session: AsyncSession
+        self, client: AsyncClient, db_session: AsyncSession, monkeypatch
     ):
         ha, _ = await _signup(client, "owner")
-        hb, email_b = await _signup(client, "member")
-
         cid, cws = await _make_connector(client, ha)
-        await _add_member(db_session, cws, await _user_id(db_session, email_b), "member")
+
+        # The member joins the owner's tenant through an invitation, with the
+        # member role -- the role under test.
+        member_email = f"sod-member-{uuid.uuid4().hex[:6]}@test.com"
+        token = await _invite(client, ha, cws, member_email, "member", monkeypatch)
+        hb = await _accept(client, member_email, token)
 
         r = await client.delete(f"/api/v1/connectors/{cid}", headers=hb)
         assert r.status_code == 403
         # Connector survives; owner can still read it
         assert (await client.get(f"/api/v1/connectors/{cid}", headers=ha)).status_code == 200
 
-    async def test_admin_member_delete_allowed(self, client: AsyncClient, db_session: AsyncSession):
+    async def test_admin_member_delete_allowed(
+        self, client: AsyncClient, db_session: AsyncSession, monkeypatch
+    ):
         ha, _ = await _signup(client, "owner")
-        hb, email_b = await _signup(client, "admin")
-
         cid, cws = await _make_connector(client, ha)
-        await _add_member(db_session, cws, await _user_id(db_session, email_b), "ADMIN")
+
+        admin_email = f"sod-admin-{uuid.uuid4().hex[:6]}@test.com"
+        token = await _invite(client, ha, cws, admin_email, "admin", monkeypatch)
+        hb = await _accept(client, admin_email, token)
 
         r = await client.delete(f"/api/v1/connectors/{cid}", headers=hb)
         assert r.status_code == 204

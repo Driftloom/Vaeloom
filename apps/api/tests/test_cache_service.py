@@ -9,7 +9,10 @@ from api.services.cache_service import CacheService
 def cache_service():
     svc = CacheService()
     svc._store = {}
-    svc._redis = None
+    # ``False`` is the service's "no Redis" sentinel. ``None`` means "not
+    # connected yet", and the service would go and connect -- to whatever
+    # Redis the developer's environment points at.
+    svc._redis = False
     return svc
 
 
@@ -18,6 +21,7 @@ def _redis_cache():
     svc = CacheService()
     fake_redis = MagicMock()
     fake_redis.get = AsyncMock()
+    fake_redis.set = AsyncMock()
     fake_redis.setex = AsyncMock()
     fake_redis.delete = AsyncMock()
     fake_redis.keys = AsyncMock()
@@ -97,6 +101,21 @@ async def test_ttl_expiration(cache_service):
 async def test_set_without_ttl(cache_service):
     await cache_service.set("key4", "value4", ttl=0)
     assert await cache_service.get("key4") == "value4"
+
+
+@pytest.mark.asyncio
+async def test_zero_ttl_does_not_use_setex():
+    """Redis rejects ``SETEX`` with a zero TTL.
+
+    The in-memory path has always read ``ttl=0`` as "no expiry", so the Redis
+    path has to agree: a zero TTL is written with a plain ``SET``. Sending
+    ``SETEX key 0`` raises "invalid expire time in setex" on a real server,
+    which is a crash in the caller's request path.
+    """
+    svc = _redis_cache()
+    await svc.set("key4", "value4", ttl=0)
+    svc._redis.set.assert_awaited_once_with("key4", json.dumps("value4"))
+    svc._redis.setex.assert_not_awaited()
 
 
 @pytest.mark.asyncio

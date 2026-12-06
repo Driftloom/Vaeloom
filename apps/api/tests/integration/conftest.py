@@ -67,6 +67,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from api.config import settings
 from api.database import Base, get_db
 from api.middleware.auth import AuthMiddleware
 from api.middleware.exception_handler import (
@@ -180,6 +181,14 @@ async def db_session(db_path):
     @event.listens_for(engine.sync_engine, "connect")
     def _register_sqlite_functions(dbapi_connection, _connection_record):
         dbapi_connection.create_function("cosine_distance", 2, lambda a, b: 0.0)
+        # PostgreSQL's set_config, as a no-op shim. The signup path sets
+        # `app.lookup_slug` before it reads the tenant row (the row is behind
+        # an RLS policy that admits a tenant only when the session names it),
+        # and the tenant-status gate binds `app.tenant_id` before it reads
+        # the status. SQLite has neither RLS nor set_config, so without this
+        # shim every signup in this suite dies with "no such function:
+        # set_config". Mirrors tests/conftest.py and tests/security/conftest.py.
+        dbapi_connection.create_function("set_config", 3, lambda a, b, c: b)
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -260,6 +269,50 @@ async def mock_llm(monkeypatch, request):
     if request.node.get_closest_marker("live_provider"):
         return
     from api.services.llm_service import LLMService
+
+    # `_try_react_loop`'s `has_llm` guard checks SIX sources, not one:
+    # `settings.llm_api_key`, `settings.ollama_api_key`,
+    # `settings.groq_api_key`, and the `OLLAMA_API_KEY` / `GROQ_API_KEY` /
+    # `OPENAI_API_KEY` environment variables. Clearing only
+    # `settings.llm_api_key` leaves `has_llm` True on any machine whose
+    # `.env` carries an Ollama key, so the ReAct ladder runs and the static
+    # dispatch path (the one most tests assert against) is never reached.
+    for _k in (
+        "llm_api_key",
+        "ollama_api_key",
+        "groq_api_key",
+        "openai_api_key",
+        "anthropic_api_key",
+        "gemini_api_key",
+    ):
+        if hasattr(settings, _k):
+            monkeypatch.setattr(settings, _k, "")
+    for _env in (
+        "LLM_API_KEY",
+        "OLLAMA_API_KEY",
+        "GROQ_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+    ):
+        monkeypatch.setenv(_env, "")
+
+    # The TypeSafe AI Jev gateway is a separate provider from the LLM service
+    # and `apps/api/.env` usually carries a `JEV_API_KEY`. Without this guard
+    # a non-`live_provider` test makes a live network call to
+    # `api.typesafe.ai`, so its result depends on the vendor's model of the
+    # minute rather than on the code under test. Clearing the key leaves
+    # `JevService` on its deterministic local fallback -- the same path CI
+    # exercises, because CI sets no `JEV_API_KEY`.
+    if hasattr(settings, "jev_api_key"):
+        monkeypatch.setattr(settings, "jev_api_key", "")
+    monkeypatch.setenv("JEV_API_KEY", "")
+    try:
+        from api.services.jev_service import jev_service
+
+        monkeypatch.setattr(jev_service, "api_key", "")
+    except Exception:
+        pass
 
     fake_embedding = [0.1] * 1536
 

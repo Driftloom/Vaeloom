@@ -206,7 +206,9 @@ async def test_tenant_cascade_delete_integrity(client: AsyncClient, db_session: 
 
 
 @pytest.mark.asyncio
-async def test_viewer_cannot_invite_workspace_member(client: AsyncClient, db_session: AsyncSession):
+async def test_viewer_cannot_invite_workspace_member(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch
+):
     """TEST-TEN-SEC-05: Verify that a Workspace Viewer cannot invite members (RBAC GAP-TEN-03)."""
     # 1. Owner creates workspace
     res_owner = await client.post(
@@ -221,22 +223,53 @@ async def test_viewer_cannot_invite_workspace_member(client: AsyncClient, db_ses
     )
     ws_id = ws_res.json()["id"]
 
-    # 2. Viewer signs up
+    # 2. The owner invites a viewer.
+    #
+    # A member of this workspace has to belong to its tenant, and A1 gives
+    # every signup its own tenant -- so the invitation is what puts the
+    # viewer in the owner's tenant. Writing a WorkspaceUser row directly
+    # (as this test used to) would leave the viewer in a different tenant,
+    # where the workspace is simply invisible -- a 404 that proves nothing
+    # about the viewer role.
+    viewer_email = "viewer_user@vaeloom.test"
+    invitations: list[dict] = []
+
+    async def fake_send(
+        to_email: str,
+        workspace_name: str,
+        inviter_name: str,
+        invite_url: str,
+        role: str = "member",
+        expires_days: int = 7,
+    ) -> dict:
+        invitations.append({"to_email": to_email, "invite_url": invite_url, "role": role})
+        return {"success": True, "simulated": False}
+
+    from api.services.email_service import email_service
+
+    monkeypatch.setattr(email_service, "send_workspace_invitation", fake_send)
+
+    invite_viewer = await client.post(
+        f"/api/v1/workspaces/{ws_id}/invitations",
+        json={"email": viewer_email, "role": "viewer"},
+        headers={"Authorization": f"Bearer {token_owner}"},
+    )
+    assert invite_viewer.status_code == 202, invite_viewer.text
+    assert invitations, "no invitation email was delivered"
+    invite_token = invitations[-1]["invite_url"].rsplit("/", 1)[-1]
+
+    # The viewer accepts by signing up with the token.
     res_viewer = await client.post(
         "/api/v1/auth/signup",
-        json={"email": "viewer_user@vaeloom.test", "password": "Password123!", "display_name": "Viewer User"},
+        json={
+            "email": viewer_email,
+            "password": "Password123!",
+            "display_name": "Viewer User",
+            "invitation_token": invite_token,
+        },
     )
+    assert res_viewer.status_code == 201, res_viewer.text
     token_viewer = res_viewer.json()["access_token"]
-    viewer_id = uuid.UUID(res_viewer.json()["user"]["id"])
-
-    # Add viewer to workspace with VIEWER role
-    wu = WorkspaceUser(
-        workspace_id=uuid.UUID(ws_id),
-        user_id=viewer_id,
-        role="VIEWER",
-    )
-    db_session.add(wu)
-    await db_session.commit()
 
     # 3. Viewer attempts to invite a new member
     invite_res = await client.post(

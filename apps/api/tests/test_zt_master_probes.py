@@ -114,8 +114,14 @@ async def test_master_memory_isolation(client):
     mem_id = created.json()["id"]
 
     assert (await client.get("/api/v1/memories")).status_code == 401
+    # Since A1 each signup provisions its own personal tenant, so B is a
+    # genuinely cross-tenant principal and A's memory is invisible to it.
+    # The answer is 404, not 403: a 403 would confirm that the id exists in
+    # *some* tenant and turn the endpoint into a cross-tenant existence
+    # oracle. The same rule is asserted, with its rationale, in
+    # `test_memory_endpoint_coverage.py`.
     cross = await client.get(f"/api/v1/memories/{mem_id}", headers=hb)
-    assert cross.status_code == 403, cross.text
+    assert cross.status_code == 404, cross.text
 
     # B must not retrieve A's memory content via search either
     found = await client.post(

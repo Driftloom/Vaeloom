@@ -109,31 +109,70 @@ class RedisBackend:
 
 
 class APIKeyRateLimiter:
-    def __init__(self, backend, api_key_limit: int, window_seconds: int = 60):
+    """Aggregate (cross-route) budget for one API key.
+
+    The bucket is keyed by the **digest** of the key: the raw key is a secret
+    and must never appear in a Redis key or a metric label.
+
+    ``key_prefix`` lets the caller choose the namespace. The inner tenant
+    limiter (A6) uses ``rl:{tenant_id}:api_key`` so the key budget lives in
+    the same namespace as the other tenant budgets; the default
+    (``apikey``) keeps the standalone helper usable on its own.
+
+    This limiter is enforced **after** Auth has validated the key. Before
+    that, the presented key is not an identity — it is a string the caller
+    chose — and a bucket keyed by it could be minted by rotation.
+    """
+
+    def __init__(
+        self,
+        backend,
+        api_key_limit: int,
+        window_seconds: int = 60,
+        key_prefix: str = "apikey",
+    ):
         self._backend = backend
         self._api_key_limit = api_key_limit
         self._window_seconds = window_seconds
+        self._key_prefix = key_prefix
 
-    async def check(self, api_key: str) -> tuple[bool, int]:
-        key = f"apikey:{api_key}"
+    async def check(self, api_key_digest: str) -> tuple[bool, int]:
+        key = f"{self._key_prefix}:{api_key_digest}"
         return await self._backend.check_and_record(key, self._api_key_limit, self._window_seconds)
+
+    @staticmethod
+    def digest(api_key: str) -> str:
+        import hashlib
+
+        return hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
+    """The outer IP flood limiter.
+
+    Identity is the client address and nothing else. This middleware runs
+    before Auth, so any credential on the request is unvalidated: putting it
+    in the bucket key let a caller mint a fresh bucket per request by
+    rotating the header (T6/L-53/N3). The per-caller budgets live in the
+    inner tenant limiter, which runs after Auth and can trust the identity
+    it resolves.
+
+    The API-key budget (``APIKeyRateLimiter``) is enforced by that inner
+    limiter too, for the same reason — an unvalidated key is not an identity.
+    """
+
     def __init__(
         self,
         app,
         requests_per_minute: int = 60,
         window_seconds: int = 60,
         redis_url: str | None = None,
-        api_key_rate_limit: int = 500,
     ):
         super().__init__(app)
         self.default_max_requests = requests_per_minute
         self.default_window_seconds = window_seconds
         self.backend = RedisBackend(redis_url) if redis_url else MemoryBackend()
         self._backend_degraded_logged = False
-        self._api_key_limiter = APIKeyRateLimiter(self.backend, api_key_rate_limit, window_seconds)
 
     def _backend_degraded(self, exc: Exception) -> None:
         """Fail-open telemetry: warn loudly (once per process) + metric."""
@@ -235,9 +274,23 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return route_path or request.url.path
 
     async def _add_rate_limit_headers(
-        self, request: Request, response: Response, client_key: str, route_path: str | None
+        self,
+        request: Request,
+        response: Response,
+        client_key: str,
+        route_path: str | None,
+        limit: int | None = None,
+        scope: str | None = None,
     ) -> None:
-        max_req, window_sec = self._get_limits(request)
+        # A6: the tenant limiter (inner) already published the canonical
+        # headers for this request, and its numbers are the tighter, tenant
+        # scoped contract. The outer flood guard must not overwrite them with
+        # its own per-route budget.
+        if "X-RateLimit-Limit" in response.headers:
+            return
+        default_max, default_window = self._get_limits(request)
+        max_req = limit if limit is not None else default_max
+        window_sec = default_window
         key = f"rl:{client_key}:{self._bucket_segment(request, route_path)}"
         if hasattr(self.backend, "get_remaining"):
             try:
@@ -251,8 +304,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         response.headers["X-RateLimit-Limit"] = str(max_req)
         response.headers["X-RateLimit-Remaining"] = str(remaining)
         response.headers["X-RateLimit-Reset"] = str(reset_time)
-        user_id = getattr(request.state, "user_id", None)
-        response.headers["X-RateLimit-By"] = "api_key" if user_id else "ip"
+        response.headers["X-RateLimit-By"] = scope or "ip"
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         if request.url.path in SKIP_PATHS:
@@ -261,35 +313,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if request.method == "OPTIONS":
             return await call_next(request)
 
-        api_key = request.headers.get(API_KEY_HEADER)
-        if api_key and getattr(request.state, "user_id", None):
-            try:
-                allowed, retry_after = await self._api_key_limiter.check(api_key)
-            except Exception as exc:
-                self._backend_degraded(exc)
-                return await call_next(request)
-            if not allowed:
-                logger.warning(
-                    "API key rate limit exceeded  key_prefix=%s  path=%s",
-                    api_key[:8], request.url.path,
-                )
-                from .exception_handler import denial as _denial
-
-                return _denial(429, "API key rate limit exceeded", request,
-                               headers={"Retry-After": str(retry_after)})
-
-        user_id = getattr(request.state, "user_id", None)
-        if not user_id:
-            headers = getattr(request, "headers", None)
-            auth_header = headers.get("Authorization", "") if hasattr(headers, "get") else ""
-            if isinstance(auth_header, str) and auth_header.startswith("Bearer "):
-                token = auth_header[7:].strip()
-                if token and isinstance(token, str):
-                    import hashlib
-                    user_id = f"token:{hashlib.sha256(token.encode('utf-8')).hexdigest()[:16]}"
-        client_key: str = user_id or (
-            request.client.host if request.client else "unknown"
-        )
+        # This middleware is the OUTERMOST guard, so it runs before Auth has
+        # resolved who the caller is: a presented Authorization header is not
+        # a validated identity here. Keying on it let a caller mint unlimited
+        # buckets by rotating the header (T6), so the bucket identity is the
+        # client address. Per-user isolation is provided by the tenant
+        # limiter, which runs after Auth (A6).
+        client_key: str = request.client.host if request.client else "unknown"
         max_req, window_sec = self._get_limits(request)
         _config, route_path = self._resolve_endpoint_limit(request)
         key = f"rl:{client_key}:{self._bucket_segment(request, route_path)}"
@@ -315,5 +345,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                            headers={"Retry-After": str(retry_after)})
 
         response = await call_next(request)
-        await self._add_rate_limit_headers(request, response, client_key, route_path)
+        await self._add_rate_limit_headers(
+            request, response, client_key, route_path, limit=max_req, scope="ip"
+        )
         return response

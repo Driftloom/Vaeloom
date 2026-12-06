@@ -133,7 +133,7 @@ def _build_test_app(db_session):
         webhooks, gmail, provider_keys, profile, opportunities, council,
         cognition, sovereignty, anticipation, federation,
         marketplace, organizations, realtime, onboarding, orchestrator, career,
-        vault_sync, conversations,
+        vault_sync, conversations, api_keys,
     )
     from api.services.gdpr import router as gdpr_router
     from api.services.consent import router as consent_router
@@ -157,6 +157,10 @@ def _build_test_app(db_session):
         IdempotencyMiddleware,
         session_factory=test_session_factory,
     )
+    # A6 tenant budget: runs after Auth+Tenant (added before them, since
+    # Starlette runs last-added first), mirroring main.py.
+    from api.middleware.tenant_rate_limit import TenantRateLimitMiddleware
+    test_app.add_middleware(TenantRateLimitMiddleware)
     test_app.add_middleware(TenantMiddleware, session_factory=test_session_factory)
     test_app.add_middleware(AuthMiddleware, session_factory=test_session_factory)
     test_app.add_exception_handler(StarletteHTTPException, unified_exception_handler)
@@ -217,6 +221,9 @@ def _build_test_app(db_session):
     test_app.include_router(orchestrator.router, prefix="/api/v1/orchestrator")
     test_app.include_router(career.router, prefix="/api/v1")
     test_app.include_router(vault_sync.router, prefix="/api/v1/vault-sync")
+    # API keys are a first-class caller identity (A6 gives each key its own
+    # budget), and the router is the only way a test can mint a real key.
+    test_app.include_router(api_keys.router, prefix="/api/v1/api-keys")
 
 
     @test_app.get("/metrics")
@@ -396,18 +403,165 @@ async def auth_headers(client: AsyncClient) -> dict:
 
 
 @pytest_asyncio.fixture(autouse=True)
+def isolate_redis(monkeypatch):
+    """No test may talk to a Redis outside this machine.
+
+    ``apps/api/.env`` on a developer workstation usually points
+    ``REDIS__URL`` at a managed Redis, and ``api.config`` loads that file at
+    import time (``load_dotenv(..., override=False)``). Without this guard the
+    suite silently uses that instance: cache keys are written to it, the
+    rate-limit counters are shared with every other developer and with the
+    running application, and the tests are neither hermetic nor repeatable.
+
+    Clearing the URL is enough, because every consumer has a local fallback
+    and reads the URL lazily: the cache service keeps its in-memory store, the
+    two rate limiters switch to their memory backend, and the CSRF store
+    switches to its in-process store.
+
+    A test that genuinely needs Redis sets the URL itself, or is marked
+    ``live_provider``.
+    """
+    for env in ("REDIS_URL", "REDIS__URL", "RATE_LIMIT_REDIS_URL"):
+        monkeypatch.setenv(env, "")
+    for attr in ("redis__url", "rate_limit_redis_url"):
+        if hasattr(settings, attr):
+            monkeypatch.setattr(settings, attr, "")
+
+
+#: Methods on the ``llm_service`` singleton that must never be shadowed by an
+#: instance attribute.
+_LLM_SINGLETON_METHODS = (
+    "generate_embedding",
+    "generate_completion",
+    "generate_completion_with_tools",
+    "generate_completion_stream",
+)
+
+
+def _clear_llm_singleton_shadows() -> None:
+    """Remove instance attributes that shadow ``LLMService`` methods.
+
+    Why this exists
+    ---------------
+    A test that patches the singleton -- for example
+    ``monkeypatch.setattr("api.services.llm_service.llm_service.generate_completion", AsyncMock(...))``
+    -- leaves an *instance* attribute behind. pytest captures
+    ``oldval = getattr(singleton, name)``, which is a **bound method**, and
+    restores it on undo with ``setattr``. The restored bound method is now an
+    instance attribute, so it shadows the class method for the rest of the
+    process -- and it captured whatever the class method was at capture time,
+    which is normally this fixture's own mock. From that point on every
+    caller of ``llm_service.generate_completion(...)`` silently gets the mock
+    instead of the real implementation.
+
+    ``AGENTS.md`` records the same hazard: "a stale instance attribute left
+    by an earlier test silently shadows the class patch".
+
+    ``monkeypatch.delattr`` does **not** fix it: it records the old value and
+    restores it on undo, so the shadow is resurrected at the end of the very
+    test that removed it. The attribute has to go with a plain ``pop``, so
+    that nothing restores it.
+
+    This runs at fixture setup for *every* test, including
+    ``live_provider`` ones: a live test must reach the real provider, not a
+    stale mock that an earlier test left on the singleton.
+    """
+    try:
+        from api.services.llm_service import llm_service
+    except Exception:
+        return
+    for attr in _LLM_SINGLETON_METHODS:
+        llm_service.__dict__.pop(attr, None)
+
+
+@pytest_asyncio.fixture(autouse=True)
+def clear_llm_singleton_shadows():
+    """Drop stale ``llm_service`` method shadows before every test.
+
+    This fixture is deliberately named something other than ``mock_llm``:
+    ``apps/api/tests/integration/conftest.py`` and
+    ``apps/api/tests/security/conftest.py`` each define their own
+    ``mock_llm``, and the closest conftest wins -- so a guard implemented
+    inside the root ``mock_llm`` would simply never run for the integration
+    and security suites, which is exactly where the contamination showed up
+    (``test_overleaf_integration.py`` left a shadow that broke the
+    ``live_provider`` test ``test_agent_llm_live.py``).
+
+    A uniquely named fixture in the root conftest applies to every test in
+    the tree and cannot be shadowed.
+    """
+    _clear_llm_singleton_shadows()
+
+
+@pytest_asyncio.fixture(autouse=True)
 async def mock_llm(monkeypatch, request):
     """Return fake LLM responses — no real API calls, unless marked live_provider."""
+    # Before anything else, drop any stale singleton shadow an earlier test
+    # left behind. This has to happen for ``live_provider`` tests too, or
+    # they silently call an earlier test's mock instead of the real provider.
+    _clear_llm_singleton_shadows()
+
     if request.node.get_closest_marker("live_provider"):
         return
     from api.services.llm_service import LLMService
 
-    # Deterministic env: agents must see no LLM key unless a test sets one
-    for _k in ("llm_api_key", "groq_api_key", "openai_api_key", "anthropic_api_key", "gemini_api_key"):
+    # Deterministic env: agents must see no LLM key unless a test sets one.
+    #
+    # `_try_react_loop`'s `has_llm` guard checks SIX sources, not one:
+    # `settings.llm_api_key`, `settings.ollama_api_key`,
+    # `settings.groq_api_key`, and the `OLLAMA_API_KEY` / `GROQ_API_KEY` /
+    # `OPENAI_API_KEY` environment variables. Clearing only
+    # `settings.llm_api_key` leaves `has_llm` True on any machine whose
+    # `.env` carries an Ollama key -- which is exactly what
+    # `apps/api/.env` does here -- so the ReAct ladder runs and the static
+    # dispatch path (the one most tests assert against) is never reached.
+    # `test_react_loop_cards.py::test_react_loop_skips_when_no_llm_key`
+    # documents the same trap from the other direction.
+    for _k in (
+        "llm_api_key",
+        "ollama_api_key",
+        "groq_api_key",
+        "openai_api_key",
+        "anthropic_api_key",
+        "gemini_api_key",
+    ):
         if hasattr(settings, _k):
             monkeypatch.setattr(settings, _k, "")
-    for _env in ("LLM_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+    for _env in (
+        "LLM_API_KEY",
+        "OLLAMA_API_KEY",
+        "GROQ_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+    ):
         monkeypatch.setenv(_env, "")
+
+    # The TypeSafe AI Jev gateway is a *separate* provider from the LLM
+    # service above, and `apps/api/.env` on a developer workstation usually
+    # carries a `JEV_API_KEY`. Without this guard the suite silently makes a
+    # live network call to `api.typesafe.ai` from tests that are not marked
+    # `live_provider` -- so the result depends on which model the vendor
+    # served that minute, not on the code under test. `test_routing_engine_live`
+    # is the concrete case: the deterministic heuristic resolves
+    # "find staff python jobs and tailor my resume" to
+    # `career.resume.tailor`, the live gateway resolves it to
+    # `career.job.search`, and the test flips between the two depending on
+    # whether a key happens to be present locally.
+    #
+    # Clearing the key leaves `JevService` on its deterministic local
+    # fallback, which is what CI already exercises (CI sets no
+    # `JEV_API_KEY`). A test that genuinely wants the live gateway is
+    # marked `live_provider` and re-enables the key itself.
+    if hasattr(settings, "jev_api_key"):
+        monkeypatch.setattr(settings, "jev_api_key", "")
+    monkeypatch.setenv("JEV_API_KEY", "")
+    try:
+        from api.services.jev_service import jev_service
+
+        monkeypatch.setattr(jev_service, "api_key", "")
+    except Exception:
+        pass
 
     # MVP scope lock is off by default for existing suites; the dedicated
     # test_mvp_scope.py module re-enables it and verifies the gate.
@@ -443,9 +597,11 @@ async def mock_llm(monkeypatch, request):
     try:
         from api.services.llm_service import llm_service
         monkeypatch.setattr(llm_service, "api_key", "")
-        for _attr in ("generate_embedding", "generate_completion", "generate_completion_with_tools", "generate_completion_stream"):
-            if _attr in llm_service.__dict__:
-                monkeypatch.delattr(llm_service, _attr, raising=False)
+        # NOTE: the method shadows are removed by `_clear_llm_singleton_shadows`
+        # with a plain `pop`, NOT with `monkeypatch.delattr`. `delattr` records
+        # the old value and restores it on undo, which would resurrect the
+        # shadow at the end of this very test -- the exact bug that helper
+        # exists to prevent. See its docstring.
     except Exception:
         pass
 
