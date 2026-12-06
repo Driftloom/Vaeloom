@@ -1,10 +1,8 @@
 # RLS Service-Policy Exposure (found 2026-09-22, Loop 3 audit)
 
-> **Status:** REMEDIATED & EMPIRICALLY PROVEN LIVE via Migration
-> `0052_tighten_rls_service_policies.py` (Verified on Docker PostgreSQL 16 +
-> pgvector on 2026-09-23). **Zero Leakage:** All 10 audited tables achieve 0
-> rows on foreign GUCs under `vaeloom_app`. **Pre-Auth Protection:**
-> Zero-lockout achieved via `SECURITY DEFINER` lookup functions.
+> **Status:** PARTIALLY REMEDIATED — tenant-bearing tables closed 2026-12-06
+> (A5, migrations 0075–0078); operational (scopeless) tables remain an
+> accepted, audited risk. See §7.
 
 ## 1. Mechanism
 
@@ -117,3 +115,119 @@ accept, cutoff reads, worker tables without scope columns):
   ONLY for scopeless operational tables (explicit accepted risk each). Staging
   MUST re-prove (negative matrix + login + verify-email
   - invite-accept + scheduler tick) before prod.
+
+## 7. Follow-up 2026-12-06 — A5 staged RLS closes the tenant-bearing gap
+
+### 7.1 What was measured
+
+The inventory was re-measured against a real PostgreSQL 16 database with the
+whole chain applied at revision 0074, using `scripts/rls_using_true_inventory.py`
+(which queries `pg_policies` — the ORM model is not the database).
+
+**18 tables** granted `vaeloom_app` an unconditional `FOR ALL … USING (true)`
+predicate. Six of them carry a `tenant_id`:
+
+| Table              | Narrow policy that existed | Why it did not help          |
+| ------------------ | --------------------------- | ---------------------------- |
+| `evaluation_records` | `p_evaluation_records_tenant_isolation` | granted `TO authenticated` |
+| `model_registry`     | `p_model_registry_tenant_isolation`     | granted `TO authenticated` |
+| `policy_registry`    | `p_policy_registry_tenant_isolation`    | granted `TO authenticated` |
+| `prompt_versions`    | `p_prompt_versions_tenant_isolation`    | granted `TO authenticated` |
+| `tool_registry`      | `p_tool_registry_tenant_isolation`      | granted `TO authenticated` |
+| `outbox_events`      | — (none)                    | —                            |
+
+The application connects as `vaeloom_app`, not `authenticated`. For the
+application role the narrow policies therefore **did not exist**: the
+unconditional grant was the entire isolation boundary on those six tables.
+
+Two further defects were found in the same measurement:
+
+* the narrow policies used `workspace_id IS NULL OR workspace_id = <current>`.
+  Permissive policies are OR-ed, and every tenant-wide row has a NULL
+  `workspace_id` — so that branch was a cross-tenant read for the
+  `authenticated` role. It was replaced, not merely supplemented.
+* `outbox_events` is consumed by the background relay, which claims due events
+  across every tenant. A plain tenant-scoped policy would have **stalled the
+  outbox** rather than isolated it.
+
+### 7.2 What A5 changed
+
+Four staged migrations, applied in order, each one independently reversible
+except where noted:
+
+| Stage | Migration                | What it does                                                                                              | Rollback                        |
+| ----- | ------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| A5.1  | `0075_rls_classify.py`  | Classifies every public table from `pg_catalog`; creates missing scope-column indexes; records the decision. **No policy changes.** | Drops the classification tables and the indexes it created |
+| A5.2  | `0076_rls_backfill.py`  | Backfills `tenant_id` from `workspace → workspace owner → owner.tenant_id`, in batches of 1000; reports what stayed unscoped. **No enforcement.** | Drops the report table; the backfilled values are correct data and are kept |
+| A5.3  | `0077_rls_enforce.py`   | Replaces the unconditional app grant with a tenant-scoped policy on the six tables; removes the OR-widening `workspace_id IS NULL` policy; adds the explicit relay branch on `outbox_events`. | Restores the policies exactly as they were measured |
+| A5.4  | `0078_rls_assert.py`    | Asserts the final posture and **raises** on failure.                                                     | No-op (assertions only)          |
+
+The policy installed on the five registry tables is the same shape the already-correct
+`p_events_tenant` uses:
+
+```sql
+USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+```
+
+`outbox_events` carries one extra branch, and only the background relay sets
+the GUC that opens it (`database.background_relay_session`):
+
+```sql
+USING (
+    tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+    OR current_setting('app.background_relay', true) = 'on'
+)
+```
+
+### 7.3 What is still open, and why
+
+The twelve remaining unconditional app grants are on **scopeless** tables — no
+`tenant_id`, no `workspace_id`, no foreign key that could supply one:
+
+`agent_schedules`, `dead_letter_events`, `event_subscriptions`,
+`job_executions`, `memory_taxonomy_ledger`, `notification_device_tokens`,
+`notification_templates`, `plugin_executions`, `memory_type_packs`,
+`alembic_version`, `marketplace_listings`, `marketplace_reviews`.
+
+* The marketplace pair is **public by design** and has an explicit
+  `marketplace_reviews_public_read` policy granted to `PUBLIC`.
+* `alembic_version` and `memory_type_packs` are global infrastructure with no
+  tenant dimension.
+* The other eight are operational plumbing with **live application call
+  sites** — the background daemon's schedule poller, the event service's
+  subscription list, the memory service's taxonomy writes, the scheduler's
+  execution history, and so on. Removing `vaeloom_app` from those tables
+  would be the 0054 outage again under a different name.
+
+The plan's own rule governs: *"the app role loses access to that table only
+after the call-site audit proves the app no longer needs it."* The audit says
+it does. They stay as they are, and they are **listed, not forgotten** —
+`public.rls_scope_classification` carries the category, the policy names and
+the call site for every table, and `0078` asserts that no **tenant-bearing**
+table holds an unconditional app grant.
+
+The remaining exposure is therefore unchanged from §1 in kind: application-layer
+scoping is the live boundary on those eight tables, and it is tested.
+
+### 7.4 Live proof
+
+`apps/api/tests/test_rls_scoped_app_role_live_pg.py` runs against a real
+PostgreSQL as `vaeloom_app` (a non-superuser without `BYPASSRLS`, because a
+superuser bypasses RLS and would make every assertion vacuously true). It
+proves, against the policies PostgreSQL really has:
+
+* tenant A reads only its own registry rows, and tenant B only its own;
+* a session with **no scope set at all** reads nothing (fail closed);
+* a cross-tenant `INSERT` is rejected by `WITH CHECK`;
+* a cross-tenant `UPDATE` matches zero rows and leaves the row untouched;
+* the relay opt-in reads across tenants, and it is the only way to;
+* a row that no schema path can attribute to a tenant is invisible to the app
+  role but still readable by `service_role` — no quarantine into invisibility;
+* `service_role` still reads the whole table — the administrative path is not
+  collateral damage of the scoping.
+
+`scripts/verify_pg_migrations.py` runs that suite as part of `pnpm verify:pg`,
+twice: once after `upgrade head`, once after the downgrade/upgrade round trip.
+`scripts/rls_using_true_inventory.py` re-runs the inventory against the same
+database, so the count in this section is a measurement, not a claim.

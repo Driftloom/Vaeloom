@@ -853,11 +853,16 @@ async def _run_outbox_relay(now: datetime) -> dict:
     no-op. Scoped to ``event.`` rows so future relays own their families.
     """
     try:
-        from api.database import async_session_factory
+        from api.database import background_relay_session
         from api.services.event_service import publish_event_from_outbox
         from api.services.outbox import publish_due_events
 
-        async with async_session_factory() as db:
+        # The relay is the one consumer that legitimately reads across every
+        # tenant, so it uses the session that carries the explicit
+        # `app.background_relay` opt-in. A plain session would read nothing
+        # under the tenant-scoped policy 0077 installed -- a stalled outbox,
+        # not an isolated one.
+        async with background_relay_session() as db:
             result = await publish_due_events(
                 db,
                 publisher=publish_event_from_outbox,

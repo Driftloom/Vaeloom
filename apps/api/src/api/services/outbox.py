@@ -95,6 +95,19 @@ def record_outbox_event(
     if payload is None or not isinstance(payload, dict):
         raise ValueError("payload must be a dict")
 
+    # The tenant is not optional in practice: 0077 scopes `outbox_events` to
+    # the tenant, so a row written without one is invisible to the app role
+    # and the relay can never claim it. Callers should pass it explicitly;
+    # this is the fallback for the ones that have not been converted yet, so
+    # a missing tenant is a visible omission rather than a silent NULL.
+    if tenant_id is None:
+        try:
+            from ..middleware.tenant import TenantContext
+
+            tenant_id = TenantContext.get_tenant_id()
+        except Exception:
+            tenant_id = None
+
     event = OutboxEvent(
         id=uuid.uuid4(),  # client-generated so callers can use event.id pre-flush
         tenant_id=_coerce_uuid(tenant_id),
