@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '../../../hooks/useAuth';
 import { ApiError, api } from '../../../lib/api';
 import { createClient, isSupabaseConfigured } from '../../../lib/supabase/client';
@@ -21,7 +21,16 @@ function getPasswordStrength(pw: string): number {
 
 export default function SignupPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { signup } = useAuth();
+
+  // A workspace invitation link sends the invitee here with the token in the
+  // query string. Presenting a valid token at signup IS the acceptance: the
+  // server provisions the account inside the inviting tenant instead of a
+  // personal one, and consumes the invitation. The server is the only
+  // authority on whether the token is valid, so nothing is claimed here
+  // beyond "you were invited".
+  const invitationToken = searchParams?.get('invitation_token') ?? undefined;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -110,17 +119,23 @@ export default function SignupPage() {
     setSubmitting(true);
     setErrors({});
     try {
-      await signup(email, password, displayName || undefined, termsAccepted);
-      // New users get auto-created workspace in backend; navigate directly
+      await signup(email, password, displayName || undefined, termsAccepted, invitationToken);
+      // A new account always has an unfinished enrollment, so the server fact
+      // decides the destination. The workspace list is only the fallback for
+      // accounts that predate onboarding.
       try {
         const { api } = await import('../../../lib/api');
+        const me = await api.me();
+        if (me.onboardingRequired) {
+          router.push('/onboarding');
+          return;
+        }
         const workspaces = await api.listWorkspaces();
         if (Array.isArray(workspaces) && workspaces.length > 0 && workspaces[0]?.id) {
           router.push(`/workspace/${workspaces[0].id}`);
           return;
         }
-        const me = await api.me();
-        const ws = (me as unknown as { workspaces?: Array<{ id: string }> })?.workspaces;
+        const ws = me?.workspaces;
         if (ws && ws.length > 0 && ws[0]?.id) {
           router.push(`/workspace/${ws[0].id}`);
           return;
@@ -208,6 +223,19 @@ export default function SignupPage() {
             </h1>
             <p className="text-sm text-text-muted">Get started in seconds</p>
           </div>
+
+          {invitationToken ? (
+            <div
+              className="mb-3 sm:mb-4 rounded-xl border border-accent-400/40 bg-accent-400/10 px-4 py-3"
+              role="status"
+            >
+              <div className="text-sm font-medium text-text">You have been invited</div>
+              <p className="text-xs text-text-muted mt-1">
+                Create your account with the invited email address and you will join that workspace
+                automatically. Sign in instead if you already have an account.
+              </p>
+            </div>
+          ) : null}
 
           <div className="bg-surface-50 border border-border rounded-2xl p-4 sm:p-5 lg:p-6 shadow-card">
             <form onSubmit={onSubmit} className="space-y-2.5 sm:space-y-3">

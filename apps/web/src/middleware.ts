@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-
-const PROTECTED_PREFIXES = ['/workspace'];
+import { isProtectedPath } from '@/lib/protected-routes';
 
 /**
  * Lightweight client-side expiration check for UX routing only.
@@ -36,7 +35,7 @@ export function middleware(request: NextRequest) {
     request.cookies.get('vaeloom_at')?.value || request.cookies.get('vaeloom.accessToken')?.value;
 
   const isAuthenticated = isTokenValid(token);
-  const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
+  const isProtected = isProtectedPath(pathname);
 
   // If user arrives on /session-expired, clear session cookies cleanly and do not redirect
   if (pathname === '/session-expired') {
