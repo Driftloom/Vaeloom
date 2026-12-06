@@ -31,6 +31,17 @@ engine = create_async_engine(
     **engine_kwargs,
 )
 
+if "sqlite" in settings.database__url:
+    # PostgreSQL-only SQL functions (set_config, cosine_distance,
+    # app_tenant_for_workspace) that the tenant/auth paths call on every
+    # request. Without them the running app raises "no such function:
+    # set_config" and cannot use SQLite -- its own documented dev database --
+    # while the test suite passes, because each conftest registers the same
+    # shim on its own test engine.
+    from .sqlite_compat import install_sqlite_function_shims
+
+    install_sqlite_function_shims(engine)
+
 class RLSGuardedAsyncSession(AsyncSession):
     """AsyncSession subclass that automatically re-applies transaction-scoped RLS GUCs
     (app.tenant_id, app.workspace_id, app.user_id) following any mid-request commit (G-34).
@@ -118,6 +129,12 @@ def get_migration_engine() -> AsyncEngine | None:
         _migration_engine = create_async_engine(
             url, pool_pre_ping=True, pool_size=2, max_overflow=2, connect_args=args
         )
+        if "sqlite" in url:
+            # Same PostgreSQL-only SQL functions as the runtime engine; the
+            # boot path resolves the tenant through them too.
+            from .sqlite_compat import install_sqlite_function_shims
+
+            install_sqlite_function_shims(_migration_engine)
     return _migration_engine
 
 
@@ -256,6 +273,56 @@ async def scoped_session(
         # AsyncSessions close on __aexit__; test doubles that share one
         # session decide for themselves. An explicit close() would detach ORM
         # state owned by a shared session (regression: refresh-after-lookup).
+
+
+@asynccontextmanager
+async def background_relay_session() -> AsyncGenerator[AsyncSession, None]:
+    """A session with the cross-tenant relay opt-in enabled.
+
+    Why this exists
+    ---------------
+    Migration 0077 scoped ``outbox_events`` to the tenant, because before it
+    the table handed the application role an unconditional ``USING (true)``
+    grant and any tenant could read any other tenant's pending events.
+
+    The outbox's consumer is not a request. The background relay claims due
+    events across *every* tenant -- that is its job, and a policy with no
+    branch for it would stall the outbox rather than isolate it. A stalled
+    outbox is a lost event, which is a worse failure than a wide read, so the
+    relay needs an explicit way in.
+
+    The way in is this function, and only this function. It sets the
+    ``app.background_relay`` GUC that the 0077 policy reads:
+
+        USING (
+            tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
+            OR current_setting('app.background_relay', true) = 'on'
+        )
+
+    No request path calls this, so a tenant cannot widen its own reach by
+    asking for it. The GUC is set transaction-locally (``SET LOCAL``), so it
+    cannot leak onto a pooled connection that is later reused for a request --
+    which is the same reason ``scoped_session`` uses ``is_local=true``.
+
+    On SQLite the GUC does not exist and RLS does not apply, so this is a
+    plain session there.
+    """
+    _factory = globals().get("async_session_factory")
+    if _factory is None:
+        raise ImportError("DB imports unavailable: async_session_factory")
+
+    async with _factory() as session:
+        try:
+            if _session_dialect(session) == "postgresql":
+                await session.execute(
+                    text("SELECT set_config('app.background_relay', 'on', true)")
+                )
+            yield session
+            await session.commit()
+        except Exception:
+            with suppress(Exception):
+                await session.rollback()
+            raise
 
 
 class Base(DeclarativeBase):

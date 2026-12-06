@@ -21,58 +21,18 @@ if _api_src not in sys.path:
 
 
 # ── Raw-SQL table bootstrap ──────────────────────────────────────────────────
-# Three tables are queried by raw SQL but owned by NO SQLAlchemy model and by
-# no migration that runs on SQLite:
-#   • consent_records  — ConsentRecord is a Pydantic model (services/consent.py)
-#   • scheduled_jobs   — created only by alembic 0002, which never runs outside
-#                        apps/api CWD ("No 'script_location'" fallback)
-#   • job_executions   — same alembic-only origin
-# PostgreSQL deployments get all three via alembic; SQLite dev/e2e DBs need
-# them created explicitly or /consent/me and /scheduler/jobs return 500s.
-_DDL = [
-    """
-    CREATE TABLE IF NOT EXISTS consent_records (
-        id TEXT PRIMARY KEY,
-        user_id VARCHAR(255) NOT NULL,
-        tenant_id VARCHAR(255),
-        scope VARCHAR(50) NOT NULL,
-        granted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        revoked_at TIMESTAMP,
-        ip_address VARCHAR(64)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS scheduled_jobs (
-        id TEXT PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        type VARCHAR(20) NOT NULL,
-        cron VARCHAR(100) NOT NULL,
-        method VARCHAR(10),
-        url VARCHAR(1000),
-        event VARCHAR(255),
-        payload TEXT,
-        headers TEXT,
-        status VARCHAR(20) NOT NULL DEFAULT 'active',
-        last_run_at TIMESTAMP,
-        next_run_at TIMESTAMP,
-        tenant_id VARCHAR(255),
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS job_executions (
-        id TEXT PRIMARY KEY,
-        job_id TEXT NOT NULL REFERENCES scheduled_jobs(id) ON DELETE CASCADE,
-        status VARCHAR(20) NOT NULL,
-        started_at TIMESTAMP,
-        finished_at TIMESTAMP,
-        status_code INTEGER,
-        error TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-    """,
-]
+# Tables that are queried by raw SQL but owned by NO SQLAlchemy model and by
+# no migration that runs on SQLite (consent_records, scheduled_jobs,
+# job_executions, recommendations, knowledge_*, notification_*, ...).
+#
+# PostgreSQL deployments get them via alembic; SQLite dev/e2e DBs need them
+# created explicitly or /consent/me and /scheduler/jobs return 500s.
+#
+# The list is NOT duplicated here: `api.sqlite_schema` is the app's copy, and
+# the app's own boot path calls it. This launcher used to carry its own
+# three-table copy, which is why the running app was missing them -- the
+# e2e path was bootstrapped and the documented `pnpm dev:be` path was not.
+from api.sqlite_schema import SQLITE_ONLY_TABLE_DDL as _DDL
 
 
 def ensure_sqlite_tables() -> None:

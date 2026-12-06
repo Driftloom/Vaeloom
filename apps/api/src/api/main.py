@@ -1,5 +1,4 @@
-import sqlite3
-import uuid
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -15,40 +14,18 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 # (infrastructure/metrics.py), which emits the exact series our dashboards
 # and alerts query (http_requests_total, http_request_duration_seconds_*).
 
-if "sqlite" in __import__("os").environ.get("DATABASE__URL", ""):
-    import sqlalchemy.types as sa_types
-    from sqlalchemy.dialects.sqlite import JSON as SQLiteJSON
+# Mirror api/config.py's alias resolution: DATABASE__URL is canonical, and
+# DATABASE_URL (single underscore) is accepted when the canonical name is
+# absent. Checking only the canonical name meant a SQLite URL given in the
+# alias form skipped the type shims, and the app then failed to render its own
+# JSONB/ARRAY/UUID columns.
+_db_url = os.environ.get("DATABASE__URL") or os.environ.get("DATABASE_URL") or ""
+if "sqlite" in _db_url:
+    # Shared with scripts that import the ORM without importing this module
+    # (see api/sqlite_compat.py). Must run before `api.models.schema`.
+    from .sqlite_compat import install_sqlite_type_shims
 
-    class MockVector(sa_types.TypeDecorator):
-        impl = sa_types.Text
-        cache_ok = True
-        def __init__(self, dim=None): super().__init__()
-
-    import pgvector.sqlalchemy
-    pgvector.sqlalchemy.Vector = MockVector
-
-    class MockArray(sa_types.JSON):
-        def __init__(self, item_type=None, *args, **kwargs): super().__init__(*args, **kwargs)
-
-    class MockUUID(sa_types.TypeDecorator):
-        impl = sa_types.String
-        cache_ok = True
-        def __init__(self, as_uuid=True, *args, **kwargs): super().__init__(*args, **kwargs)
-        def process_bind_param(self, value, dialect):
-            if value is None: return None
-            return str(value) if isinstance(value, uuid.UUID) else str(value) if isinstance(value, str) else str(value)
-        def process_result_value(self, value, dialect):
-            if value is None: return None
-            return value if isinstance(value, uuid.UUID) else uuid.UUID(value) if value else None
-
-    import sqlalchemy.dialects.postgresql
-    sqlalchemy.dialects.postgresql.JSONB = SQLiteJSON
-    sqlalchemy.dialects.postgresql.ARRAY = MockArray
-    sqlalchemy.dialects.postgresql.UUID = MockUUID
-
-    sqlite3.register_adapter(uuid.UUID, lambda u: str(u))
-    sqlite3.register_adapter(dict, lambda d: __import__("json").dumps(d))
-    sqlite3.register_adapter(list, lambda l: __import__("json").dumps(l))
+    install_sqlite_type_shims()
 
 from .config import settings, validate_settings
 from .database import Base, engine
@@ -75,6 +52,7 @@ from .middleware.idempotency import IdempotencyMiddleware
 from .middleware.ip_filter import IPAllowlistMiddleware
 from .middleware.prompt_injection import PromptInjectionMiddleware
 from .middleware.rate_limit import RateLimitMiddleware
+from .middleware.tenant_rate_limit import TenantRateLimitMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .middleware.tenant import TenantMiddleware
 from .routers import (
@@ -133,7 +111,7 @@ from .services.consent import router as consent_router
 from .services.encryption import router as encryption_router
 from .services.gdpr import router as gdpr_router
 from .services.llm_service import LLMProviderError
-from .services.scim import router as scim_router
+from .services.scim import ScimError, router as scim_router, scim_exception_handler
 
 logger = get_logger(__name__)
 
@@ -152,6 +130,20 @@ async def lifespan(app: FastAPI):
     _ddl_engine = get_migration_engine() or engine
     async with _ddl_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    # Tables that exist only in the Alembic chain (consent_records,
+    # scheduled_jobs, recommendations, ...) are owned by no SQLAlchemy model,
+    # so `create_all` cannot make them. On PostgreSQL the chain runs; on
+    # SQLite it is skipped (the chain is PostgreSQL-only), so they must be
+    # created here or every endpoint that reads one answers 500.
+    #
+    # Apply to every SQLite engine in play: the runtime engine serves the
+    # requests, the DDL engine may be a different file when
+    # DATABASE_MIGRATION__URL points elsewhere.
+    from .sqlite_schema import ensure_sqlite_tables
+
+    for _candidate in {id(_ddl_engine): _ddl_engine, id(engine): engine}.values():
+        if str(_candidate.url).startswith("sqlite"):
+            await ensure_sqlite_tables(_candidate)
     # Run Alembic migrations (standard, replaces custom migration runner)
     try:
         import os
@@ -393,6 +385,17 @@ app = FastAPI(
 # responses to unauthenticated callers.
 app.add_middleware(IdempotencyMiddleware)
 # Tenant must be inner than Auth (added before Auth so Auth outer) — fixes RLS never-set bug (audit CRITICAL 2026-08-21)
+#
+# A6 tenant budget: must run AFTER Auth+Tenant (so tenant/user are known) but
+# before the router. Starlette runs last-added first, so it is added BEFORE
+# TenantMiddleware and AuthMiddleware. The outer RateLimitMiddleware stays the
+# outermost flood guard; this one is the per-tenant ceiling.
+app.add_middleware(
+    TenantRateLimitMiddleware,
+    redis_url=settings.rate_limit_redis_url or settings.redis__url or None,
+    window_seconds=settings.rate_limit_window,
+    api_key_limit=settings.api_key_rate_limit,
+)
 app.add_middleware(TenantMiddleware)
 app.add_middleware(AuthMiddleware)
 app.add_middleware(CSRFMiddleware)
@@ -406,13 +409,14 @@ app.add_middleware(
     BodySizeLimitMiddleware,
     max_bytes=getattr(settings, "max_request_body_bytes", 25 * 1024 * 1024),
 )
-# RateLimit must run outer to Auth/Tenant/DB to throttle incoming floods before expensive crypto verification and DB queries
+# RateLimit must run outer to Auth/Tenant/DB to throttle incoming floods before expensive crypto verification and DB queries.
+# It keys every bucket by client address: it runs before Auth, so a presented
+# credential is not an identity yet (T6/L-53/N3).
 app.add_middleware(
     RateLimitMiddleware,
     requests_per_minute=settings.rate_limit_requests,
     window_seconds=settings.rate_limit_window,
     redis_url=settings.rate_limit_redis_url or settings.redis__url or None,
-    api_key_rate_limit=settings.api_key_rate_limit,
 )
 # IP allowlist always mounted (ADR-031) — no-op when empty, enforce when configured
 app.add_middleware(IPAllowlistMiddleware, allowlist_raw=settings.ip_allowlist or "")
@@ -429,6 +433,7 @@ app.add_middleware(
 )
 
 app.add_exception_handler(StarletteHTTPException, unified_exception_handler)
+app.add_exception_handler(ScimError, scim_exception_handler)
 app.add_exception_handler(Exception, generic_exception_handler)
 app.add_exception_handler(RequestValidationError, validation_exception_handler)
 # Provider-down is not a bug: llm_service raises LLMProviderError from ~30
