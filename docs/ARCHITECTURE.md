@@ -25,20 +25,25 @@ overview (6-layer MVP + 8-layer Enterprise overlay).
 | [Caching](architecture/Caching.md), [Queue](architecture/Queue.md), [Search](architecture/Search.md), [Storage](architecture/Storage.md) | Cross-cutting infrastructure           |
 | [Scalability](architecture/Scalability.md), [Performance](architecture/Performance.md)                                                   | Scaling strategy, targets              |
 | [Infrastructure](architecture/Infrastructure.md), [Disaster Recovery](architecture/Disaster-Recovery.md)                                 | Infra overview, DR plan                |
-| [Architecture Decision Records (ADRs)](adr/README.md)                                                                                    | 44 records, ADR-001..ADR-044           |
+| [Architecture Decision Records (ADRs)](adr/README.md)                                                                                    | 48 records, ADR-001..ADR-048           |
 
 ## Enterprise Architecture
 
-- [Enterprise Architecture](enterprise/Enterprise-Architecture.md) — enterprise
-  design
-- [Multi-Tenancy](enterprise/Multi-Tenancy.md) — TenantContext, GUCs, RLS on 44
-  audited tables
-- Supporting: Organizations, Admin Portal, Billing, Licensing, Feature Flags,
-  Enterprise APIs, Plugin Marketplace (all under `enterprise/`)
+- [Enterprise dynamic agent architecture](architecture/enterprise-dynamic-agent-architecture.md)
+  — capability and agent scaling design
+- [Multi-tenancy ADR](adr/ADR-013-multi-tenancy.md) and
+  [tenant cells ADR](adr/ADR-040-tenant-cells-control-plane.md) — tenant model,
+  cell control plane
+- [RLS service-policy exposure](security/RLS-SERVICE-POLICY-EXPOSURE.md) — which
+  tables still rely on app-layer scoping
+- [Enterprise admin design system](design-system/27-enterprise-admin.md) and
+  [implementation plan](Implementation/enterprise-dynamic-implementation-plan.md)
+- [Local enterprise profile](enterprise/Local-Enterprise-Profile.md) — run the
+  enterprise routers and a local Keycloak SAML IdP
 - Backend enforcement views:
   [Backend Architecture](backend/Backend-Architecture.md),
   [API Architecture](backend/API-Architecture.md),
-  [Security Architecture](security/Security-Architecture.md)
+  [Security overview](security/README.md)
 
 ## How to Navigate
 

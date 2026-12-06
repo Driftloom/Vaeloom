@@ -269,6 +269,19 @@ Run them with `-o addopts=""`.
 - HNSW indexes already exist (`apps/api/alembic/versions/0011_hnsw_index.py`,
   both `vector_cosine_ops`). The ORM `__table_args__` lists only B-tree indexes
   and is not the complete DB state.
+- **An organization membership is a tenant-scoped edge.**
+  `OrganizationService.add_member` refuses a `user_id` whose `tenant_id` differs
+  from the caller's tenant, and answers `404 not_found` — the _same_ answer it
+  gives for an unknown id, because a `403` would be a cross-tenant account
+  oracle. The member list publishes every member's name and email, so accepting
+  a foreign id was a cross-tenant PII disclosure. An organization invitation is
+  bound to a tenant too: a cross-tenant redeemer gets
+  `403 invitation_tenant_mismatch`, and the workspace-invitation flow is the
+  only adoption path into a tenant. The workspace-admin fallback in
+  `check_org_permission` / `require_org_permission` is scoped to the
+  organization's tenant — an unscoped `workspace_users` lookup let a workspace
+  administrator in tenant B inherit owner authority over an organization in
+  tenant A.
 
 ---
 
@@ -375,9 +388,22 @@ Enforced here, not aspirational.
 - **Enterprise auth is partial** — SAML exists in
   `apps/api/src/api/services/saml.py` with real `signxml` but is not wired to
   the router; RBAC is a dependency-injection helper, not middleware.
-- **~25 tables carry `USING (true)` service policies** covering `vaeloom_app`
-  (migration 0047). For the app role those rely on app-layer scoping only — see
-  `docs/security/RLS-SERVICE-POLICY-EXPOSURE.md`.
+- **12 tables still carry `USING (true)` service policies** covering
+  `vaeloom_app`, and they are **scopeless** — no `tenant_id`, no `workspace_id`,
+  no foreign key that could supply one (measured at head 0074; see
+  `docs/security/RLS-SERVICE-POLICY-EXPOSURE.md` §7). Migrations 0075–0078
+  closed the six **tenant-bearing** tables that had the same unconditional
+  grant; those now carry a tenant-scoped policy. The remaining eight operational
+  tables have live application call sites, so the app role keeps its access —
+  that is an accepted risk, not an oversight. The marketplace pair is public by
+  design.
+  - `outbox_events` is the one tenant-scoped table with a second branch:
+    `current_setting('app.background_relay', true) = 'on'`, set only by
+    `database.background_relay_session`. A tenant-scoped policy with no relay
+    branch would stall the outbox rather than isolate it.
+  - `public.rls_scope_classification` records every table's category, policies
+    and call site. `public.rls_scope_backfill_report` records the A5.2 backfill.
+    Both are service-role readable.
 - **`prometheus-fastapi-instrumentator` is gone.** Metrics are recorded by the
   hand-rolled `MetricsMiddleware` in
   `apps/api/src/api/infrastructure/metrics.py`; do not re-add pfi.

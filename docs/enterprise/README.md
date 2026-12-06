@@ -1,193 +1,94 @@
 # Enterprise
 
-> **Purpose:** Enterprise features, multi-tenancy, consent model, and the full
-> enterprise product vision **Status:** ? Active **Owner:** Product Team
-> **Version:** 1.1 **Last Updated:** 2026-07-16
+> **Purpose:** Entry point for Vaeloom's enterprise surface: tenancy, SSO,
+> provisioning, admin, and the design/audit documents that govern them.
+> **Status:** Active — several capabilities are implemented and gated, several
+> are planned. This index links only to files that exist.
 
-## Overview
+## Start here
 
-The Enterprise directory documents Vaeloom's enterprise product vision,
-multi-tenant architecture, consent model, and enterprise build prompts. These
-documents define how Vaeloom scales from individual accounts to
-organization-provisioned enterprise deployments.
+| Document | What it covers |
+| -------- | -------------- |
+| [Local enterprise profile](./Local-Enterprise-Profile.md) | Run `ENTERPRISE_ROUTES_ENABLED=1`, seed a tenant/admin/SCIM token, and exercise a local Keycloak SAML IdP end to end |
+| [Modules 01–02 plan](../plans/2026-12-05-modules-01-02-enterprise-auth-tenancy.md) | Current gated delivery plan for authentication, tenancy, and their evidence ledger |
+| [Multi-tenancy ADR](../adr/ADR-013-multi-tenancy.md) | Tenant model, workspace scoping, and RLS decisions |
+| [SSO / auth ADR](../adr/ADR-018-sso-auth.md) | Federated login decisions |
+| [Tenant cells ADR](../adr/ADR-040-tenant-cells-control-plane.md) | Cell-based control plane for tenant isolation at scale |
 
-Key topics include the enterprise product vision, enterprise architecture with
-AI components, the multi-tenant and consent model, enterprise build prompts, and
-future innovations. The MVP-to-enterprise migration path ensures schema
-forward-compatibility and a clear growth trajectory from 8 to 28 agents and 6 to
-20+ memory types.
+## Architecture and design
 
-The consent model is a critical architectural component that enables
-tenant-provisioned accounts while preserving individual memory ownership through
-granular, revocable consent, ensuring enterprise adoption does not compromise
-the core product philosophy.
+| Document | What it covers |
+| -------- | -------------- |
+| [Enterprise dynamic agent architecture](../architecture/enterprise-dynamic-agent-architecture.md) | Capability packs, dynamic agents, enterprise scaling |
+| [Enterprise admin design system](../design-system/27-enterprise-admin.md) | Admin console surfaces and interaction rules |
+| [Enterprise agents](../agents/enterprise/enterprise-agents.md) | Enterprise agent roster and boundaries |
+| [Enterprise implementation plan](../Implementation/enterprise-dynamic-implementation-plan.md) | Phased implementation intent |
 
-## What's here
+## Security and audits
 
-| Document | Location | Status |
-| ------------------------- | ----------------------------------------------------------------------------------- | ----------- |
-| Enterprise Product Vision | [`/docs/06-Vaeloom-Enterprise-Paper.md`](../../docs/06-Vaeloom-Enterprise-Paper.md) | ? Excellent |
-| Enterprise Architecture | [`./Enterprise-Architecture.md`](./Enterprise-Architecture.md) | ? Complete |
-| Multi-Tenancy | [`./Multi-Tenancy.md`](./Multi-Tenancy.md) | ?? New |
-| Organizations | [`./Organizations.md`](./Organizations.md) | ?? New |
-| Billing | [`./Billing.md`](./Billing.md) | ?? New |
-| Licensing | [`./Licensing.md`](./Licensing.md) | ?? New |
-| Admin Portal | [`./Admin-Portal.md`](./Admin-Portal.md) | ?? New |
-| Feature Flags | [`./Feature-Flags.md`](./Feature-Flags.md) | ?? New |
-| Plugin Marketplace | [`./Plugin-Marketplace.md`](./Plugin-Marketplace.md) | ?? New |
-| Enterprise APIs | [`./Enterprise-APIs.md`](./Enterprise-APIs.md) | ?? New |
-| Enterprise Build Prompts | [`../Engineering/Implementation/`](../Engineering/Implementation/) | ? Canonical |
+| Document | What it covers |
+| -------- | -------------- |
+| [RLS service-policy exposure](../security/RLS-SERVICE-POLICY-EXPOSURE.md) | Tables that still rely on app-layer scoping, and why |
+| [Security overview](../security/README.md) | Security documentation index |
+| [Enterprise production readiness](../Audits/enterprise-production-readiness.md) | Readiness audit |
+| [Enterprise static architecture audit](../Audits/enterprise-static-architecture-audit.md) | Static architecture findings |
+| [Enterprise zero-trust verification](../Audits/enterprise-zero-trust-final-verification.md) | Zero-trust verification record |
 
-```mermaid
-graph LR
- subgraph MVP["MVP"]
- M1["Individual Accounts"]
- M2["Email/Password Auth"]
- M3["5 Core Connectors"]
- M4["8 Specialist Agents"]
- M5["6 Memory Types"]
- M6["Internal Tools Only"]
- end
+## Backend enforcement views
 
- subgraph Scale["Growth Path"]
- S1["Schema Forward-Compatible"]
- S2["Agent Roster Grows"]
- S3["MCP-Shaped from Day One"]
- S4["Permission Model Scales"]
- end
+- [Backend architecture](../backend/Backend-Architecture.md)
+- [API architecture](../backend/API-Architecture.md)
+- [API overview and surface counts](../backend/API-Overview.md)
 
- subgraph Enterprise["Enterprise"]
- E1["Individual + Org-Provisioned"]
- E2["SAML/OIDC SSO<br/>(SAML=STUB, OIDC=working)"]
- E3["25+ Connectors + Plugin SDK"]
- E4["28 Full Agent Roster"]
- E5["20+ Full Memory Taxonomy"]
- E6["Plugin Marketplace"]
- E7["Admin Console + RBAC"]
- E8["Verified Tenant Isolation"]
- end
+## What is real today
 
- MVP--> Scale--> Enterprise
+This section is deliberately short and factual. Update it when behavior
+changes; do not let it drift into aspiration.
 
- classDef mvp fill:#e3f2fd,stroke:#1565c0
- classDef scale fill:#e8f5e9,stroke:#2e7d32,stroke-dasharray: 5 5
- classDef ent fill:#fff3e0,stroke:#e65100
+- **Tenancy.** `TenantContext` and RLS exist. Some tables still carry
+  `USING (true)` service policies; the exposure is tracked in
+  [RLS-SERVICE-POLICY-EXPOSURE.md](../security/RLS-SERVICE-POLICY-EXPOSURE.md).
+- **Roles.** Workspace roles are resolved per request from membership
+  (`apps/api/src/api/roles.py`), not from JWT claims.
+- **SCIM 2.0.** `/scim/v2/*` is implemented behind
+  `ENTERPRISE_ROUTES_ENABLED=1`, with per-tenant hashed tokens minted at
+  `POST /scim/tokens` by a tenant admin. SCIM errors use RFC 7644
+  `application/scim+json`.
+- **SAML 2.0.** The SP metadata/login/callback routes validate signed
+  assertions through `services/saml.py` (`signxml`). Replay protection and
+  tenant-bound JIT provisioning are not implemented yet.
+- **OIDC.** Google and Microsoft providers exist. A generic OIDC provider
+  (including Keycloak OIDC) is not supported by the SSO factory.
+- **Enterprise routers.** Billing, plugins, analytics, audit, IAM,
+  recommendations, webhooks, admin console, SCIM, and feature flags mount only
+  with `ENTERPRISE_ROUTES_ENABLED=1`. The committed OpenAPI spec describes that
+  full surface (346 paths / 432 operations); the default process mounts 296
+  paths.
 
- class M1,M2,M3,M4,M5,M6 mvp
- class S1,S2,S3,S4 scale
- class E1,E2,E3,E4,E5,E6,E7,E8 ent
-```
+## Consent model
 
-## Enterprise vs MVP: key differences
+The consent model is what lets tenant-provisioned accounts coexist with the
+promise that a person's memory belongs to them:
 
-| Capability | MVP | Enterprise |
-| ---------------- | ------------------- | -------------------------------------------------------------------- |
-| User model | Individual accounts | Individual + org-provisioned |
-| Auth | Email/password | + SAML/OIDC SSO (SAML=STUB, Google/Microsoft OIDC=working) |
-| Permissions | Per-agent autonomy | + RBAC (dependency injection helper, NOT middleware) at tenant level |
-| Connectors | 5 core connectors | 25+ including LMS, HRIS |
-| Agents | 8 specialist agents | 28 full roster |
-| Memory types | 6 types | 20+ full taxonomy |
-| Plugin ecosystem | Internal tools only | Plugin SDK + Marketplace |
-| Admin console | None | Full tenant management |
-| Data isolation | Workspace-scoped | Verified tenant isolation |
+- An organization can provision accounts and set policy boundaries.
+- An organization **cannot** read individual memory contents without explicit,
+  granular, revocable consent.
+- Revoking consent reduces future access; it is not retroactive.
 
-## The consent model (critical architecture)
+## MVP → enterprise trajectory
 
-The consent model makes enterprise (tenant-provisioned) accounts work without
-compromising the core promise that a person's memory belongs to them:
+The enterprise design grows the MVP rather than replacing it:
 
-- Organization can provision accounts and set policy boundaries
-- Organization **cannot** read individual memory contents without explicit,
- granular, revocable consent
-- Consent revoked → organization access reduced going forward (not retroactive)
+1. The memory schema is forward-compatible (types are extended by domain packs,
+   not by migrations that rewrite existing rows).
+2. The agent roster grows; existing agents keep their contracts.
+3. Connector shape is consistent (MCP-shaped from day one).
+4. Permissions scale from suggest-mode to consent to RBAC.
 
-## Migration path from MVP
+## Related indexes
 
-The MVP and Enterprise designs share the same architecture at two points in
-time:
-
-1. Memory schema is forward-compatible (6 types → 20+ types)
-2. Agent roster grows, never replaces
-3. Connector shape is consistent (MCP-shaped from day one)
-4. Permission model scales (suggest-mode → consent model → RBAC)
-
-## Goals
-
-- Provide a high-level entry point to Vaeloom's enterprise product vision and
- architecture
-- Document the MVP-to-enterprise migration path and schema forward-compatibility
-- Define the consent model that enables org-provisioned accounts while
- preserving individual memory ownership
-- Index all enterprise-related documentation for easy navigation
-- Communicate the key differences between MVP and enterprise capabilities
-
----
-
-## Scope
-
-### In Scope
-
-- Enterprise product vision overview
-- Multi-tenant and consent model description
-- MVP-to-enterprise migration path
-- Enterprise documentation index
-- Key differences between MVP and enterprise capabilities
-
-### Out of Scope
-
-- Detailed enterprise architecture (covered in Enterprise-Architecture.md)
-- Full enterprise product spec (covered in Enterprise Paper)
-- Implementation timelines beyond MVP roadmap
-- Pricing and tier model details
-
----
-
-## Examples
-
-```bash
-# Enterprise deployment
-Vaeloom enterprise init --cluster-size 5
-Vaeloom enterprise config set --key sso.saml.enabled --value true
-Vaeloom enterprise audit-log export --from 2025-01-01 --to 2025-06-30
-```
-
-```yaml
-# Enterprise SSO configuration
-sso:
-  provider: saml
-  idp_metadata_url: 'https://idp.company.com/metadata'
-  attribute_mapping:
-    email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress'
-    groups: 'http://schemas.company.com/claims/groups'
-```
-
-```bash
-# Enterprise license management
-Vaeloom enterprise license validate
-Vaeloom enterprise usage report --month 2025-06
-```
-
-## Future Improvements
-
-| Improvement | Priority | Complexity | Timeline |
-| ----------------------------------------------- | -------- | ---------- | -------- |
-| Full enterprise tenant isolation implementation | High | High | Q2 2027 |
-| Enterprise SSO provider certification matrix | Medium | Medium | Q1 2027 |
-| Enterprise pricing and tier model validation | Medium | Low | Q4 2026 |
-
-## Related categories
-
-- [`Product/`](../Product/) — MVP product spec (foundation)
-- [`Security/`](../Security/) — Enterprise security and compliance
-- [`Architecture/`](../Architecture/) — Enterprise architecture foundations
-- [`Operations/`](../Operations/) — Runbooks for enterprise operations
-
-## Related Documents
-
-- [Enterprise Product Vision](../06-Vaeloom-Enterprise-Paper.md) — Full
- enterprise paper
-- [Enterprise Architecture](./Enterprise-Architecture.md) — Multi-tenant deep
- dive
-- [Security Overview](../Security/README.md) — Enterprise security and
- compliance
+- [Documentation home](../README.md)
+- [Architecture overview](../ARCHITECTURE.md)
+- [ADRs](../adr/README.md)
+- [Security](../security/README.md)
+- [Design system](../design-system/00-design-system-charter.md)

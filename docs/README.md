@@ -167,17 +167,17 @@ graph TD
 
 ### 🏢 Enterprise
 
-| #   | Document                                                           | Description          |
-| --- | ------------------------------------------------------------------ | -------------------- |
-| 1   | [Enterprise Architecture](./Enterprise/Enterprise-Architecture.md) | Enterprise design    |
-| 2   | [Multi-Tenancy](./Enterprise/Multi-Tenancy.md)                     | Tenant isolation     |
-| 3   | [Organizations](./Enterprise/Organizations.md)                     | Org structure        |
-| 4   | [Admin Portal](./Enterprise/Admin-Portal.md)                       | Admin UI             |
-| 5   | [Billing](./Enterprise/Billing.md)                                 | Billing system       |
-| 6   | [Licensing](./Enterprise/Licensing.md)                             | License management   |
-| 7   | [Feature Flags](./Enterprise/Feature-Flags.md)                     | Feature toggles      |
-| 8   | [Enterprise APIs](./Enterprise/Enterprise-APIs.md)                 | Enterprise API specs |
-| 9   | [Plugin Marketplace](./Enterprise/Plugin-Marketplace.md)           | Plugin ecosystem     |
+| #   | Document                                                                         | Description                            |
+| --- | -------------------------------------------------------------------------------- | -------------------------------------- |
+| 1   | [Local Enterprise Profile](./enterprise/Local-Enterprise-Profile.md)             | Run enterprise routes + local SAML IdP |
+| 2   | [Enterprise index](./enterprise/README.md)                                       | Enterprise documentation entry point   |
+| 3   | [Enterprise dynamic agent architecture](./architecture/enterprise-dynamic-agent-architecture.md) | Capability and agent scaling design    |
+| 4   | [Multi-Tenancy ADR](./adr/ADR-013-multi-tenancy.md)                              | Tenant model and RLS decisions         |
+| 5   | [SSO / Auth ADR](./adr/ADR-018-sso-auth.md)                                      | Federated login decisions              |
+| 6   | [Tenant cells ADR](./adr/ADR-040-tenant-cells-control-plane.md)                  | Cell control plane                     |
+| 7   | [RLS service-policy exposure](./security/RLS-SERVICE-POLICY-EXPOSURE.md)         | Tables relying on app-layer scoping    |
+| 8   | [Enterprise admin design system](./design-system/27-enterprise-admin.md)         | Admin console design                   |
+| 9   | [Modules 01–02 plan](./plans/2026-12-05-modules-01-02-enterprise-auth-tenancy.md) | Current auth/tenancy delivery plan     |
 
 ### 🎨 Frontend
 
@@ -338,7 +338,7 @@ graph TD
 
 ---
 
-_Last updated: 2026-09-15 | Total documents: ~1033 markdown files across 28
+_Last updated: 2026-12-05 | Total documents: 515 markdown files across 28
 directories_
 
 ### 🕐 Temporal / LangGraph Integration
