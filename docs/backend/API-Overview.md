@@ -15,9 +15,9 @@ authenticated, and follows RESTful conventions.
 | Document                                  | Description                         |
 | ----------------------------------------- | ----------------------------------- |
 | [API Architecture](./API-Architecture.md) | API design principles and patterns  |
-| [API Reference](./API-Reference.md)       | Complete API endpoint reference     |
+| [API Reference](../API_REFERENCE.md)      | Complete API endpoint reference     |
 | [API Versioning](./API-Versioning.md)     | Versioning strategy and lifecycle   |
-| [REST Standards](./REST-Standards.md)     | REST conventions and best practices |
+| [REST Standards](../../specs/api/REST-Standards.md) | REST conventions and best practices |
 | [GraphQL](./GraphQL.md)                   | GraphQL integration details         |
 | [Authentication](./Authentication.md)     | Auth patterns and token management  |
 | [Rate Limiting](./Rate-Limiting.md)       | Rate limit policies                 |
@@ -28,7 +28,7 @@ authenticated, and follows RESTful conventions.
 | -------------------------------------- | ------------ | --------- | -------------- |
 | [TypeScript SDK](../../sdk/typescript) | TypeScript   | ✅ Alpha  | `@vaeloom/sdk` |
 | [Python SDK](../../sdk/python)         | Python 3.12+ | ✅ Alpha  | `vaeloom-sdk`  |
-| [REST API](../../sdk/rest-api)         | HTTP         | ✅ Stable | N/A            |
+| [OpenAPI spec](../../specs/api/openapi.yaml) | HTTP   | ✅ Stable | N/A            |
 
 ## Quick Start
 
@@ -41,24 +41,27 @@ const status = await client.healthCheck(); // "ok"
 
 ## OpenAPI Sync (keep the spec + reference current)
 
-`openapi.yaml` (279 paths / 346 ops in the generated artefact; **284 / 351**
-live per `app.openapi()`, measured 2026-10-03 — the artefact is missing 5
-`/api/v1/memories/*` paths) is generated from code — `scripts/gen_openapi.py`
-imports `apps/api/src/api/main.py` with mock env vars, so it runs offline. After
-any router change:
+`specs/api/openapi.yaml` is generated from code by `scripts/gen_openapi.py`,
+which imports `apps/api/src/api/main.py` offline with mock env vars. The
+generator forces `ENTERPRISE_ROUTES_ENABLED=1`, so the committed artefact
+describes the full enterprise surface: **352 paths / 439 operations**. The
+default process (flag off) mounts **296** of those paths. After any router
+change:
 
 ```bash
-python scripts/gen_openapi.py   # from repo root
-# verify: 284 paths (count ^  / keys), 351 ops
+pnpm gen:openapi          # from repo root
+pnpm check:sdk-types      # regenerate/verify the TypeScript SDK types
 ```
 
-Then update [API-Reference.md](./API-Reference.md) (matching router table +
-header counts). Excluded by design: the 10 enterprise-gated routers
-(`enterprise_routes_enabled=true` only) — billing, plugins, analytics, audit,
-iam, recommendations, webhooks, admin_console, scim, feature_flags. Local-dev
-companion: [Local-Development.md](./Local-Development.md).
+The generator asserts that the enterprise routers are present, so a silent
+regression to the default surface fails the build rather than shrinking the
+spec. Excluded by design: none — the 10 enterprise-gated routers (billing,
+plugins, analytics, audit, iam, recommendations, webhooks, admin_console, scim,
+feature_flags) are part of the committed enterprise surface. Local-dev
+companion: [Local-Development.md](./Local-Development.md) and
+[Local enterprise profile](../enterprise/Local-Enterprise-Profile.md).
 
-> _Last verified: 2026-09-15._
+> _Last verified: 2026-12-05._
 
 ## Related Documents
 

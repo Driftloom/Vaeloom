@@ -1,15 +1,63 @@
 """Verifies the committed static OpenAPI spec (docs/backend/openapi.yaml)
 matches the live application schema.
 
+The committed spec is generated with ``ENTERPRISE_ROUTES_ENABLED=1`` (see
+``scripts/gen_openapi.py``): it documents the whole public surface, not the MVP
+subset that boots by default. Exact path equality therefore has to compare
+against an enterprise-enabled app, which this module builds in a subprocess so
+the flag cannot leak into the rest of the suite.
+
 NOTE: path is lowercase to match the git-tracked file exactly — this test
 silently skipped on case-sensitive Linux CI when it referenced docs/Backend.
 """
+import functools
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
-SPEC_PATH = Path(__file__).parent.parent.parent.parent / "docs" / "backend" / "openapi.yaml"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SPEC_PATH = REPO_ROOT / "docs" / "backend" / "openapi.yaml"
+
+
+@functools.lru_cache(maxsize=1)
+def _enterprise_surface_paths() -> frozenset[str]:
+    """Path set of the app with enterprise routers mounted.
+
+    A subprocess is the only honest way to ask: settings are read at import
+    time and routers are mounted once, so flipping the env var in-process after
+    ``api.main`` has been imported by another test would not remount anything.
+    """
+    env = dict(os.environ)
+    env["ENTERPRISE_ROUTES_ENABLED"] = "1"
+    src = str(REPO_ROOT / "apps" / "api" / "src")
+    env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
+    marker = "__OPENAPI_PATHS__"
+    code = (
+        "import json, api.main;"
+        f"print({marker!r} + json.dumps(sorted(api.main.app.openapi()['paths'])))"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            "Could not build the enterprise-enabled OpenAPI surface:\n"
+            f"stdout:\n{proc.stdout[-4000:]}\nstderr:\n{proc.stderr[-4000:]}"
+        )
+    for line in proc.stdout.splitlines():
+        if line.startswith(marker):
+            return frozenset(json.loads(line[len(marker):]))
+    raise AssertionError(f"Enterprise app emitted no {marker} line:\n{proc.stdout[-4000:]}")
 
 
 @pytest.mark.skipif(not SPEC_PATH.exists(), reason="docs/Backend/openapi.yaml not present — run scripts/gen_openapi.py first")
@@ -23,14 +71,19 @@ class TestOpenApiSpec:
 
     def test_spec_paths_match_live_app(self):
         committed = yaml.safe_load(SPEC_PATH.read_text(encoding="utf-8"))
-        live = self._live_spec()
+        committed_paths = set(committed["paths"])
+        live_paths = set(_enterprise_surface_paths())
 
-        assert set(committed["paths"]) == set(live["paths"]), (
-            f"Path set drifted: only-in-committed={set(committed['paths']) - set(live['paths'])} "
-            f"only-in-live={set(live['paths']) - set(committed['paths'])}"
+        assert committed_paths == live_paths, (
+            f"Path set drifted: only-in-committed={committed_paths - live_paths} "
+            f"only-in-live={live_paths - committed_paths}"
         )
 
+        # The default (enterprise-off) app is a subset. Every route it mounts
+        # must still be in the committed spec with the same methods.
+        live = self._live_spec()
         for path, methods in live["paths"].items():
+            assert path in committed_paths, f"{path} missing from committed spec"
             committed_methods = committed["paths"][path]
             for method in methods:
                 assert method.lower() in committed_methods, (

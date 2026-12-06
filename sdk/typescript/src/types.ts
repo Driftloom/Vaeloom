@@ -1,117 +1,82 @@
-export type MemoryType =
-  'document' | 'email' | 'code' | 'note' | 'conversation' | 'webpage' | 'structured';
+/**
+ * SDK wire types.
+ *
+ * Every alias here is derived from `specs/api/openapi.yaml` through
+ * `pnpm gen:sdk-types`. Field names are snake_case because that is what the API
+ * serialises; `transformKeys` in the Next.js web client is a local convenience
+ * and is not applied to third-party callers.
+ */
+import type { components } from './generated/openapi';
 
-export enum MemoryStatus {
-  Processing = 'processing',
-  Indexed = 'indexed',
-  Failed = 'failed',
-  Archived = 'archived',
-  Deleted = 'deleted',
+export type { components, operations, paths } from './generated/openapi';
+
+type Schemas = components['schemas'];
+
+/** A memory as returned by `POST/GET /api/v1/memories`. */
+export type Memory = Schemas['MemoryResponse'];
+
+/** Request body for `POST /api/v1/memories`. */
+export type MemoryCreateRequest = Schemas['MemoryCreate'];
+
+/** Request body for `POST /api/v1/memories/search`. */
+export type MemorySearchRequest = Schemas['MemorySearch'];
+
+/** One hit from `POST /api/v1/memories/search`. */
+export type MemorySearchResult = Schemas['MemorySearchResult'];
+
+/** An agent as returned by `GET /api/v1/agents/{agent_id}`. */
+export type Agent = Schemas['AgentResponse'];
+
+/** Request body for `POST /api/v1/agents/{agent_id}/execute`. */
+export type AgentExecuteRequest = Schemas['AgentExecute'];
+
+/** An execution as returned by the agent execute/run endpoints. */
+export type AgentExecution = Schemas['api__schemas__agent__ExecutionResponse'];
+
+/**
+ * `GET /api/v1/agents` returns an untyped dict, so this page shape is written
+ * by hand from the router's return value rather than derived from the spec.
+ */
+export interface AgentListResponse {
+  agents: Agent[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
-export enum AgentStatus {
-  Idle = 'idle',
-  Running = 'running',
-  Paused = 'paused',
-  Error = 'error',
-  Disabled = 'disabled',
+export interface ListAgentsParams {
+  page?: number;
+  page_size?: number;
+  category?: string;
+  search?: string;
 }
 
-export interface Memory {
-  id: string;
-  type: MemoryType;
-  status: MemoryStatus;
-  title: string;
-  summary?: string;
-  tags: string[];
-  createdAt: string;
-  updatedAt: string;
-  tenantId: string;
-  userId?: string;
-  workspaceId?: string;
-}
-
-export interface MemoryQuery {
-  query: string;
-  filters?: MemoryQueryFilter;
-  limit?: number;
-  offset?: number;
-  minScore?: number;
-}
-
-export interface MemoryQueryFilter {
-  types?: MemoryType[];
-  tags?: string[];
-  dateFrom?: string;
-  dateTo?: string;
-}
-
-export interface Agent {
-  id: string;
-  name: string;
-  description?: string;
-  category: string;
-  status: AgentStatus;
-  version: string;
-  createdAt: string;
-}
-
-export interface AgentConfig {
-  model: string;
-  temperature: number;
-  maxTokens: number;
-  tools: string[];
-}
-
-export interface AgentExecution {
-  id: string;
-  agentId: string;
+export interface HealthResponse {
   status: string;
-  input: Record<string, unknown>;
-  output?: Record<string, unknown>;
-  error?: string;
-  startedAt: string;
-  completedAt?: string;
-  tokensUsed?: number;
+  [key: string]: unknown;
 }
 
-export interface User {
-  id: string;
-  email: string;
-  displayName: string;
-  status: string;
-  createdAt: string;
-}
-
-export interface Tenant {
-  id: string;
-  name: string;
-  slug: string;
-  plan: string;
-  status: string;
-}
-
-export interface Workspace {
-  id: string;
-  name: string;
-  slug: string;
-  tenantId: string;
-}
-
-export interface PaginatedResponse<T> {
-  data: T[];
-  meta: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-    hasNext: boolean;
-    hasPrevious: boolean;
-  };
-}
-
-export interface ApiError {
+/**
+ * The product error envelope (A0.2). SCIM endpoints use RFC 7644 instead and
+ * are not represented here.
+ */
+export interface ApiErrorDetail {
   code: string;
   message: string;
-  details?: Record<string, unknown>;
+  details?: unknown;
+  request_id?: string;
+  docs_url?: string;
 }
+
+export interface ApiErrorBody {
+  error?: ApiErrorDetail;
+  status?: number;
+  title?: string;
+  type?: string;
+  instance?: string;
+  /** Legacy compatibility field retained by the API. */
+  detail?: string;
+}
+
+/** @deprecated Use `MemorySearchRequest`; `filters`/`limit` were never sent. */
+export type MemoryQuery = MemorySearchRequest;

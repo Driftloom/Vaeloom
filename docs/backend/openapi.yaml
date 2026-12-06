@@ -647,8 +647,9 @@ paths:
       description: 'Initiate SAML 2.0 Single Sign-On.
 
 
-        Generates AuthnRequest and redirects to the configured enterprise IdP SSO
-        URL.'
+        Generates a one-time AuthnRequest, persists its id with the server-held
+
+        RelayState, and redirects to the configured enterprise IdP SSO URL.'
       operationId: saml_login_api_v1_auth_saml_login_get
       parameters:
       - name: redirect_url
@@ -1259,27 +1260,273 @@ paths:
         '429': *id001
       security:
       - BearerAuth: []
-  /api/v1/workspaces/{workspace_id}/invites:
+  /api/v1/workspaces/{workspace_id}/invitations:
+    get:
+      tags:
+      - workspaces
+      summary: List Workspace Invitations
+      description: List invitations for one workspace in the caller's tenant.
+      operationId: list_workspace_invitations_api_v1_workspaces__workspace_id__invitations_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
     post:
       tags:
       - workspaces
-      summary: Invite Workspace Member
-      operationId: invite_workspace_member_api_v1_workspaces__workspace_id__invites_post
-      parameters:
-      - name: workspace_id
-        in: path
-        required: true
-        schema:
-          type: string
-          title: Workspace Id
+      summary: Create Workspace Invitation
+      description: 'Record a tenant-scoped invitation and attempt delivery.
+
+
+        Every non-error outcome is 202: the invitation row is durable whether or
+
+        not the email provider accepted the message. ``delivery`` is ``"sent"``
+
+        only for a real provider acceptance; simulation and failure are
+
+        ``"pending"`` and are never reported as success.'
+      operationId: create_workspace_invitation_api_v1_workspaces__workspace_id__invitations_post
       requestBody:
-        required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/InviteMemberRequest'
+        required: true
       responses:
-        '201':
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/workspaces/{workspace_id}/invites:
+    post:
+      tags:
+      - workspaces
+      summary: Create Workspace Invitation Legacy
+      description: 'Deprecated alias for ``POST /{workspace_id}/invitations``.
+
+
+        The old ``/invites`` path inserted a ``WorkspaceUser`` row directly for
+
+        any account with a matching email -- across tenants -- swallowed every
+
+        error, and answered ``201 {"status": "invited"}`` without recording
+
+        anything. A2 replaced that behaviour; this alias keeps the *path* alive
+
+        so an existing client gets a real invitation rather than a 404, but it
+
+        now carries the same tenant-scoped semantics and the same 202 envelope
+
+        as the canonical route.
+
+
+        The status code and the body shape changed on purpose: 201 ``"invited"``
+
+        promised a membership that was never created.'
+      operationId: create_workspace_invitation_legacy_api_v1_workspaces__workspace_id__invites_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteMemberRequest'
+        required: true
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      deprecated: true
+      security:
+      - BearerAuth: []
+  /api/v1/workspaces/{workspace_id}/invitations/{invitation_id}:
+    delete:
+      tags:
+      - workspaces
+      summary: Revoke Workspace Invitation
+      description: Revoke a pending invitation. Only pending rows can be revoked.
+      operationId: revoke_workspace_invitation_api_v1_workspaces__workspace_id__invitations__invitation_id__delete
+      parameters:
+      - name: invitation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Invitation Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/workspaces/invitations/{token}/accept:
+    post:
+      tags:
+      - workspaces
+      summary: Accept Workspace Invitation
+      description: 'Accept an invitation addressed to the authenticated account.
+
+
+        Same-tenant only by default. A cross-tenant account must sign up through
+
+        the invitation token instead; acceptance here never moves an account
+
+        between tenants.'
+      operationId: accept_workspace_invitation_api_v1_workspaces_invitations__token__accept_post
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Token
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/workspaces/invitations/{token}/decline:
+    post:
+      tags:
+      - workspaces
+      summary: Decline Workspace Invitation
+      description: Decline an invitation addressed to the authenticated account.
+      operationId: decline_workspace_invitation_api_v1_workspaces_invitations__token__decline_post
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Token
+      responses:
+        '200':
           description: Successful Response
           content:
             application/json:
@@ -3548,7 +3795,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ExecutionResponse'
+                $ref: '#/components/schemas/api__schemas__agent__ExecutionResponse'
         '422':
           description: Validation Error
           content:
@@ -3738,7 +3985,7 @@ paths:
             application/json:
               schema:
                 items:
-                  $ref: '#/components/schemas/SubscriptionResponse'
+                  $ref: '#/components/schemas/api__schemas__event__SubscriptionResponse'
                 type: array
                 title: Response List Subscriptions Api V1 Events Subscriptions Get
         '401':
@@ -3778,7 +4025,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SubscriptionResponse'
+                $ref: '#/components/schemas/api__schemas__event__SubscriptionResponse'
         '422':
           description: Validation Error
           content:
@@ -16984,7 +17231,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ExecutePluginRequest'
+              $ref: '#/components/schemas/api__routers__marketplace__ExecutePluginRequest'
       responses:
         '200':
           description: Successful Response
@@ -18749,6 +18996,3612 @@ paths:
         '429': *id001
       security:
       - BearerAuth: []
+  /api/v1/billing/usage:
+    get:
+      tags:
+      - billing
+      summary: Get Usage
+      operationId: get_usage_api_v1_billing_usage_get
+      parameters:
+      - name: metric
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Metric
+      - name: from_date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: From Date
+      - name: to_date
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: To Date
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UsageRecordResponse'
+                title: Response Get Usage Api V1 Billing Usage Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/billing/subscription:
+    get:
+      tags:
+      - billing
+      summary: Get Subscription
+      operationId: get_subscription_api_v1_billing_subscription_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api__schemas__billing__SubscriptionResponse'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    post:
+      tags:
+      - billing
+      summary: Create Subscription
+      operationId: create_subscription_api_v1_billing_subscription_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubscriptionRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api__schemas__billing__SubscriptionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/billing/invoices:
+    get:
+      tags:
+      - billing
+      summary: List Invoices
+      operationId: list_invoices_api_v1_billing_invoices_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/InvoiceResponse'
+                type: array
+                title: Response List Invoices Api V1 Billing Invoices Get
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/billing/invoices/{invoice_id}/download:
+    get:
+      tags:
+      - billing
+      summary: Download Invoice
+      operationId: download_invoice_api_v1_billing_invoices__invoice_id__download_get
+      parameters:
+      - name: invoice_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Invoice Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/plugins:
+    post:
+      tags:
+      - plugins
+      summary: Register Plugin
+      operationId: register_plugin_api_v1_plugins_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterPluginRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    get:
+      tags:
+      - plugins
+      summary: List Plugins
+      operationId: list_plugins_api_v1_plugins_get
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Page Size
+      - name: limit
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 100
+            minimum: 1
+          - type: 'null'
+          description: Standard pagination page size (wins over page/page_size)
+          title: Limit
+        description: Standard pagination page size (wins over page/page_size)
+      - name: offset
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          description: Standard pagination rows to skip
+          title: Offset
+        description: Standard pagination rows to skip
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - name: tags
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: array
+            items:
+              type: string
+          - type: 'null'
+          title: Tags
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response List Plugins Api V1 Plugins Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/plugins/{plugin_id}:
+    get:
+      tags:
+      - plugins
+      summary: Get Plugin
+      operationId: get_plugin_api_v1_plugins__plugin_id__get
+      parameters:
+      - name: plugin_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plugin Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    put:
+      tags:
+      - plugins
+      summary: Update Plugin
+      operationId: update_plugin_api_v1_plugins__plugin_id__put
+      parameters:
+      - name: plugin_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plugin Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePluginRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    delete:
+      tags:
+      - plugins
+      summary: Delete Plugin
+      operationId: delete_plugin_api_v1_plugins__plugin_id__delete
+      parameters:
+      - name: plugin_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plugin Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/plugins/{plugin_id}/execute:
+    post:
+      tags:
+      - plugins
+      summary: Execute Plugin
+      operationId: execute_plugin_api_v1_plugins__plugin_id__execute_post
+      parameters:
+      - name: plugin_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plugin Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api__schemas__plugin__ExecutePluginRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api__schemas__plugin__ExecutionResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/plugins/{plugin_id}/permissions:
+    get:
+      tags:
+      - plugins
+      summary: Get Plugin Permissions
+      operationId: get_plugin_permissions_api_v1_plugins__plugin_id__permissions_get
+      parameters:
+      - name: plugin_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plugin Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get Plugin Permissions Api V1 Plugins  Plugin Id  Permissions
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/plugins/{plugin_id}/executions:
+    get:
+      tags:
+      - plugins
+      summary: List Plugin Executions
+      operationId: list_plugin_executions_api_v1_plugins__plugin_id__executions_get
+      parameters:
+      - name: plugin_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Plugin Id
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Page Size
+      - name: limit
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 100
+            minimum: 1
+          - type: 'null'
+          description: Standard pagination page size (wins over page/page_size)
+          title: Limit
+        description: Standard pagination page size (wins over page/page_size)
+      - name: offset
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          description: Standard pagination rows to skip
+          title: Offset
+        description: Standard pagination rows to skip
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response List Plugin Executions Api V1 Plugins  Plugin Id  Executions
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/analytics:
+    get:
+      tags:
+      - analytics
+      summary: Dashboard
+      operationId: dashboard_api_v1_analytics_get
+      parameters:
+      - name: date_from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date From
+      - name: date_to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date To
+      - name: interval
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^(hour|day|week|month)$
+          default: day
+          title: Interval
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardPayload'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/analytics/usage:
+    get:
+      tags:
+      - analytics
+      summary: Get Usage
+      operationId: get_usage_api_v1_analytics_usage_get
+      parameters:
+      - name: date_from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date From
+      - name: date_to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date To
+      - name: interval
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^(hour|day|week|month)$
+          default: day
+          title: Interval
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UsageTimePoint'
+                title: Response Get Usage Api V1 Analytics Usage Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/analytics/metrics:
+    get:
+      tags:
+      - analytics
+      summary: Get Metrics
+      operationId: get_metrics_api_v1_analytics_metrics_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KpiSummary'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/analytics/events:
+    post:
+      tags:
+      - analytics
+      summary: Track Event
+      operationId: track_event_api_v1_analytics_events_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackEventRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/analytics/aggregate:
+    post:
+      tags:
+      - analytics
+      summary: Aggregate
+      operationId: aggregate_api_v1_analytics_aggregate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AggregateRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/audit/events:
+    post:
+      tags:
+      - audit
+      summary: Record Event
+      operationId: record_event_api_v1_audit_events_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordAuditEventRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    get:
+      tags:
+      - audit
+      summary: Query Events
+      operationId: query_events_api_v1_audit_events_get
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Page Size
+      - name: limit
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 100
+            minimum: 1
+          - type: 'null'
+          description: Standard pagination page size (wins over page/page_size)
+          title: Limit
+        description: Standard pagination page size (wins over page/page_size)
+      - name: offset
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          description: Standard pagination rows to skip
+          title: Offset
+        description: Standard pagination rows to skip
+      - name: actor_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Actor Id
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Action
+      - name: resource
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Resource
+      - name: date_from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date From
+      - name: date_to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date To
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Query Events Api V1 Audit Events Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/audit/events/{event_id}:
+    get:
+      tags:
+      - audit
+      summary: Get Event
+      operationId: get_event_api_v1_audit_events__event_id__get
+      parameters:
+      - name: event_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Event Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/audit/export:
+    post:
+      tags:
+      - audit
+      summary: Export Events
+      operationId: export_events_api_v1_audit_export_post
+      parameters:
+      - name: date_from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date From
+      - name: date_to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date To
+      - name: format
+        in: query
+        required: false
+        schema:
+          type: string
+          default: json
+          title: Format
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/audit/compliance/report:
+    get:
+      tags:
+      - audit
+      summary: Compliance Report
+      operationId: compliance_report_api_v1_audit_compliance_report_get
+      parameters:
+      - name: date_from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date From
+      - name: date_to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date To
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceReport'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/iam/users:
+    post:
+      tags:
+      - iam
+      summary: Create User
+      operationId: create_user_api_v1_iam_users_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    get:
+      tags:
+      - iam
+      summary: List Users
+      operationId: list_users_api_v1_iam_users_get
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Page Size
+      - name: limit
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 100
+            minimum: 1
+          - type: 'null'
+          description: Standard pagination page size (wins over page/page_size)
+          title: Limit
+        description: Standard pagination page size (wins over page/page_size)
+      - name: offset
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          description: Standard pagination rows to skip
+          title: Offset
+        description: Standard pagination rows to skip
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response List Users Api V1 Iam Users Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/iam/users/{user_id}:
+    get:
+      tags:
+      - iam
+      summary: Get User
+      operationId: get_user_api_v1_iam_users__user_id__get
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    put:
+      tags:
+      - iam
+      summary: Update User
+      operationId: update_user_api_v1_iam_users__user_id__put
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    delete:
+      tags:
+      - iam
+      summary: Deactivate User
+      operationId: deactivate_user_api_v1_iam_users__user_id__delete
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/iam/users/{user_id}/roles:
+    post:
+      tags:
+      - iam
+      summary: Assign Roles
+      operationId: assign_roles_api_v1_iam_users__user_id__roles_post
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignRolesRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/iam/users/{user_id}/roles/{role_id}:
+    delete:
+      tags:
+      - iam
+      summary: Remove Role
+      operationId: remove_role_api_v1_iam_users__user_id__roles__role_id__delete
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      - name: role_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Role Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/iam/users/{user_id}/permissions:
+    get:
+      tags:
+      - iam
+      summary: Get Permissions
+      operationId: get_permissions_api_v1_iam_users__user_id__permissions_get
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                title: Response Get Permissions Api V1 Iam Users  User Id  Permissions
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/iam/organizations/invites:
+    post:
+      tags:
+      - iam
+      summary: Create Organization Invite
+      operationId: create_organization_invite_api_v1_iam_organizations_invites_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationInviteRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/recommendations:
+    post:
+      tags:
+      - recommendations
+      summary: Generate Recommendations
+      operationId: generate_recommendations_api_v1_recommendations_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateRecommendationRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecommendationResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/recommendations/trending:
+    get:
+      tags:
+      - recommendations
+      summary: Get Trending
+      operationId: get_trending_api_v1_recommendations_trending_get
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      - name: tenant_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tenant Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RecommendationItem'
+                title: Response Get Trending Api V1 Recommendations Trending Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/recommendations/{user_id}:
+    get:
+      tags:
+      - recommendations
+      summary: Get Recommendations
+      operationId: get_recommendations_api_v1_recommendations__user_id__get
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RecommendationResponse'
+                title: Response Get Recommendations Api V1 Recommendations  User Id  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/recommendations/feedback:
+    post:
+      tags:
+      - recommendations
+      summary: Record Feedback
+      operationId: record_feedback_api_v1_recommendations_feedback_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response Record Feedback Api V1 Recommendations Feedback Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/recommendations/index:
+    post:
+      tags:
+      - recommendations
+      summary: Reindex
+      operationId: reindex_api_v1_recommendations_index_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IndexRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  additionalProperties: true
+                  type: object
+                type: array
+                title: Response Reindex Api V1 Recommendations Index Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/webhooks:
+    get:
+      tags:
+      - webhooks
+      summary: List Webhooks
+      operationId: list_webhooks_api_v1_webhooks_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties: true
+                type: object
+                title: Response List Webhooks Api V1 Webhooks Get
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    post:
+      tags:
+      - webhooks
+      summary: Create Webhook
+      operationId: create_webhook_api_v1_webhooks_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/webhooks/{webhook_id}:
+    get:
+      tags:
+      - webhooks
+      summary: Get Webhook
+      operationId: get_webhook_api_v1_webhooks__webhook_id__get
+      parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Webhook Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    put:
+      tags:
+      - webhooks
+      summary: Update Webhook
+      operationId: update_webhook_api_v1_webhooks__webhook_id__put
+      parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Webhook Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    delete:
+      tags:
+      - webhooks
+      summary: Delete Webhook
+      operationId: delete_webhook_api_v1_webhooks__webhook_id__delete
+      parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Webhook Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/webhooks/test/{webhook_id}:
+    post:
+      tags:
+      - webhooks
+      summary: Test Webhook
+      operationId: test_webhook_api_v1_webhooks_test__webhook_id__post
+      parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Webhook Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/webhooks/{webhook_id}/deliveries:
+    get:
+      tags:
+      - webhooks
+      summary: List Webhook Deliveries
+      operationId: list_webhook_deliveries_api_v1_webhooks__webhook_id__deliveries_get
+      parameters:
+      - name: webhook_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Webhook Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response List Webhook Deliveries Api V1 Webhooks  Webhook Id  Deliveries
+                  Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/users:
+    get:
+      tags:
+      - admin
+      summary: Admin List Users
+      operationId: admin_list_users_admin_users_get
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Page Size
+      - name: limit
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 100
+            minimum: 1
+          - type: 'null'
+          description: Standard pagination page size (wins over page/page_size)
+          title: Limit
+        description: Standard pagination page size (wins over page/page_size)
+      - name: offset
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          description: Standard pagination rows to skip
+          title: Offset
+        description: Standard pagination rows to skip
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - name: tenant_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tenant Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/users/{user_id}:
+    get:
+      tags:
+      - admin
+      summary: Admin Get User
+      operationId: admin_get_user_admin_users__user_id__get
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/users/{user_id}/suspend:
+    post:
+      tags:
+      - admin
+      summary: Admin Suspend User
+      operationId: admin_suspend_user_admin_users__user_id__suspend_post
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/users/{user_id}/activate:
+    post:
+      tags:
+      - admin
+      summary: Admin Activate User
+      operationId: admin_activate_user_admin_users__user_id__activate_post
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/tenants:
+    post:
+      tags:
+      - admin
+      summary: Admin Provision Tenant
+      operationId: admin_provision_tenant_admin_tenants_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantProvisionRequest'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/tenants/{tenant_id}:
+    delete:
+      tags:
+      - admin
+      summary: Admin Deprovision Tenant
+      operationId: admin_deprovision_tenant_admin_tenants__tenant_id__delete
+      parameters:
+      - name: tenant_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Tenant Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/tenants/{tenant_id}/status:
+    get:
+      tags:
+      - admin
+      summary: Admin Provisioning Status
+      operationId: admin_provisioning_status_admin_tenants__tenant_id__status_get
+      parameters:
+      - name: tenant_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Tenant Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/tenants/{tenant_id}/suspend:
+    post:
+      tags:
+      - admin
+      summary: Admin Suspend Tenant
+      description: 'Suspend a tenant (A4).
+
+
+        A suspended tenant stops serving traffic immediately: login, refresh, and
+
+        every authenticated request are refused with ``403 tenant_suspended``.
+
+        The action is audited with the reason.'
+      operationId: admin_suspend_tenant_admin_tenants__tenant_id__suspend_post
+      parameters:
+      - name: tenant_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Tenant Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/TenantStatusRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/tenants/{tenant_id}/restore:
+    post:
+      tags:
+      - admin
+      summary: Admin Restore Tenant
+      description: Restore a suspended tenant (A4). Audited with the reason.
+      operationId: admin_restore_tenant_admin_tenants__tenant_id__restore_post
+      parameters:
+      - name: tenant_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Tenant Id
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/TenantStatusRequest'
+              - type: 'null'
+              title: Body
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/tenants/{tenant_id}/settings:
+    get:
+      tags:
+      - admin
+      summary: Admin Get Tenant Settings
+      operationId: admin_get_tenant_settings_admin_tenants__tenant_id__settings_get
+      parameters:
+      - name: tenant_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Tenant Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    put:
+      tags:
+      - admin
+      summary: Admin Update Tenant Settings
+      operationId: admin_update_tenant_settings_admin_tenants__tenant_id__settings_put
+      parameters:
+      - name: tenant_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Tenant Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantSettings'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/services/health:
+    get:
+      tags:
+      - admin
+      summary: Admin Services Health
+      description: Real service health aggregating postgres/redis/temporal (F-ENT-02
+        fix).
+      operationId: admin_services_health_admin_services_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/actions/{action}:
+    post:
+      tags:
+      - admin
+      summary: Admin Action
+      description: Real Quick Actions (F-ENT-02 fix) — not dead toast.
+      operationId: admin_action_admin_actions__action__post
+      parameters:
+      - name: action
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Action
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /admin/audit-log:
+    get:
+      tags:
+      - admin
+      summary: Admin Audit Log
+      operationId: admin_audit_log_admin_audit_log_get
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Page Size
+      - name: limit
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            maximum: 100
+            minimum: 1
+          - type: 'null'
+          description: Standard pagination page size (wins over page/page_size)
+          title: Limit
+        description: Standard pagination page size (wins over page/page_size)
+      - name: offset
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: integer
+            minimum: 0
+          - type: 'null'
+          description: Standard pagination rows to skip
+          title: Offset
+        description: Standard pagination rows to skip
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Action
+      - name: resource
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Resource
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /scim/tokens:
+    post:
+      tags:
+      - scim
+      summary: Create Tenant Scim Token
+      description: 'Mint a SCIM bearer token for the caller''s own tenant (A0.4).
+
+
+        This endpoint sits under the public ``/scim`` prefix but is a tenant-admin
+
+        operation: the auth middleware no longer exempts it (see
+
+        ``PUBLIC_PREFIX_EXCEPTIONS``), and the tenant is taken from the
+
+        authenticated context, never from the query string.'
+      operationId: create_tenant_scim_token_scim_tokens_post
+      parameters:
+      - name: tenant_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          description: Deprecated. When supplied it must equal the caller's tenant;
+            the tenant is always derived from the authenticated context.
+          title: Tenant Id
+        description: Deprecated. When supplied it must equal the caller's tenant;
+          the tenant is always derived from the authenticated context.
+      - name: name
+        in: query
+        required: false
+        schema:
+          type: string
+          default: SCIM Token
+          title: Name
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /scim/v2/Users:
+    post:
+      tags:
+      - scim
+      summary: Create Scim User
+      operationId: create_scim_user_scim_v2_Users_post
+      parameters:
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SCIMUserRequest'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '429': *id001
+      security: []
+    get:
+      tags:
+      - scim
+      summary: List Scim Users
+      operationId: list_scim_users_scim_v2_Users_get
+      parameters:
+      - name: filter
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Filter
+      - name: startIndex
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Startindex
+      - name: count
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 1000
+          minimum: 0
+          default: 100
+          title: Count
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '429': *id001
+      security: []
+  /scim/v2/Users/{user_id}:
+    get:
+      tags:
+      - scim
+      summary: Get Scim User
+      operationId: get_scim_user_scim_v2_Users__user_id__get
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '429': *id001
+      security: []
+    put:
+      tags:
+      - scim
+      summary: Update Scim User
+      operationId: update_scim_user_scim_v2_Users__user_id__put
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SCIMUserRequest'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '429': *id001
+      security: []
+    patch:
+      tags:
+      - scim
+      summary: Patch Scim User
+      operationId: patch_scim_user_scim_v2_Users__user_id__patch
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SCIMPatchOp'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '429': *id001
+      security: []
+    delete:
+      tags:
+      - scim
+      summary: Delete Scim User
+      operationId: delete_scim_user_scim_v2_Users__user_id__delete
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: User Id
+      - name: authorization
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Authorization
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '429': *id001
+      security: []
+  /api/v1/feature-flags:
+    get:
+      tags:
+      - feature-flags
+      summary: List Flags
+      operationId: list_flags_api_v1_feature_flags_get
+      parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Workspace Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FeatureFlagResponse'
+                title: Response List Flags Api V1 Feature Flags Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    post:
+      tags:
+      - feature-flags
+      summary: Create Flag
+      operationId: create_flag_api_v1_feature_flags_post
+      parameters:
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Workspace Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeatureFlagCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureFlagResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/feature-flags/{flag_id}:
+    put:
+      tags:
+      - feature-flags
+      summary: Update Flag
+      operationId: update_flag_api_v1_feature_flags__flag_id__put
+      parameters:
+      - name: flag_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Flag Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeatureFlagUpdate'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureFlagResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+    delete:
+      tags:
+      - feature-flags
+      summary: Delete Flag
+      operationId: delete_flag_api_v1_feature_flags__flag_id__delete
+      parameters:
+      - name: flag_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Flag Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/feature-flags/{flag_id}/toggle:
+    post:
+      tags:
+      - feature-flags
+      summary: Toggle Flag
+      operationId: toggle_flag_api_v1_feature_flags__flag_id__toggle_post
+      parameters:
+      - name: flag_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Flag Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeatureFlagResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
 components:
   schemas:
     APIKeyResponse:
@@ -19269,6 +23122,15 @@ components:
           title: Status
       type: object
       title: AgentUpdate
+    AggregateRequest:
+      properties:
+        date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date
+      type: object
+      title: AggregateRequest
     ApplicationCreate:
       properties:
         job_external_id:
@@ -19574,6 +23436,60 @@ components:
       - created_at
       - updated_at
       title: ApprovalResponse
+    AssignRolesRequest:
+      properties:
+        role_ids:
+          items:
+            type: string
+          type: array
+          title: Role Ids
+      type: object
+      required:
+      - role_ids
+      title: AssignRolesRequest
+    AuditEventResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        actor_id:
+          type: string
+          title: Actor Id
+        action:
+          type: string
+          title: Action
+        resource:
+          type: string
+          title: Resource
+        resource_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Resource Id
+        tenant_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tenant Id
+        metadata:
+          additionalProperties: true
+          type: object
+          title: Metadata
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - actor_id
+      - action
+      - resource
+      - resource_id
+      - tenant_id
+      - metadata
+      - created_at
+      title: AuditEventResponse
     AuthResponse:
       properties:
         access_token:
@@ -19770,6 +23686,18 @@ components:
       required:
       - file
       title: Body_upload_onboarding_resume_api_v1_onboarding_resume_post
+    BrandingSettings:
+      properties:
+        logo_url:
+          type: string
+          title: Logo Url
+          default: ''
+        primary_color:
+          type: string
+          title: Primary Color
+          default: '#6366f1'
+      type: object
+      title: BrandingSettings
     BroadcastRequest:
       properties:
         channel:
@@ -20359,6 +24287,34 @@ components:
           description: Optional completion payload
       type: object
       title: CompleteOnboardingRequest
+    ComplianceReport:
+      properties:
+        by_action:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: By Action
+        by_resource:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: By Resource
+        total:
+          type: integer
+          title: Total
+        generated_at:
+          type: string
+          format: date-time
+          title: Generated At
+      type: object
+      required:
+      - by_action
+      - by_resource
+      - total
+      - generated_at
+      title: ComplianceReport
     ConfirmSkillRequest:
       properties:
         skill_name:
@@ -21161,6 +25117,16 @@ components:
       - title
       - date
       title: CreateScheduleEventRequest
+    CreateSubscriptionRequest:
+      properties:
+        plan:
+          type: string
+          minLength: 1
+          title: Plan
+      type: object
+      required:
+      - plan
+      title: CreateSubscriptionRequest
     CreateTemplateRequest:
       properties:
         name:
@@ -21184,6 +25150,32 @@ components:
       - body
       - channel
       title: CreateTemplateRequest
+    CreateUserRequest:
+      properties:
+        email:
+          type: string
+          format: email
+          title: Email
+        display_name:
+          type: string
+          minLength: 1
+          title: Display Name
+        tenant_id:
+          type: string
+          title: Tenant Id
+        role_ids:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Role Ids
+      type: object
+      required:
+      - email
+      - display_name
+      - tenant_id
+      title: CreateUserRequest
     CreateWorkspaceRequest:
       properties:
         name:
@@ -21251,6 +25243,25 @@ components:
       - version
       - created_at
       title: CreatedAPIKeyResponse
+    DashboardPayload:
+      properties:
+        kpis:
+          $ref: '#/components/schemas/KpiSummary'
+        usage:
+          items:
+            $ref: '#/components/schemas/UsageTimePoint'
+          type: array
+          title: Usage
+        generated_at:
+          type: string
+          format: date-time
+          title: Generated At
+      type: object
+      required:
+      - kpis
+      - usage
+      - generated_at
+      title: DashboardPayload
     DeliberatorCritique:
       properties:
         role:
@@ -22540,99 +26551,109 @@ components:
       - metadata
       - created_at
       title: EventResponse
-    ExecutePluginRequest:
+    FeatureFlagCreate:
       properties:
-        workspace_id:
-          type: string
-          format: uuid
-          title: Workspace Id
-        action:
+        name:
           type: string
           maxLength: 100
           minLength: 1
-          title: Action
-        params:
-          additionalProperties: true
-          type: object
-          title: Params
+          title: Name
+        description:
+          type: string
+          title: Description
+          default: ''
+        enabled:
+          type: boolean
+          title: Enabled
+          default: false
+        rollout_percentage:
+          type: integer
+          maximum: 100.0
+          minimum: 0.0
+          title: Rollout Percentage
+          default: 0
+        category:
+          type: string
+          title: Category
+          default: general
       type: object
       required:
-      - workspace_id
-      - action
-      title: ExecutePluginRequest
-    ExecutionResponse:
+      - name
+      title: FeatureFlagCreate
+    FeatureFlagResponse:
       properties:
         id:
           type: string
-          format: uuid
           title: Id
-        agent_id:
+        workspace_id:
           type: string
-          format: uuid
-          title: Agent Id
-        status:
+          title: Workspace Id
+        name:
           type: string
-          title: Status
-        input:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
-          title: Input
-        output:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
-          title: Output
-        error:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Error
-        tokens_used:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Tokens Used
-        cost:
-          anyOf:
-          - type: number
-          - type: 'null'
-          title: Cost
-        duration_ms:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Duration Ms
-        duration:
-          anyOf:
-          - type: integer
-          - type: 'null'
-          title: Duration
-        started_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-          title: Started At
-        completed_at:
-          anyOf:
-          - type: string
-            format: date-time
-          - type: 'null'
-          title: Completed At
+          title: Name
+        description:
+          type: string
+          title: Description
+        enabled:
+          type: boolean
+          title: Enabled
+        rollout_percentage:
+          type: integer
+          title: Rollout Percentage
+        category:
+          type: string
+          title: Category
         created_at:
           type: string
-          format: date-time
           title: Created At
+        updated_at:
+          type: string
+          title: Updated At
       type: object
       required:
       - id
-      - agent_id
-      - status
+      - workspace_id
+      - name
+      - description
+      - enabled
+      - rollout_percentage
+      - category
       - created_at
-      title: ExecutionResponse
+      - updated_at
+      title: FeatureFlagResponse
+    FeatureFlagUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 100
+            minLength: 1
+          - type: 'null'
+          title: Name
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Enabled
+        rollout_percentage:
+          anyOf:
+          - type: integer
+            maximum: 100.0
+            minimum: 0.0
+          - type: 'null'
+          title: Rollout Percentage
+        category:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Category
+      type: object
+      title: FeatureFlagUpdate
     FederationDispatchRequest:
       properties:
         caller_did:
@@ -22714,6 +26735,24 @@ components:
       - task_name
       - verification
       title: FederationDispatchResponse
+    FeedbackRequest:
+      properties:
+        recommendation_id:
+          type: string
+          title: Recommendation Id
+        useful:
+          type: boolean
+          title: Useful
+        workspace_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Workspace Id
+      type: object
+      required:
+      - recommendation_id
+      - useful
+      title: FeedbackRequest
     FolderCreate:
       properties:
         name:
@@ -22832,6 +26871,48 @@ components:
       required:
       - email
       title: ForgotPasswordRequest
+    GenerateRecommendationRequest:
+      properties:
+        user_id:
+          type: string
+          title: User Id
+        tenant_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tenant Id
+        workspace_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Workspace Id
+        context_tags:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Context Tags
+        context:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Context
+        top_n:
+          type: integer
+          maximum: 50.0
+          minimum: 1.0
+          title: Top N
+          default: 10
+        personalize:
+          type: boolean
+          title: Personalize
+          default: false
+      type: object
+      required:
+      - user_id
+      title: GenerateRecommendationRequest
     GenerateResumeRequest:
       properties:
         variant_type:
@@ -22946,6 +27027,20 @@ components:
           title: Timestamp
       type: object
       title: InboundWebhookPayload
+    IndexRequest:
+      properties:
+        user_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: User Id
+        tenant_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tenant Id
+      type: object
+      title: IndexRequest
     InlineAiRequest:
       properties:
         start_line:
@@ -23114,6 +27209,56 @@ components:
       required:
       - email
       title: InviteMemberRequest
+    InvoiceResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        subscription_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Subscription Id
+        plan:
+          type: string
+          title: Plan
+        amount:
+          type: number
+          title: Amount
+        currency:
+          type: string
+          title: Currency
+          default: USD
+        status:
+          type: string
+          title: Status
+        period_start:
+          type: string
+          format: date-time
+          title: Period Start
+        period_end:
+          type: string
+          format: date-time
+          title: Period End
+        issued_at:
+          type: string
+          format: date-time
+          title: Issued At
+        download_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Download Url
+      type: object
+      required:
+      - id
+      - plan
+      - amount
+      - status
+      - period_start
+      - period_end
+      - issued_at
+      title: InvoiceResponse
     IssueAuditRequest:
       properties:
         workspace_id:
@@ -23357,6 +27502,27 @@ components:
       required:
       - workspace_id
       title: JoinWorkspaceRequest
+    KpiSummary:
+      properties:
+        total_memories:
+          type: integer
+          title: Total Memories
+        total_agents:
+          type: integer
+          title: Total Agents
+        active_users:
+          type: integer
+          title: Active Users
+        avg_response_time_ms:
+          type: number
+          title: Avg Response Time Ms
+      type: object
+      required:
+      - total_memories
+      - total_agents
+      - active_users
+      - avg_response_time_ms
+      title: KpiSummary
     LoginRequest:
       properties:
         email:
@@ -23447,6 +27613,22 @@ components:
           $ref: '#/components/schemas/MeCapabilities'
           default:
             enterprise: false
+        tenant_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Tenant Id
+        tenant_slug:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tenant Slug
+        tenant_kind:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tenant Kind
       type: object
       required:
       - user
@@ -24959,6 +29141,24 @@ components:
       - agent_id
       - message
       title: OrchestratorExecuteRequest
+    OrganizationInviteRequest:
+      properties:
+        email:
+          type: string
+          title: Email
+        role:
+          type: string
+          title: Role
+          default: Editor
+        organization_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Organization Id
+      type: object
+      required:
+      - email
+      title: OrganizationInviteRequest
     OvernightCycleRequest:
       properties:
         workspace_id:
@@ -24975,6 +29175,208 @@ components:
       required:
       - workspace_id
       title: OvernightCycleRequest
+    PasswordPolicy:
+      properties:
+        min_length:
+          type: integer
+          title: Min Length
+          default: 8
+        require_uppercase:
+          type: boolean
+          title: Require Uppercase
+          default: true
+        require_numbers:
+          type: boolean
+          title: Require Numbers
+          default: true
+        require_special_chars:
+          type: boolean
+          title: Require Special Chars
+          default: false
+      type: object
+      title: PasswordPolicy
+    PluginPermissions:
+      properties:
+        memory:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Memory
+        agents:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Agents
+        events:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Events
+        storage:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Storage
+        network:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Network
+        files:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Files
+      type: object
+      title: PluginPermissions
+    PluginResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        name:
+          type: string
+          title: Name
+        version:
+          type: string
+          title: Version
+        description:
+          type: string
+          title: Description
+        author:
+          type: string
+          title: Author
+        license:
+          type: string
+          title: License
+        status:
+          type: string
+          title: Status
+        permissions:
+          additionalProperties: true
+          type: object
+          title: Permissions
+        capabilities:
+          items:
+            type: string
+          type: array
+          title: Capabilities
+        hooks:
+          items:
+            type: string
+          type: array
+          title: Hooks
+        tags:
+          items:
+            type: string
+          type: array
+          title: Tags
+        entry_point:
+          type: string
+          title: Entry Point
+        tenant_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tenant Id
+        homepage:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Homepage
+        repository:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Repository
+        icon:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Icon
+        config_schema:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Config Schema
+        code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Code
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - name
+      - version
+      - description
+      - author
+      - license
+      - status
+      - permissions
+      - capabilities
+      - hooks
+      - tags
+      - entry_point
+      - tenant_id
+      - homepage
+      - repository
+      - icon
+      - config_schema
+      - code
+      - created_at
+      - updated_at
+      title: PluginResponse
+    PluginStatus:
+      type: string
+      enum:
+      - REGISTERED
+      - ACTIVE
+      - DISABLED
+      - FAILED
+      title: PluginStatus
+    Policies:
+      properties:
+        password_policy:
+          $ref: '#/components/schemas/PasswordPolicy'
+          default:
+            min_length: 8
+            require_uppercase: true
+            require_numbers: true
+            require_special_chars: false
+        session_timeout:
+          $ref: '#/components/schemas/SessionPolicy'
+          default:
+            session_timeout_minutes: 480
+            max_concurrent_sessions: 5
+        mfa_required:
+          type: boolean
+          title: Mfa Required
+          default: false
+      type: object
+      title: Policies
     PolicyCreate:
       properties:
         policy_id:
@@ -25997,6 +30399,109 @@ components:
       - agreement
       - rebuttal_comment
       title: RebuttalEntry
+    RecommendationItem:
+      properties:
+        id:
+          type: string
+          title: Id
+        type:
+          type: string
+          title: Type
+        title:
+          type: string
+          title: Title
+        summary:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Summary
+        score:
+          type: number
+          title: Score
+        source:
+          type: string
+          title: Source
+        metadata:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Metadata
+      type: object
+      required:
+      - id
+      - type
+      - title
+      - score
+      - source
+      title: RecommendationItem
+    RecommendationResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        user_id:
+          type: string
+          title: User Id
+        tenant_id:
+          type: string
+          title: Tenant Id
+        items:
+          type: string
+          title: Items
+        model_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model Version
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - user_id
+      - tenant_id
+      - items
+      - created_at
+      title: RecommendationResponse
+    RecordAuditEventRequest:
+      properties:
+        actor_id:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Actor Id
+        action:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Action
+        resource:
+          type: string
+          maxLength: 80
+          minLength: 1
+          title: Resource
+        resource_id:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          title: Resource Id
+        metadata:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Metadata
+      type: object
+      required:
+      - actor_id
+      - action
+      - resource
+      title: RecordAuditEventRequest
     RefreshRequest:
       properties:
         refresh_token:
@@ -26006,6 +30511,96 @@ components:
           title: Refresh Token
       type: object
       title: RefreshRequest
+    RegisterPluginRequest:
+      properties:
+        name:
+          type: string
+          minLength: 1
+          title: Name
+        version:
+          type: string
+          minLength: 1
+          title: Version
+        author:
+          type: string
+          minLength: 1
+          title: Author
+        description:
+          type: string
+          title: Description
+        license:
+          type: string
+          title: License
+        min_app_version:
+          type: string
+          title: Min App Version
+        tags:
+          items:
+            type: string
+          type: array
+          minItems: 1
+          title: Tags
+        permissions:
+          $ref: '#/components/schemas/PluginPermissions'
+        capabilities:
+          items:
+            type: string
+          type: array
+          title: Capabilities
+          default: []
+        hooks:
+          items:
+            type: string
+          type: array
+          title: Hooks
+          default: []
+        entry_point:
+          type: string
+          minLength: 1
+          title: Entry Point
+        tenant_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Tenant Id
+        homepage:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Homepage
+        repository:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Repository
+        icon:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Icon
+        config_schema:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Config Schema
+        code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Code
+      type: object
+      required:
+      - name
+      - version
+      - author
+      - description
+      - license
+      - min_app_version
+      - tags
+      - permissions
+      - entry_point
+      title: RegisterPluginRequest
     RemoteSkillSummary:
       properties:
         slug:
@@ -26302,6 +30897,18 @@ components:
       - filename
       - state
       title: ResumeUploadResponse
+    RetentionPolicy:
+      properties:
+        data_retention_days:
+          type: integer
+          title: Data Retention Days
+          default: 365
+        audit_retention_days:
+          type: integer
+          title: Audit Retention Days
+          default: 730
+      type: object
+      title: RetentionPolicy
     RollbackConnectorRequest:
       properties:
         version:
@@ -26363,6 +30970,105 @@ components:
       - key_prefix
       - version
       title: RotatedAPIKeyResponse
+    SCIMMultiValuedAttribute:
+      properties:
+        value:
+          type: string
+          title: Value
+        type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Type
+        primary:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Primary
+      type: object
+      required:
+      - value
+      title: SCIMMultiValuedAttribute
+    SCIMName:
+      properties:
+        formatted:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Formatted
+        familyName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Familyname
+        givenName:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Givenname
+      type: object
+      title: SCIMName
+    SCIMPatchOp:
+      properties:
+        schemas:
+          items:
+            type: string
+          type: array
+          title: Schemas
+          default:
+          - urn:ietf:params:scim:api:messages:2.0:PatchOp
+        Operations:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Operations
+          default: []
+      type: object
+      title: SCIMPatchOp
+    SCIMUserRequest:
+      properties:
+        schemas:
+          items:
+            type: string
+          type: array
+          title: Schemas
+          default:
+          - urn:ietf:params:scim:schemas:core:2.0:User
+        userName:
+          type: string
+          title: Username
+        name:
+          anyOf:
+          - $ref: '#/components/schemas/SCIMName'
+          - type: 'null'
+        emails:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/SCIMMultiValuedAttribute'
+            type: array
+          - type: 'null'
+          title: Emails
+        active:
+          type: boolean
+          title: Active
+          default: true
+        groups:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/SCIMMultiValuedAttribute'
+            type: array
+          - type: 'null'
+          title: Groups
+        externalId:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Externalid
+      type: object
+      required:
+      - userName
+      title: SCIMUserRequest
     SSOTokenRequest:
       properties:
         token:
@@ -26809,6 +31515,18 @@ components:
       required:
       - sessions
       title: SessionListResponse
+    SessionPolicy:
+      properties:
+        session_timeout_minutes:
+          type: integer
+          title: Session Timeout Minutes
+          default: 480
+        max_concurrent_sessions:
+          type: integer
+          title: Max Concurrent Sessions
+          default: 5
+      type: object
+      title: SessionPolicy
     SignupRequest:
       properties:
         email:
@@ -26831,6 +31549,14 @@ components:
           title: Terms Accepted
           description: Explicit agreement to Terms of Service and Privacy Policy
           default: true
+        invitation_token:
+          anyOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+          title: Invitation Token
+          description: Workspace invitation token. When present the account joins
+            the inviting tenant instead of creating a personal one.
       type: object
       required:
       - email
@@ -27080,49 +31806,6 @@ components:
       - event_type
       - handler_id
       title: SubscriptionCreate
-    SubscriptionResponse:
-      properties:
-        id:
-          type: string
-          format: uuid
-          title: Id
-        event_type:
-          type: string
-          title: Event Type
-        handler_id:
-          type: string
-          format: uuid
-          title: Handler Id
-        handler_type:
-          type: string
-          title: Handler Type
-        config:
-          additionalProperties: true
-          type: object
-          title: Config
-        filters:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
-          title: Filters
-        enabled:
-          type: boolean
-          title: Enabled
-          default: true
-        created_at:
-          type: string
-          format: date-time
-          title: Created At
-      type: object
-      required:
-      - id
-      - event_type
-      - handler_id
-      - handler_type
-      - config
-      - created_at
-      title: SubscriptionResponse
     SyncGitHubSkillsRequest:
       properties:
         repository:
@@ -27258,6 +31941,72 @@ components:
       - data
       - total_records
       title: TenantDataExportResponse
+    TenantProvisionRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        domain:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Domain
+        admin_email:
+          type: string
+          maxLength: 320
+          minLength: 5
+          title: Admin Email
+      type: object
+      required:
+      - name
+      - domain
+      - admin_email
+      title: TenantProvisionRequest
+    TenantSettings:
+      properties:
+        tenant_id:
+          type: string
+          title: Tenant Id
+        branding:
+          $ref: '#/components/schemas/BrandingSettings'
+          default:
+            logo_url: ''
+            primary_color: '#6366f1'
+        policies:
+          $ref: '#/components/schemas/Policies'
+          default:
+            password_policy:
+              min_length: 8
+              require_numbers: true
+              require_special_chars: false
+              require_uppercase: true
+            session_timeout:
+              max_concurrent_sessions: 5
+              session_timeout_minutes: 480
+            mfa_required: false
+        retention:
+          $ref: '#/components/schemas/RetentionPolicy'
+          default:
+            data_retention_days: 365
+            audit_retention_days: 730
+      type: object
+      required:
+      - tenant_id
+      title: TenantSettings
+    TenantStatusRequest:
+      properties:
+        reason:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Reason
+          description: Why the tenant is being suspended or restored (recorded in
+            the audit log).
+      type: object
+      title: TenantStatusRequest
     TestCapabilityRequest:
       properties:
         input:
@@ -27542,6 +32291,23 @@ components:
           title: Timeout Seconds
       type: object
       title: ToolRegistryUpdate
+    TrackEventRequest:
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        properties:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Properties
+      type: object
+      required:
+      - name
+      title: TrackEventRequest
     TraverseRequest:
       properties:
         start_id:
@@ -28005,6 +32771,54 @@ components:
           title: Default Role
       type: object
       title: UpdateOrganizationRequest
+    UpdatePluginRequest:
+      properties:
+        version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Version
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        entry_point:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Entry Point
+        permissions:
+          anyOf:
+          - $ref: '#/components/schemas/PluginPermissions'
+          - type: 'null'
+        capabilities:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Capabilities
+        hooks:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Hooks
+        tags:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Tags
+        status:
+          anyOf:
+          - $ref: '#/components/schemas/PluginStatus'
+          - type: 'null'
+      type: object
+      title: UpdatePluginRequest
     UpdateProfileRequest:
       properties:
         display_name:
@@ -28144,6 +32958,26 @@ components:
       required:
       - content
       title: UpdateSourceRequest
+    UpdateUserRequest:
+      properties:
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        email:
+          anyOf:
+          - type: string
+            format: email
+          - type: 'null'
+          title: Email
+        active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Active
+      type: object
+      title: UpdateUserRequest
     UpdateWorkspaceRequest:
       properties:
         name:
@@ -28158,6 +32992,104 @@ components:
           title: Description
       type: object
       title: UpdateWorkspaceRequest
+    UsageRecordResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        metric:
+          type: string
+          title: Metric
+        value:
+          type: number
+          title: Value
+        timestamp:
+          type: string
+          format: date-time
+          title: Timestamp
+        tenant_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Tenant Id
+        user_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: User Id
+      type: object
+      required:
+      - id
+      - metric
+      - value
+      - timestamp
+      title: UsageRecordResponse
+    UsageTimePoint:
+      properties:
+        date:
+          type: string
+          title: Date
+        memories_created:
+          type: integer
+          title: Memories Created
+        agents_run:
+          type: integer
+          title: Agents Run
+        tokens_used:
+          type: integer
+          title: Tokens Used
+      type: object
+      required:
+      - date
+      - memories_created
+      - agents_run
+      - tokens_used
+      title: UsageTimePoint
+    UserResponse:
+      properties:
+        id:
+          type: string
+          title: Id
+        email:
+          type: string
+          title: Email
+        display_name:
+          type: string
+          title: Display Name
+        tenant_id:
+          type: string
+          title: Tenant Id
+        active:
+          type: boolean
+          title: Active
+        roles:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Roles
+          default: []
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - email
+      - display_name
+      - tenant_id
+      - active
+      - created_at
+      - updated_at
+      title: UserResponse
     ValidateKeyResponse:
       properties:
         is_valid:
@@ -28567,6 +33499,57 @@ components:
       required:
       - active
       title: WatchStatusResponse
+    WebhookCreate:
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          minLength: 1
+          title: Name
+        url:
+          type: string
+          maxLength: 2048
+          title: Url
+        secret:
+          type: string
+          maxLength: 512
+          minLength: 1
+          title: Secret
+        events:
+          items:
+            type: string
+          type: array
+          title: Events
+          default:
+          - '*'
+        active:
+          type: boolean
+          title: Active
+          default: true
+        retry_count:
+          type: integer
+          maximum: 10.0
+          minimum: 0.0
+          title: Retry Count
+          default: 3
+        timeout_ms:
+          type: integer
+          maximum: 30000.0
+          minimum: 100.0
+          title: Timeout Ms
+          default: 5000
+        connector_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Connector Id
+      type: object
+      required:
+      - name
+      - url
+      - secret
+      title: WebhookCreate
     WebhookReceiptRequest:
       properties:
         status:
@@ -28582,6 +33565,112 @@ components:
           title: Details
       type: object
       title: WebhookReceiptRequest
+    WebhookResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        name:
+          type: string
+          title: Name
+        url:
+          type: string
+          title: Url
+        events:
+          items:
+            type: string
+          type: array
+          title: Events
+        active:
+          type: boolean
+          title: Active
+        retry_count:
+          type: integer
+          title: Retry Count
+        timeout_ms:
+          type: integer
+          title: Timeout Ms
+        connector_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Connector Id
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+        updated_at:
+          type: string
+          format: date-time
+          title: Updated At
+      type: object
+      required:
+      - id
+      - name
+      - url
+      - events
+      - active
+      - retry_count
+      - timeout_ms
+      - created_at
+      - updated_at
+      title: WebhookResponse
+    WebhookUpdate:
+      properties:
+        name:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Name
+        url:
+          anyOf:
+          - type: string
+            maxLength: 2048
+          - type: 'null'
+          title: Url
+        secret:
+          anyOf:
+          - type: string
+            maxLength: 512
+          - type: 'null'
+          title: Secret
+        events:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Events
+        active:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Active
+        retry_count:
+          anyOf:
+          - type: integer
+            maximum: 10.0
+            minimum: 0.0
+          - type: 'null'
+          title: Retry Count
+        timeout_ms:
+          anyOf:
+          - type: integer
+            maximum: 30000.0
+            minimum: 100.0
+          - type: 'null'
+          title: Timeout Ms
+        connector_id:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+          title: Connector Id
+      type: object
+      title: WebhookUpdate
     WorkspaceResponse:
       properties:
         id:
@@ -28631,6 +33720,242 @@ components:
       - ticket
       - expires_in
       title: WsTicketResponse
+    api__routers__marketplace__ExecutePluginRequest:
+      properties:
+        workspace_id:
+          type: string
+          format: uuid
+          title: Workspace Id
+        action:
+          type: string
+          maxLength: 100
+          minLength: 1
+          title: Action
+        params:
+          additionalProperties: true
+          type: object
+          title: Params
+      type: object
+      required:
+      - workspace_id
+      - action
+      title: ExecutePluginRequest
+    api__schemas__agent__ExecutionResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        agent_id:
+          type: string
+          format: uuid
+          title: Agent Id
+        status:
+          type: string
+          title: Status
+        input:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Input
+        output:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Output
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        tokens_used:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Tokens Used
+        cost:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Cost
+        duration_ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Duration Ms
+        duration:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Duration
+        started_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Started At
+        completed_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Completed At
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - agent_id
+      - status
+      - created_at
+      title: ExecutionResponse
+    api__schemas__billing__SubscriptionResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        plan:
+          type: string
+          title: Plan
+        status:
+          type: string
+          title: Status
+        current_period_start:
+          type: string
+          format: date-time
+          title: Current Period Start
+        current_period_end:
+          type: string
+          format: date-time
+          title: Current Period End
+        cancel_at_period_end:
+          type: boolean
+          title: Cancel At Period End
+          default: false
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - plan
+      - status
+      - current_period_start
+      - current_period_end
+      - created_at
+      title: SubscriptionResponse
+    api__schemas__event__SubscriptionResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        event_type:
+          type: string
+          title: Event Type
+        handler_id:
+          type: string
+          format: uuid
+          title: Handler Id
+        handler_type:
+          type: string
+          title: Handler Type
+        config:
+          additionalProperties: true
+          type: object
+          title: Config
+        filters:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Filters
+        enabled:
+          type: boolean
+          title: Enabled
+          default: true
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - event_type
+      - handler_id
+      - handler_type
+      - config
+      - created_at
+      title: SubscriptionResponse
+    api__schemas__plugin__ExecutePluginRequest:
+      properties:
+        input:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Input
+        code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Code
+        timeout_ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Timeout Ms
+      type: object
+      title: ExecutePluginRequest
+    api__schemas__plugin__ExecutionResponse:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        plugin_id:
+          type: string
+          format: uuid
+          title: Plugin Id
+        status:
+          type: string
+          title: Status
+        duration_ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Duration Ms
+        output:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Output
+        error_message:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error Message
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - plugin_id
+      - status
+      - duration_ms
+      - output
+      - error_message
+      - created_at
+      title: ExecutionResponse
   securitySchemes:
     BearerAuth:
       type: http

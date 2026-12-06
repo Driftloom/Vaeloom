@@ -1,44 +1,67 @@
 # @vaeloom/sdk
 
-TypeScript client for the Vaeloom REST API (v0.1.0). Axios-backed
-`VaeloomClient` with typed helpers for memory CRUD, agent listing/execution,
-health checks, and a raw `request()` escape hatch.
+> **Status: unsupported / workspace-only.** This package is `private` and is
+> **not published to npm**. It exists to exercise the public REST surface from
+> TypeScript and may change without notice. The supported integration path is
+> the HTTP API and `specs/api/openapi.yaml`.
 
-## Install
+Axios-backed `VaeloomClient` with typed helpers for memory CRUD, agent
+listing/execution, health checks, and a raw `request()` escape hatch. Wire types
+are generated from the committed OpenAPI spec; do not hand-edit them.
 
-```bash
-pnpm add @vaeloom/sdk@0.1.0
-```
-
-Requires Node >= 20 (repo pins v20.14.0 in `.nvmrc`). Peer dependency:
-`axios ^1.7.0` (bundled as a direct dependency).
-
-## Usage
+## Usage (from this monorepo)
 
 ```typescript
-import { VaeloomClient } from '@vaeloom/sdk';
+import { VaeloomClient, VaeloomApiError } from '@vaeloom/sdk';
 
 const client = new VaeloomClient({ apiKey: process.env.VAELOOM_API_KEY });
-const mem = await client.createMemory({ title: 'Q4 notes', type: 'note' });
-const hits = await client.searchMemories({ query: 'Q4', limit: 5 });
+
+const memory = await client.createMemory({ type: 'note', title: 'Q4 notes' });
+const hits = await client.searchMemories({ query: 'Q4', top_k: 5 });
+const page = await client.listAgents({ page: 1, page_size: 20 });
 ```
 
 Point at local dev with
-`new VaeloomClient({ baseUrl: "http://localhost:8000", apiKey: ... })` (default
+`new VaeloomClient({ baseUrl: 'http://localhost:8000', apiKey: ... })` (default
 is `https://api.vaeloom.dev`).
+
+### Casing
+
+The API serialises **snake_case**. The Next.js web client camelCases responses
+locally through `transformKeys`; a direct API consumer never sees that
+transform. SDK types therefore use `snake_case` (`created_at`, `top_k`,
+`page_size`), and request bodies keep the same names.
+
+### Tenant header
+
+`tenantId` sets `X-Tenant-ID`, but it is advisory. The API resolves the tenant
+from the authenticated credential and logs/ignores a mismatching header.
 
 ## API
 
 - Memory: `createMemory(data)`, `getMemory(id)`,
-  `searchMemories({ query, filters?, limit?, offset?, minScore? })`,
+  `searchMemories({ query, top_k?, threshold?, strategy?, ... })`,
   `deleteMemory(id)`
-- Agents: `listAgents()`, `executeAgent(agentId, input)`,
+- Agents: `listAgents(params?)`, `executeAgent(agentId, input)`,
   `getAgentStatus(agentId)`
 - Infra: `healthCheck()`, `request(config)` (axios passthrough)
-- Types: `Memory`, `MemoryQuery`, `Agent`, `AgentExecution`, `Workspace`,
-  `PaginatedResponse`, `MemoryStatus`, `AgentStatus`
+- Errors: every HTTP failure throws `VaeloomApiError` carrying `status`, `code`,
+  `requestId`, `docsUrl`, and the raw `body` from the A0.2 envelope.
+- Types: `Memory`, `MemoryCreateRequest`, `MemorySearchRequest`,
+  `MemorySearchResult`, `Agent`, `AgentExecution`, `AgentListResponse`, plus the
+  raw `paths` / `operations` / `components` from the generated spec.
 
-Only 401/403/429 are classified (`Authentication failed` / `Permission denied` /
-`Rate limit exceeded`); all other failures surface as axios errors. No retries,
-no OAuth, no query builder — see `docs/SDK-Documentation.md` section 10 for the
-roadmap boundary.
+`searchMemories` returns a bare `MemorySearchResult[]` (`{ memory, score }`).
+There is no pagination envelope on that endpoint; the old `limit`/`minScore`
+names were never read by the API.
+
+## Regenerating types
+
+```bash
+pnpm gen:openapi      # FastAPI -> specs/api/openapi.yaml
+pnpm gen:sdk-types    # spec -> sdk/typescript/src/generated/openapi.d.ts
+pnpm check:sdk-types  # CI guard: fails when the committed types are stale
+```
+
+The generated file is excluded from Prettier/ESLint so it stays byte-identical
+to the generator output.
