@@ -260,6 +260,32 @@ class TestCatalogIntegrity:
         assert [v.rule for v in result.violations] == ["SKILL-CATALOG-SELFCHECK"]
         assert phrase in result.violations[0].message
 
+    def test_resume_directives_align_with_vaeloom_skills_non_fabrication_contract(self):
+        """Calibrated resume directives must not teach estimation, filler, or [X]/[Y]/[Z] slots."""
+        rq = CATALOG_BY_SLUG["resume-quantifier"]
+        rbw = CATALOG_BY_SLUG["resume-bullet-writer"]
+        ro = CATALOG_BY_SLUG["resume-optimization"]
+
+        rq_text = f"{rq.description}\n{rq.markdown_doc}"
+        assert "conservative estimation" not in rq_text.lower()
+        assert "estimate numbers when exact data unavailable" not in rq.description.lower()
+        assert "derived arithmetic" in rq.markdown_doc.lower() or "arithmetic on" in rq.markdown_doc.lower()
+        assert "under 40 words" in rq.markdown_doc.lower()
+
+        import re
+
+        assert "mandatory metric quantification" not in rbw.markdown_doc.lower()
+        assert not re.search(
+            r"\b(?:metric|metrics|number|numbers|figure|figures|amounts?)\b[^\n.]{0,60}\bin every bullet\b",
+            rbw.markdown_doc.lower(),
+        )
+        assert "spearheaded" not in rbw.markdown_doc.lower()
+
+        for slug, entry in (("resume-quantifier", rq), ("resume-bullet-writer", rbw), ("resume-optimization", ro)):
+            for slot in ("[X]", "[Y]", "[Z]", "[Method]", "[Metric]"):
+                assert slot not in entry.markdown_doc, f"{slug} retains template slot {slot}"
+            assert len(entry.markdown_doc) <= 2500, f"{slug} condensed directive grew too large ({len(entry.markdown_doc)} chars)"
+
 
 class TestSkillValidator:
     """Direct validator tests, including an exact violation list."""

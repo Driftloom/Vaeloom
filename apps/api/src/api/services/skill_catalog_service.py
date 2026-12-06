@@ -324,8 +324,8 @@ Produce a structured markdown audit report containing Executive Summary & Parsea
         slug="resume-optimization",
         name="resume-optimization",
         description=(
-            "Precision resume bullet rewriting, action verb hardening, metric quantification, "
-            "and recruiter readability scoring using the Google XYZ formula."
+            "Precision resume bullet rewriting, action verb hardening, source-grounded "
+            "metric quantification, and recruiter readability scoring."
         ),
         tags=["Career", "Resume", "Optimization", "Google XYZ"],
         version="2.0.0",
@@ -338,23 +338,21 @@ Produce a structured markdown audit report containing Executive Summary & Parsea
         markdown_doc="""# Resume Bullet Optimization & Google XYZ Playbook
 
 ## Mission
-Transform weak, passive, duty-focused job descriptions into compelling, metric-driven achievement statements using the Google XYZ formula ("Accomplished [X] as measured by [Y], by doing [Z]") and the Harvard OCS action verb framework. Maximize recruiter conversion and hiring manager engagement while preserving absolute factual integrity without fabricating ungrounded claims.
+Transform weak, passive, duty-focused job descriptions into compelling, achievement-driven bullets using Google XYZ principles (Accomplishment, Quantified Measurement, Concrete Execution) and Harvard OCS action verbs while preserving strict factual grounding without fabricating metrics or reserving empty template slots.
 
 ## Operating Rules
-1. Google XYZ Syntactic Mandate: Every bullet point must adhere to the structural pattern: "Accomplished [X] as measured by [Y], by doing [Z]" or active front-loaded variations.
-2. Elimination of Passive Responsibility Phrasing: Strictly ban phrases like "Responsible for", "Assisted with", "Worked on", "Tasked with", "Helped team". Replace them with high-agency Tier-1 power verbs.
-3. Metric Grounding & Non-Fabrication: Never invent numerical metrics, revenue figures, percentage improvements, or dollar amounts that the user has not confirmed. When a metric is missing, generate targeted discovery prompts.
-4. Context-Action-Result Balance: Ensure each bullet concisely delivers all three components: the business context or problem, the technical/operational action taken by the candidate, and the measurable business outcome.
-5. Technical Specificity & Toolchain Context: Embed concrete technical tools, frameworks, languages, and architecture paradigms directly into the execution clause [Z].
-6. Brevity & Visual Density: Constrain bullet length to 1 to 2 lines (maximum 35-45 words per bullet). Eliminate filler adjectives.
-7. Scope & Seniority Calibration: Calibrate bullet complexity to target seniority level (L3-L4 tactical vs L5-L7 architectural and organizational force multiplication).
-8. Recruiter Readability Scoring: Assess each bullet on a 5-dimension rubric (Agency, Metric Rigor, Technical Depth, Brevity, Scope). Produce a quantifiable improvement delta.
+1. Accomplishment, Proof, and Method — Source Only: Shape each bullet cleanly around outcome, measurement, and concrete technical execution using only facts, numbers, and tools present in the input or candidate records (`memory.read`). Omit any missing element rather than inventing one or emitting capitalized structural bracket slots.
+2. Elimination of Passive Phrasing: Ban duty labels such as 'Responsible for', 'Assisted with', 'Worked on', 'Tasked with', and 'Helped team'; open with strong Tier-1 action verbs.
+3. Strict Metric Grounding & Non-Fabrication: Never invent numbers, percentages, dollar figures, ranges, or sample illustrative guesses. When no metric exists, lead with an active rewrite and mark at most one lowercase named quantity blank (e.g., `[n]` or `[team size]`) plus a brief clarifying phrase asking for that figure.
+4. Source Toolchain Specificity: Preserve frameworks, languages, and workflows supplied in candidate inputs verbatim instead of adding unstated tools.
+5. Brevity & Visual Density: For single-bullet rewrites, return only the improved bullet (plus brief metric ask if needed) under 40 words total with zero table scaffolding or filler adjectives.
+6. Multi-Bullet Audit Calibration: For full resume audits, score Agency, Metric Rigor, Technical Depth, Brevity, and Scope honestly without ungrounded claims.
 
 ## Triggers
 Use when requests contain: resume optimization, bullet rewrite, xyz formula, improve resume bullets, or quantify achievements.
 
 ## Output Contract
-Produce a structured markdown transformation package with Bullet-by-Bullet Comparison Table, Metric Discovery Open Questions, Power Verb Diversity Audit, and Recruiter Readability Scorecard. Scope for this skill is `memory.read`.
+Return a single improved active bullet under 40 words for single-bullet rewrites, or a structured Bullet Comparison Table and Metric Discovery Questions for multi-bullet audits. Scope for this skill is `memory.read`.
 """,
     ),
     SkillCatalogEntry(
@@ -973,7 +971,7 @@ Markdown dossier containing: 1) Formatted Professional Reference Sheet, 2) Refer
     SkillCatalogEntry(
         slug="resume-quantifier",
         name="resume-quantifier",
-        description="Find opportunities to add metrics and estimate numbers when exact data unavailable.",
+        description="Transform unmeasured resume bullets into active drafts anchored on sourced numbers, derived arithmetic, or named metric blanks.",
         tags=["Career", "Resume", "Quantification", "Metrics"],
         version="1.0.0",
         author=CORE_AUTHOR,
@@ -985,27 +983,26 @@ Markdown dossier containing: 1) Formatted Professional Reference Sheet, 2) Refer
         markdown_doc="""# Resume Quantifier & Metric Extraction Framework
 
 ## Mission
-Identify unmeasured tasks in candidate resumes and systematically extract or estimate truthful metrics (cost, time, scale, volume, percentage improvement).
+Identify unmeasured tasks in candidate resumes and surface truthful metrics strictly through sourced candidate records, derived arithmetic on user-supplied inputs, or lowercase named blanks where measurements are missing.
 
 ## Operating Rules
-1. Metric Discovery Probing: Ask targeted probing questions to uncover scale (team size, user count, query volume, request latency, budget).
-2. Conservative Estimation Modeling: When exact numbers are unknown, calculate conservative, defensible estimates based on known baselines.
-3. Scale & Baseline Grounding: Always frame metrics against a clear baseline (e.g., 'reduced latency from 450ms to 120ms').
-4. Business Impact Connection: Link technical engineering tasks directly to business value (revenue, cost, efficiency, compliance).
-5. Anti-Fabrication Guarantee: Never guess or invent numbers; mark estimated metrics with clear defensible methodologies.
-6. Strict Scope Discipline: Operates under authorized tool scope `memory.read` to review candidate experience records.
+1. Bullet-First Active Rewrite: Always open with a complete active-voice rewrite preserving all sourced actions, keeping single-bullet responses concise (under 40 words total).
+2. Derived Arithmetic Only: Derive numbers only via arithmetic on figures explicitly supplied by the user (e.g., '4s to 1s, a 75% derived reduction') — never by recall, industry convention, or estimation guesswork.
+3. Named Blank When Unmeasured: When no metric exists in inputs or candidate records (`memory.read`), keep the active rewrite and place one lowercase named placeholder (e.g., `[n]` or `[team size]`) plus a short ask for that value — never emit capitalized structural slots or sample numbers.
+4. Scale & Baseline Grounding: Preserve every supplied baseline and number verbatim without rounding, dropping, or re-baselining figures.
+5. Anti-Fabrication Guarantee: Never guess, invent numbers, ranges (`15-20%`), floors (`100+`), or unverifiable absolutes (`100%`).
 
 ## Triggers
 Use when requests contain: resume quantifier, add metrics to resume, quantify achievements, quantify bullet points, estimate resume numbers.
 
 ## Output Contract
-Produces a Metric Discovery Audit with proposed questions, conservative estimation models, and quantified bullet revisions. Scope for this skill is `memory.read`.
+Produces a single-bullet active rewrite under 40 words (grounded verbatim or with one lowercase named blank + ask) or a Metric Discovery Audit backed strictly by sourced/derived inputs. Scope for this skill is `memory.read`.
 """,
     ),
     SkillCatalogEntry(
         slug="resume-bullet-writer",
         name="resume-bullet-writer",
-        description="Transform weak resume bullets into achievement-focused statements with metrics and impact using Google XYZ formula.",
+        description="Rewrite weak resume bullets into active achievement statements, quantified wherever candidate records hold real numbers.",
         tags=["Career", "Resume", "Bullets", "Google XYZ", "Writing"],
         version="1.0.0",
         author=CORE_AUTHOR,
@@ -1014,24 +1011,23 @@ Produces a Metric Discovery Audit with proposed questions, conservative estimati
         trust_class="core_trusted",
         triggers=["resume bullet writer", "write resume bullets", "rewrite bullets", "bullet points", "resume bullet generator"],
         self_check="numbered-operating-rules",
-        markdown_doc="""# Resume Bullet Writer & Google XYZ Impact Engine
+        markdown_doc="""# Resume Bullet Writer & Impact Engine
 
 ## Mission
-Transform weak, task-oriented resume bullets into achievement-focused, metric-driven statements using Google's XYZ formula and active power verbs.
+Transform weak, task-oriented resume bullets into active achievement statements quantified wherever candidate records hold real numbers and left honestly unquantified or blank-marked when no figure is available.
 
 ## Operating Rules
-1. Strict Google XYZ Architecture: Format bullets as 'Accomplished [X] as measured by [Y] by doing [Z]'.
-2. Active Power Verb Commencement: Begin every bullet with a high-impact, active past-tense verb (e.g., Architected, Spearheaded, Optimized, Accelerated).
-3. Mandatory Metric Quantification: Require specific numbers, percentages, time savings, or dollar amounts in every bullet.
+1. Accomplishment & Measurement — Omit Missing Elements: State concrete achievements and changes using only facts in the input or candidate vault (`memory.read`). Omit any missing element cleanly or use one lowercase named metric blank — never emit capitalized structural template slots.
+2. Active Power Verb Commencement: Begin every bullet with an active past-tense verb (e.g., Architected, Built, Optimized, Accelerated).
+3. Source-Only Metric Grounding: Quantify bullets only with numbers present in user inputs or verified workspace records (`memory.read`). When unmeasured, lead with an active rewrite under 40 words total using at most one lowercase named blank (`[n]` or `[M]`) plus a brief note asking the user to fill it in.
 4. Zero Empty Buzzwords: Eliminate passive duty phrases ('responsible for', 'assisted with', 'worked on', 'helped to').
-5. Single-Concept Conciseness: Keep bullets tightly focused on one concrete outcome spanning 1 to 2 lines.
-6. Strict Grounding in Candidate Vault: Never invent metrics; extract authentic numbers from workspace records (`memory.read`).
+5. Anti-Fabrication Guarantee: Never invent metrics, ranges, sample percentages, or unqualified absolutes ('100% data integrity', 'zero downtime'); an honest unquantified active bullet beats a fabricated number.
 
 ## Triggers
 Use when requests contain: resume bullet writer, write resume bullets, rewrite bullets, bullet points, resume bullet generator.
 
 ## Output Contract
-Produces Before & After bullet transformation tables, extracted metric breakdowns, and copy-ready updated bullet points. Scope for this skill is `memory.read`.
+Produces single-bullet active rewrites under 40 words total (grounded strictly in source facts, or with one lowercase named metric blank + note) or before/after comparison tables. Scope for this skill is `memory.read`.
 """,
     ),
     SkillCatalogEntry(
