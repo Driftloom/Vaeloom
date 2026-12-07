@@ -9,11 +9,67 @@ from api.config import settings
 from api.models.schema import WorkspaceCapability
 from api.services.skill_catalog_service import (
     CATALOG_BY_SLUG,
+    LEGACY_BUNDLED_DOC_SHA256S,
     SKILL_CATALOG,
     TRUST_CLASSES,
     get_catalog_entry,
+    normalize_bundled_skill_config,
+    resolve_skill_markdown,
     tool_scope_vocabulary,
     validate_skill_document,
+)
+
+LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC = (
+    "# Resume Quantifier & Metric Extraction Framework\n\n"
+    "## Mission\n"
+    "Identify unmeasured tasks in candidate resumes and systematically extract or estimate truthful metrics (cost, time, scale, volume, percentage improvement).\n\n"
+    "## Operating Rules\n"
+    "1. Metric Discovery Probing: Ask targeted probing questions to uncover scale (team size, user count, query volume, request latency, budget).\n"
+    "2. Conservative Estimation Modeling: When exact numbers are unknown, calculate conservative, defensible estimates based on known baselines.\n"
+    "3. Scale & Baseline Grounding: Always frame metrics against a clear baseline (e.g., 'reduced latency from 450ms to 120ms').\n"
+    "4. Business Impact Connection: Link technical engineering tasks directly to business value (revenue, cost, efficiency, compliance).\n"
+    "5. Anti-Fabrication Guarantee: Never guess or invent numbers; mark estimated metrics with clear defensible methodologies.\n"
+    "6. Strict Scope Discipline: Operates under authorized tool scope `memory.read` to review candidate experience records.\n\n"
+    "## Triggers\n"
+    "Use when requests contain: resume quantifier, add metrics to resume, quantify achievements, quantify bullet points, estimate resume numbers.\n\n"
+    "## Output Contract\n"
+    "Produces a Metric Discovery Audit with proposed questions, conservative estimation models, and quantified bullet revisions. Scope for this skill is `memory.read`.\n"
+)
+
+LEGACY_ORIGIN_RESUME_BULLET_WRITER_DOC = (
+    "# Resume Bullet Writer & Google XYZ Impact Engine\n\n"
+    "## Mission\n"
+    "Transform weak, task-oriented resume bullets into achievement-focused, metric-driven statements using Google's XYZ formula and active power verbs.\n\n"
+    "## Operating Rules\n"
+    "1. Strict Google XYZ Architecture: Format bullets as 'Accomplished [X] as measured by [Y] by doing [Z]'.\n"
+    "2. Active Power Verb Commencement: Begin every bullet with a high-impact, active past-tense verb (e.g., Architected, Spearheaded, Optimized, Accelerated).\n"
+    "3. Mandatory Metric Quantification: Require specific numbers, percentages, time savings, or dollar amounts in every bullet.\n"
+    "4. Zero Empty Buzzwords: Eliminate passive duty phrases ('responsible for', 'assisted with', 'worked on', 'helped to').\n"
+    "5. Single-Concept Conciseness: Keep bullets tightly focused on one concrete outcome spanning 1 to 2 lines.\n"
+    "6. Strict Grounding in Candidate Vault: Never invent metrics; extract authentic numbers from workspace records (`memory.read`).\n\n"
+    "## Triggers\n"
+    "Use when requests contain: resume bullet writer, write resume bullets, rewrite bullets, bullet points, resume bullet generator.\n\n"
+    "## Output Contract\n"
+    "Produces Before & After bullet transformation tables, extracted metric breakdowns, and copy-ready updated bullet points. Scope for this skill is `memory.read`.\n"
+)
+
+LEGACY_ORIGIN_RESUME_OPTIMIZATION_DOC = (
+    "# Resume Bullet Optimization & Google XYZ Playbook\n\n"
+    "## Mission\n"
+    "Transform weak, passive, duty-focused job descriptions into compelling, metric-driven achievement statements using the Google XYZ formula (\"Accomplished [X] as measured by [Y], by doing [Z]\") and the Harvard OCS action verb framework. Maximize recruiter conversion and hiring manager engagement while preserving absolute factual integrity without fabricating ungrounded claims.\n\n"
+    "## Operating Rules\n"
+    "1. Google XYZ Syntactic Mandate: Every bullet point must adhere to the structural pattern: \"Accomplished [X] as measured by [Y], by doing [Z]\" or active front-loaded variations.\n"
+    "2. Elimination of Passive Responsibility Phrasing: Strictly ban phrases like \"Responsible for\", \"Assisted with\", \"Worked on\", \"Tasked with\", \"Helped team\". Replace them with high-agency Tier-1 power verbs.\n"
+    "3. Metric Grounding & Non-Fabrication: Never invent numerical metrics, revenue figures, percentage improvements, or dollar amounts that the user has not confirmed. When a metric is missing, generate targeted discovery prompts.\n"
+    "4. Context-Action-Result Balance: Ensure each bullet concisely delivers all three components: the business context or problem, the technical/operational action taken by the candidate, and the measurable business outcome.\n"
+    "5. Technical Specificity & Toolchain Context: Embed concrete technical tools, frameworks, languages, and architecture paradigms directly into the execution clause [Z].\n"
+    "6. Brevity & Visual Density: Constrain bullet length to 1 to 2 lines (maximum 35-45 words per bullet). Eliminate filler adjectives.\n"
+    "7. Scope & Seniority Calibration: Calibrate bullet complexity to target seniority level (L3-L4 tactical vs L5-L7 architectural and organizational force multiplication).\n"
+    "8. Recruiter Readability Scoring: Assess each bullet on a 5-dimension rubric (Agency, Metric Rigor, Technical Depth, Brevity, Scope). Produce a quantifiable improvement delta.\n\n"
+    "## Triggers\n"
+    "Use when requests contain: resume optimization, bullet rewrite, xyz formula, improve resume bullets, or quantify achievements.\n\n"
+    "## Output Contract\n"
+    "Produce a structured markdown transformation package with Bullet-by-Bullet Comparison Table, Metric Discovery Open Questions, Power Verb Diversity Audit, and Recruiter Readability Scorecard. Scope for this skill is `memory.read`.\n"
 )
 
 VALID_SKILL_DOC = """# Contract Reviewer
@@ -286,6 +342,99 @@ class TestCatalogIntegrity:
             for slot in ("[X]", "[Y]", "[Z]", "[Method]", "[Metric]"):
                 assert slot not in entry.markdown_doc, f"{slug} retains template slot {slot}"
             assert len(entry.markdown_doc) <= 2500, f"{slug} condensed directive grew too large ({len(entry.markdown_doc)} chars)"
+
+    def test_resolve_skill_markdown_handles_legacy_edits_and_malformed_configs(self):
+        legacy_fixtures = {
+            "resume-quantifier": (
+                "930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a",
+                LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC,
+            ),
+            "resume-bullet-writer": (
+                "345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e",
+                LEGACY_ORIGIN_RESUME_BULLET_WRITER_DOC,
+            ),
+            "resume-optimization": (
+                "d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe",
+                LEGACY_ORIGIN_RESUME_OPTIMIZATION_DOC,
+            ),
+        }
+
+        for slug, (expected_digest, legacy_doc) in legacy_fixtures.items():
+            assert expected_digest in LEGACY_BUNDLED_DOC_SHA256S[slug]
+            entry = get_catalog_entry(slug)
+            assert entry is not None
+
+            # Legacy bundled doc resolves to current catalog doc with is_workspace_authored=False
+            resolved, is_authored = resolve_skill_markdown(slug, {"markdown_doc": legacy_doc})
+            assert resolved == entry.markdown_doc
+            assert is_authored is False
+
+            # CRLF + whitespace-padded legacy doc also resolves cleanly
+            padded_crlf_doc = f"  \r\n{legacy_doc.replace(chr(10), chr(13) + chr(10))}\r\n  "
+            resolved_padded, is_authored_padded = resolve_skill_markdown(
+                slug, {"markdown_doc": padded_crlf_doc}
+            )
+            assert resolved_padded == entry.markdown_doc
+            assert is_authored_padded is False
+
+            # Exact current catalog doc resolves with is_workspace_authored=False
+            resolved_cur, is_authored_cur = resolve_skill_markdown(
+                slug, {"markdown_doc": entry.markdown_doc}
+            )
+            assert resolved_cur == entry.markdown_doc
+            assert is_authored_cur is False
+
+            # 1-character / minimal customization is preserved verbatim
+            custom_doc = f"{entry.markdown_doc}\nCustom rule."
+            resolved_custom, is_authored_custom = resolve_skill_markdown(
+                slug, {"markdown_doc": custom_doc}
+            )
+            assert resolved_custom == custom_doc
+            assert is_authored_custom is True
+
+            one_char_custom = f"{entry.markdown_doc}!"
+            resolved_one_char, is_authored_one_char = resolve_skill_markdown(
+                slug, {"markdown_doc": one_char_custom}
+            )
+            assert resolved_one_char == one_char_custom
+            assert is_authored_one_char is True
+
+        # Malformed or empty configs do not raise and return safe fallbacks
+        rq_entry = get_catalog_entry("resume-quantifier")
+        assert rq_entry is not None
+        for cfg in (None, {"markdown_doc": 123}, {"markdown_doc": "   "}):
+            assert resolve_skill_markdown("resume-quantifier", cfg) == (rq_entry.markdown_doc, False)
+            assert resolve_skill_markdown("nonexistent-custom-skill", cfg) == ("", False)
+
+        # Custom markdown on an unknown slug is preserved as workspace-authored
+        assert resolve_skill_markdown("nonexistent-custom-skill", {"markdown_doc": "# Custom\n"}) == (
+            "# Custom\n",
+            True,
+        )
+
+        # normalize_bundled_skill_config drops current/legacy/whitespace-only/malformed markdown_doc
+        # while keeping required_scope, tags, autonomy, and custom markdown_doc
+        base_meta = {
+            "required_scope": "memory.read",
+            "tags": ["Resume", "Career"],
+            "autonomy": "suggest",
+        }
+        assert normalize_bundled_skill_config(
+            "resume-quantifier", {**base_meta, "markdown_doc": rq_entry.markdown_doc}
+        ) == base_meta
+        assert normalize_bundled_skill_config(
+            "resume-quantifier", {**base_meta, "markdown_doc": LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC}
+        ) == base_meta
+        assert normalize_bundled_skill_config(
+            "resume-quantifier", {**base_meta, "markdown_doc": "   \n\t "}
+        ) == base_meta
+        assert normalize_bundled_skill_config(
+            "resume-quantifier", {**base_meta, "markdown_doc": 123}
+        ) == base_meta
+
+        custom_cfg = {**base_meta, "markdown_doc": f"{rq_entry.markdown_doc}\nCustom rule."}
+        assert normalize_bundled_skill_config("resume-quantifier", custom_cfg) == custom_cfg
+        assert normalize_bundled_skill_config("resume-quantifier", None) == {}
 
 
 class TestSkillValidator:

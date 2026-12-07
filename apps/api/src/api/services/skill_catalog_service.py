@@ -34,6 +34,7 @@ Fabrications this module removes
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any, Literal
 
@@ -1177,6 +1178,68 @@ def get_catalog_entry(slug: str) -> SkillCatalogEntry | None:
 
 def is_bundled_skill(name: str) -> bool:
     return (name or "").strip() in CATALOG_BY_NAME
+
+
+LEGACY_BUNDLED_DOC_SHA256S: dict[str, frozenset[str]] = {
+    "resume-quantifier": frozenset(
+        {"930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a"}
+    ),
+    "resume-bullet-writer": frozenset(
+        {"345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e"}
+    ),
+    "resume-optimization": frozenset(
+        {"d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe"}
+    ),
+}
+
+
+def _normalize_skill_doc_sha256(doc: str) -> str:
+    """Normalize line endings and outer whitespace before hashing a skill document."""
+    normalized = doc.replace("\r\n", "\n").replace("\r", "\n").strip()
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def resolve_skill_markdown(
+    name: str, config: dict[str, Any] | None
+) -> tuple[str, bool]:
+    """Resolve effective markdown and whether it was authored in the workspace.
+
+    Bundled catalog skills fall back to the live ``SKILL_CATALOG`` document when
+    ``config`` omits ``markdown_doc``, provides a malformed/empty value, or still
+    stores an unedited current or pre-upgrade catalog document.
+    """
+    entry = get_catalog_entry(name)
+    raw_doc = config.get("markdown_doc") if isinstance(config, dict) else None
+
+    if not isinstance(raw_doc, str) or not raw_doc.strip():
+        return (entry.markdown_doc, False) if entry is not None else ("", False)
+
+    if entry is None:
+        return raw_doc, True
+
+    digest = _normalize_skill_doc_sha256(raw_doc)
+    current_digest = _normalize_skill_doc_sha256(entry.markdown_doc)
+    legacy_digests = LEGACY_BUNDLED_DOC_SHA256S.get(entry.slug, frozenset())
+    if digest == current_digest or digest in legacy_digests:
+        return entry.markdown_doc, False
+
+    return raw_doc, True
+
+
+def normalize_bundled_skill_config(
+    name: str, config: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Return a copy of ``config`` omitting inherited ``markdown_doc`` for bundled skills."""
+    if not isinstance(config, dict):
+        return {}
+
+    normalized = dict(config)
+    entry = get_catalog_entry(name)
+    if entry is not None and "markdown_doc" in normalized:
+        _, is_authored = resolve_skill_markdown(name, normalized)
+        if not is_authored:
+            normalized.pop("markdown_doc", None)
+    return normalized
 
 
 # ── Validation ───────────────────────────────────────────────────────────
