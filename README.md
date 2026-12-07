@@ -1,130 +1,245 @@
-# Vaeloom — Memory-First Personal Intelligence Platform
+# Vaeloom
 
-> Vaeloom reads everything a student or early-career professional creates —
-> documents, code, email, certificates — quietly organizes it, remembers it, and
-> turns it into a living resume, a career radar, and a workspace that organizes
-> itself.
+> A memory-first personal intelligence platform for students and early-career
+> professionals. Vaeloom ingests the documents, code, and mail you already have,
+> turns them into durable structured memory, and runs permission-scoped agents
+> over it — a living resume, a career radar, and a workspace that keeps its own
+> context.
 
-## Badges
+Vaeloom is a full-stack monorepo: a Next.js 15 App Router frontend, a FastAPI
+backend with **352 API paths / 439 operations**, PostgreSQL row-level security
+on every table, and an agent runtime with approval gates. This repository is the
+working system, not a mockup — every screenshot below was taken from the seeded
+demo running locally.
 
-> Placeholder — wire up after first public release. Suggested: CI status,
-> coverage, license, OpenAPI version, docs.
+![Dashboard](docs/screenshots/dashboard.png)
 
-[![CI](https://img.shields.io/badge/ci-github--actions-placeholder-lightgrey)](<>)
-[![Coverage](https://img.shields.io/badge/coverage-94%25-brightgreen)](<>)
-[![License](https://img.shields.io/badge/license-proprietary-lightgrey)](<>)
-[![OpenAPI](https://img.shields.io/badge/openapi-162_paths-blue)](<>)
-[![Docs](https://img.shields.io/badge/docs-1033_files-informational)](<>)
+## What it does
 
-## Product Overview
+- **Remembers.** Documents are chunked, embedded, and linked into a knowledge
+  graph next to relational records. Search is hybrid — full-text, vector, and
+  graph traversal — and every read is scoped by tenant, workspace, and user.
+- **Runs agents.** A ReAct loop dispatches permission-scoped tools with spend,
+  token, quota, and tool ceilings. A QA gate validates schema, PII, harm, and
+  grounding before an agent result is allowed to reach the user.
+- **Maintains a career.** A master resume plus AI-tailored variants, semantic
+  ATS scoring, and PDF/DOCX compilation from real templates.
+- **Tracks applications.** A kanban board with human-in-the-loop submission
+  approvals, so an agent can prepare an application but never send it alone.
+- **Is multi-tenant by construction.** `FORCE` row-level security, tenant-bound
+  invitations, SSO, and an audit trail. A missing tenant context fails closed.
 
-Vaeloom is a second brain for students and early-career professionals. It
-ingests documents, code, and communications, builds a continuously updated
-structured memory (vector + relational hybrid with a knowledge graph), and runs
-specialized, permission-scoped agents that:
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/memory.png" alt="Memory feed" /></td>
+    <td width="50%"><img src="docs/screenshots/knowledge-graph.png" alt="Knowledge graph" /></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/applications.png" alt="Application kanban" /></td>
+    <td><img src="docs/screenshots/resume.png" alt="Resume builder" /></td>
+  </tr>
+</table>
 
-- **Organize** files and surface what matters (deadlines, follow-ups).
-- **Maintain** a living resume — AI-tailored variants, semantic ATS scoring,
-  PDF/DOCX compilation from 5 industry templates.
-- **Search** across everything — hybrid full-text + vector + graph traversal.
-- **Apply** — job search, company insights, and application tracking agents with
-  human-in-the-loop approval gates.
+## Five-minute demo
 
-Enterprise track adds multi-tenancy (RLS FORCE+policies on 44 audited tables,
-fail-closed), SSO (Google/Microsoft), ABAC/RBAC, audit log with tamper
-detection, and SOC 2-oriented controls. See
-`docs/vaeloom-mvp-e2e-enterprise-hardened.md` (governing) and the
-[Roadmap](docs/ROADMAP.md).
+The demo runs entirely on your machine: SQLite, an in-process mock LLM, no
+Redis, no provider keys, no network calls.
 
-## Monorepo Map
-
-25 packages via pnpm workspaces + Nx (`pnpm-workspace.yaml`, `nx.json`):
-
-| Path            | What                                                                                                                                        |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`      | Next.js 15 web app (18+ wired pages, SWR caching, dark/light mode)                                                                          |
-| `apps/api`      | FastAPI backend (monolith-with-modules, 284 OpenAPI paths / 351 ops)                                                                        |
-| `packages/`     | Shared libs: `ui-kit`, `shared-types`, `eslint-config`, `tsconfig`, `observability`, `queue`, `plugin-sdk`, `python-common`, `service-auth` |
-| `integrations/` | calendar, email, github, google-drive, notion, slack                                                                                        |
-| `connectors/`   | graphql, mcp, rest adapters (incl. native MCP bridge `mcp__Server__Tool`)                                                                   |
-| `sdk/`          | typescript, python, rest-api clients                                                                                                        |
-| `plugins/`      | tag-generator, word-count, sentiment, summarizer, translator (sandboxed)                                                                    |
-| `infra/`        | kubernetes manifests, terraform modules, docker                                                                                             |
-| `docs/`         | ~1033 files — start at [docs/README](docs/README.md)                                                                                        |
-
-Backend tests: 4620 pytest collected, security 404 collected (2026-10-03
-collect-only; ~94% coverage last measured 2026-09-22). API spec:
-`docs/backend/openapi.yaml` (v0.2.0, 279 paths / 346 ops committed; 284 / 351
-live 2026-10-03). ADRs: 44 (`docs/adr/ADR-001..ADR-044`).
-
-## Quickstart
-
-### 1. Install (2.2s)
+**Requirements:** Node 20+, pnpm, Python 3.12 with
+[uv](https://docs.astral.sh/uv/).
 
 ```bash
 pnpm install
+pnpm demo
 ```
 
-> NEVER run bare `pnpm dev` — it is disabled at the root (fail-fast redirect).
-> Use `pnpm dev:web` only.
+`pnpm demo` seeds `demo.db`, starts the API on `:8000` and the web app on
+`:3000`, waits for both to answer, then prints the URL and credentials:
 
-### 2. Frontend
-
-```bash
-pnpm dev:web        # via Nx (2-5s) — preferred
-# or: make dev-web  # direct `next dev`, fastest
+```
+Sign in at http://localhost:3000/login with demo@vaeloom.app / demo1234
 ```
 
-App: `http://localhost:3000` (signup at `/signup` if no seed account).
+The seed is idempotent and populates every table the UI reads — memories, the
+knowledge graph, agents, applications, and a master resume — so the dashboard is
+populated on first login, not an empty state. Flags: `--reset` (delete and
+re-seed), `--no-seed`, `--api-only`, `--web-only`.
 
-### 3. Backend API
+> PDF export uses Playwright Chromium. Install it once with
+> `uv run --project apps/api playwright install chromium` if you want to compile
+> resumes; everything else works without it.
 
-Pydantic does **not** read `.env` (`model_config` lacks `env_file`), so export
-vars with the **double-underscore** `DATABASE__URL` name:
+### Manual setup
 
 ```powershell
-$env:JWT_SECRET="test-jwt-secret-for-ci-only-32-chars-long!!"  # 32+ chars required
-$env:ENCRYPTION_KEY="$(openssl rand -base64 32)"  # fresh per machine; test vector MDEy... is test-only
+$env:JWT_SECRET="test-jwt-secret-for-ci-only-32-chars-long!!"
+$env:ENCRYPTION_KEY="test-encryption-key-for-local-dev-32b="
 $env:DATABASE__URL="sqlite+aiosqlite:///./dev.db"
 $env:LLM_API_KEY="mock-key"
 $env:OTEL_SDK_DISABLED="true"
 uv run --project apps/api python -m uvicorn api.main:app --host 0.0.0.0 --port 8000
 ```
 
-API: `http://localhost:8000` — spec at `docs/backend/openapi.yaml`.
-
-Backend tests (full suite hangs/crashes under default xdist — use serial; fast
-parallel variant needs 32GB):
-
 ```bash
-cd apps/api && uv run --project apps/api python -m pytest -q -o addopts=""  # serial, ~8-10min, reliable
-# or: python -m pytest -q -o addopts="-n auto --dist loadfile"  # fast, ~2-3min, needs 32GB
+pnpm dev:web   # http://localhost:3000 — never bare `pnpm dev`, it is disabled
 ```
 
-## Test Accounts (local/e2e only)
+Pydantic does not read `.env`: set environment variables in your shell, using
+the double-underscore names (`DATABASE__URL`). [AGENTS.md](AGENTS.md) documents
+the gotchas that break fresh setups — the CSP `connect-src` allowlist, the
+snake_case request / camelCase response asymmetry, and the CSRF auth allowlists.
 
-Deterministic fixtures, not credentials to any deployed environment. Both seed
-paths refuse to create them against a non-local `DATABASE__URL` unless
-`ALLOW_REMOTE_SEED=1` is set explicitly. Override the passwords with
-`DEMO_PASSWORD` / `TEST_PASSWORD` (and the emails with `DEMO_EMAIL` /
-`TEST_EMAIL`) when a shared environment needs different values.
+## Architecture
 
-| Email                | Password        | Notes                                                |
-| -------------------- | --------------- | ---------------------------------------------------- |
-| `demo@vaeloom.app`   | `demo1234`      | Demo DB seed (sign up if missing on fresh DBs)       |
-| `audit@vaeloom.test` | `AuditPass123!` | Auto-seeded for e2e (`apps/web/e2e/api-launcher.py`) |
+```mermaid
+flowchart LR
+  U[Browser] --> W[Next.js 15<br/>App Router]
+  W -->|REST + SSE| A[FastAPI]
+  A --> O[Agent runtime<br/>ReAct + approval gates]
+  A --> M[Memory service<br/>chunk · embed · rank]
+  A --> C[Career services<br/>resume · ATS · applications]
+  O --> A
+  M --> P[(PostgreSQL<br/>FORCE RLS · pgvector)]
+  M --> R[(Redis<br/>cache · rate limits)]
+  A --> Q[Queue worker<br/>scheduled jobs]
+  Q --> P
+  A -.->|optional| L[LLM provider]
+```
 
-## Docs
+| Layer      | What lives there                                                                                         |
+| ---------- | -------------------------------------------------------------------------------------------------------- |
+| `apps/web` | 72 App Router routes, design-token driven UI kit, SSE chat, SWR data layer                               |
+| `apps/api` | FastAPI modules, orchestrator, memory/career services, 78 Alembic migrations                             |
+| `packages` | 9 pnpm packages (`ui-kit`, `shared-types`, `vaeloom-sync`, …) plus a Python `agent-*` stack and `domain` |
+| `sdk`      | TypeScript client SDK generated from the OpenAPI contract                                                |
+| `plugins`  | Sandboxed example plugins (sentiment, summarizer, translator, tag generator)                             |
+| `specs`    | Phase contracts and the API/REST/error standards that govern the implementation                          |
+| `docs`     | 516 Markdown files — architecture, ADRs, security findings, runbooks                                     |
+| `archive`  | Legacy TypeScript integrations/connectors, kept for reference (ADR-048)                                  |
 
-- [Documentation index](docs/README.md) — master navigation hub
-- [Architecture](docs/ARCHITECTURE.md) — pointer index (C4, HLD/LLD, ADRs)
-- [API reference](docs/API_REFERENCE.md) — v0.2.0, 254 paths / 315 ops
-- [Contributing](CONTRIBUTING.md) — uv flow, `pnpm dev:web`-only rule
-- [Security](SECURITY.md) — disclosure via `security@vaeloom.dev` (48h ack)
-- [Support](docs/SUPPORT.md) | [Glossary](docs/GLOSSARY.md) |
-  [Roadmap](docs/ROADMAP.md)
-- Agent sessions: read [AGENTS.md](AGENTS.md) first (gotchas that WILL break
-  fresh setups: `DATABASE__URL`, CSP `connect-src`, `transformKeys`, CSRF).
+## Hard problems
+
+These are the parts worth reading. Each one is a failure mode that a naive
+implementation ships, and the invariant that now prevents it.
+
+### 1. Row-level security that fails closed
+
+PostgreSQL RLS is only as good as its context. Vaeloom sets `app.tenant_id`,
+`app.workspace_id`, and `app.user_id` as **transaction-scoped** GUCs; a query
+issued after the session block reads zero rows and does not raise. Policies put
+the workspace group inside parentheses under a top-level `AND`, because SQL
+binds `AND` tighter than `OR` and a flat predicate can leave one branch
+unconstrained while still looking correct. A migration-time assertion (0066)
+fails the chain if any table in `public` lacks RLS or a policy, and the boot
+path runs a role guard. Background callers forward an explicit `user_id` into
+`scoped_session` — riding the request contextvar is not enough. The remaining
+operational tables with service-role grants are documented, with call sites, in
+[`docs/security/RLS-SERVICE-POLICY-EXPOSURE.md`](docs/security/RLS-SERVICE-POLICY-EXPOSURE.md).
+
+### 2. The cross-tenant account oracle
+
+An organization member list publishes names and emails. Answering `403` for a
+user from another tenant would confirm that the account exists. Vaeloom answers
+`404 not_found` — the same response as an unknown id — and binds invitations to
+the tenant that issued them: a cross-tenant redeemer gets
+`403 invitation_tenant_mismatch`. The workspace-admin fallback in
+`check_org_permission` is scoped to the organization's tenant; before that, a
+workspace administrator in tenant B could inherit owner authority over an
+organization in tenant A.
+
+### 3. SAML assertions cannot be replayed
+
+The SAML verifier checks the signature with `signxml`, validates conditions and
+audience, and records the assertion id. A second submission of the same
+assertion is rejected with `401 saml_replay_detected` — verified against a live
+Keycloak round-trip, not only in unit tests.
+
+### 4. Rate limits that survive a Redis outage
+
+Limits are two-tier and fail **open** on infrastructure failure: a dead Redis
+must not take authentication down with it. The limiter distinguishes "over
+budget" (deny, with `Retry-After`) from "cannot count" (allow, and record the
+degradation), so an outage is visible in metrics instead of becoming an outage
+of its own.
+
+### 5. One source of truth for the memory taxonomy
+
+Domain packs define the memory types. The database check constraint was
+deliberately dropped (migration 0068) so packs can evolve without a migration;
+the service-layer registry is now the only guard on the write path, and **all
+four** service write paths validate against it. The TypeScript union is
+generated from the Python registry and CI verifies it byte-for-byte, which is
+what keeps the two runtimes from drifting.
+
+### 6. An agent result is not trusted until it is checked
+
+The ReAct loop intercepts `act_phase` before static dispatch. Spend, token,
+quota, and tool ceilings short-circuit immediately, and a QA verification gate
+runs before any result reaches the user. Regression tests prove a rejected act
+result never surfaces and that scope and AgentCard gates still deny unauthorised
+tools.
+
+![Agent fleet](docs/screenshots/agents.png)
+
+## Verification
+
+Measured on 2026-12-07 from this tree:
+
+| Signal               | Result                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------- |
+| Backend tests        | 5,512 passed, 91 skipped, 2 xfailed in the full serial run; the 2 demo-seed tests pass separately |
+| Frontend tests       | 1,315 tests across 92 suites                                                                      |
+| API contract         | OpenAPI 0.2.0 — 352 paths / 439 operations                                                        |
+| Database migrations  | 78 (head `0078`)                                                                                  |
+| Postgres proof       | `pnpm verify:pg` — 9/9 checks, including a rollback that must refuse                              |
+| Architecture records | 48 ADRs                                                                                           |
+| Documentation        | 516 Markdown files                                                                                |
+
+```bash
+# backend — serial; the suite is not reliable under xdist on Windows
+uv run --project apps/api python -m pytest apps/api/tests/ -q -o addopts=""
+
+# frontend
+pnpm --filter @vaeloom/web test
+pnpm --filter @vaeloom/web exec tsc --noEmit
+
+# migrations + RLS against a disposable PostgreSQL 16 (requires Docker)
+pnpm verify:pg
+```
+
+The rollback proof is the interesting one: it plants a memory row whose type
+only a temporary pack allows, then requires the downgrade to **refuse** and to
+name the constraint and the offending value. A downgrade that cannot fail is not
+a test.
+
+## Repository map
+
+| Path                    | What                                                         |
+| ----------------------- | ------------------------------------------------------------ |
+| `apps/web`              | Next.js 15 frontend (`@vaeloom/web`)                         |
+| `apps/api`              | FastAPI backend, Python 3.12, managed with uv                |
+| `packages/ui-kit`       | Shared React components and design tokens                    |
+| `packages/shared-types` | Cross-stack types, including the generated memory union      |
+| `packages/vaeloom-sync` | CRDT/vault synchronisation primitives                        |
+| `sdk/typescript`        | Public TypeScript client (`@vaeloom/sdk`)                    |
+| `specs/phase-contracts` | Governing phase contracts — start at `00-master-index.md`    |
+| `docs/adr`              | Architecture decision records, ADR-001 … ADR-048             |
+| `docs/screenshots`      | The screenshots in this README                               |
+| `graphify-out`          | Knowledge graph of the codebase for "who calls this" queries |
+
+## Documentation
+
+- [Documentation index](docs/README.md) — navigation hub
+- [Architecture](docs/ARCHITECTURE.md) — C4/HLD/LLD pointers and ADR index
+- [API reference](docs/API_REFERENCE.md) — v0.2.0, 352 paths / 439 operations
+- [Agent notes](AGENTS.md) — commands and invariants that break fresh setups
+- [Contributing](CONTRIBUTING.md) — uv flow and the `pnpm dev:web`-only rule
+- [Security](SECURITY.md) — disclosure policy
+
+**Scope of this build.** The demo targets local SQLite so it runs anywhere. The
+PostgreSQL path — RLS policies, migrations, role guards, and the rollback proof
+— is exercised by `pnpm verify:pg` and CI, but this repository does not include
+a deployment. `ALLOW_REMOTE_DDL` must never be set on a workstation.
 
 ## License
 
