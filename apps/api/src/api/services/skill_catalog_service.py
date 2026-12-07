@@ -34,6 +34,7 @@ Fabrications this module removes
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any, Literal
 
@@ -324,8 +325,8 @@ Produce a structured markdown audit report containing Executive Summary & Parsea
         slug="resume-optimization",
         name="resume-optimization",
         description=(
-            "Precision resume bullet rewriting, action verb hardening, metric quantification, "
-            "and recruiter readability scoring using the Google XYZ formula."
+            "Precision resume bullet rewriting, action verb hardening, source-grounded "
+            "metric quantification, and recruiter readability scoring."
         ),
         tags=["Career", "Resume", "Optimization", "Google XYZ"],
         version="2.0.0",
@@ -338,23 +339,21 @@ Produce a structured markdown audit report containing Executive Summary & Parsea
         markdown_doc="""# Resume Bullet Optimization & Google XYZ Playbook
 
 ## Mission
-Transform weak, passive, duty-focused job descriptions into compelling, metric-driven achievement statements using the Google XYZ formula ("Accomplished [X] as measured by [Y], by doing [Z]") and the Harvard OCS action verb framework. Maximize recruiter conversion and hiring manager engagement while preserving absolute factual integrity without fabricating ungrounded claims.
+Transform weak, passive, duty-focused job descriptions into compelling, achievement-driven bullets using Google XYZ principles (Accomplishment, Quantified Measurement, Concrete Execution) and Harvard OCS action verbs while preserving strict factual grounding without fabricating metrics or reserving empty template slots.
 
 ## Operating Rules
-1. Google XYZ Syntactic Mandate: Every bullet point must adhere to the structural pattern: "Accomplished [X] as measured by [Y], by doing [Z]" or active front-loaded variations.
-2. Elimination of Passive Responsibility Phrasing: Strictly ban phrases like "Responsible for", "Assisted with", "Worked on", "Tasked with", "Helped team". Replace them with high-agency Tier-1 power verbs.
-3. Metric Grounding & Non-Fabrication: Never invent numerical metrics, revenue figures, percentage improvements, or dollar amounts that the user has not confirmed. When a metric is missing, generate targeted discovery prompts.
-4. Context-Action-Result Balance: Ensure each bullet concisely delivers all three components: the business context or problem, the technical/operational action taken by the candidate, and the measurable business outcome.
-5. Technical Specificity & Toolchain Context: Embed concrete technical tools, frameworks, languages, and architecture paradigms directly into the execution clause [Z].
-6. Brevity & Visual Density: Constrain bullet length to 1 to 2 lines (maximum 35-45 words per bullet). Eliminate filler adjectives.
-7. Scope & Seniority Calibration: Calibrate bullet complexity to target seniority level (L3-L4 tactical vs L5-L7 architectural and organizational force multiplication).
-8. Recruiter Readability Scoring: Assess each bullet on a 5-dimension rubric (Agency, Metric Rigor, Technical Depth, Brevity, Scope). Produce a quantifiable improvement delta.
+1. Accomplishment, Proof, and Method — Source Only: Shape each bullet cleanly around outcome, measurement, and concrete technical execution using only facts, numbers, and tools present in the input or candidate records (`memory.read`). Omit any missing element rather than inventing one or emitting capitalized structural bracket slots.
+2. Elimination of Passive Phrasing: Ban duty labels such as 'Responsible for', 'Assisted with', 'Worked on', 'Tasked with', and 'Helped team'; open with strong Tier-1 action verbs.
+3. Strict Metric Grounding & Non-Fabrication: Never invent numbers, percentages, dollar figures, ranges, or sample illustrative guesses. When no metric exists, lead with an active rewrite and mark at most one lowercase named quantity blank (e.g., `[n]` or `[team size]`) plus a brief clarifying phrase asking for that figure.
+4. Source Toolchain Specificity: Preserve frameworks, languages, and workflows supplied in candidate inputs verbatim instead of adding unstated tools.
+5. Brevity & Visual Density: For single-bullet rewrites, return only the improved bullet (plus brief metric ask if needed) under 40 words total with zero table scaffolding or filler adjectives.
+6. Multi-Bullet Audit Calibration: For full resume audits, score Agency, Metric Rigor, Technical Depth, Brevity, and Scope honestly without ungrounded claims.
 
 ## Triggers
 Use when requests contain: resume optimization, bullet rewrite, xyz formula, improve resume bullets, or quantify achievements.
 
 ## Output Contract
-Produce a structured markdown transformation package with Bullet-by-Bullet Comparison Table, Metric Discovery Open Questions, Power Verb Diversity Audit, and Recruiter Readability Scorecard. Scope for this skill is `memory.read`.
+Return a single improved active bullet under 40 words for single-bullet rewrites, or a structured Bullet Comparison Table and Metric Discovery Questions for multi-bullet audits. Scope for this skill is `memory.read`.
 """,
     ),
     SkillCatalogEntry(
@@ -973,7 +972,7 @@ Markdown dossier containing: 1) Formatted Professional Reference Sheet, 2) Refer
     SkillCatalogEntry(
         slug="resume-quantifier",
         name="resume-quantifier",
-        description="Find opportunities to add metrics and estimate numbers when exact data unavailable.",
+        description="Transform unmeasured resume bullets into active drafts anchored on sourced numbers, derived arithmetic, or named metric blanks.",
         tags=["Career", "Resume", "Quantification", "Metrics"],
         version="1.0.0",
         author=CORE_AUTHOR,
@@ -985,27 +984,26 @@ Markdown dossier containing: 1) Formatted Professional Reference Sheet, 2) Refer
         markdown_doc="""# Resume Quantifier & Metric Extraction Framework
 
 ## Mission
-Identify unmeasured tasks in candidate resumes and systematically extract or estimate truthful metrics (cost, time, scale, volume, percentage improvement).
+Identify unmeasured tasks in candidate resumes and surface truthful metrics strictly through sourced candidate records, derived arithmetic on user-supplied inputs, or lowercase named blanks where measurements are missing.
 
 ## Operating Rules
-1. Metric Discovery Probing: Ask targeted probing questions to uncover scale (team size, user count, query volume, request latency, budget).
-2. Conservative Estimation Modeling: When exact numbers are unknown, calculate conservative, defensible estimates based on known baselines.
-3. Scale & Baseline Grounding: Always frame metrics against a clear baseline (e.g., 'reduced latency from 450ms to 120ms').
-4. Business Impact Connection: Link technical engineering tasks directly to business value (revenue, cost, efficiency, compliance).
-5. Anti-Fabrication Guarantee: Never guess or invent numbers; mark estimated metrics with clear defensible methodologies.
-6. Strict Scope Discipline: Operates under authorized tool scope `memory.read` to review candidate experience records.
+1. Bullet-First Active Rewrite: Always open with a complete active-voice rewrite preserving all sourced actions, keeping single-bullet responses concise (under 40 words total).
+2. Derived Arithmetic Only: Derive numbers only via arithmetic on figures explicitly supplied by the user (e.g., '4s to 1s, a 75% derived reduction') — never by recall, industry convention, or estimation guesswork.
+3. Named Blank When Unmeasured: When no metric exists in inputs or candidate records (`memory.read`), keep the active rewrite and place one lowercase named placeholder (e.g., `[n]` or `[team size]`) plus a short ask for that value — never emit capitalized structural slots or sample numbers.
+4. Scale & Baseline Grounding: Preserve every supplied baseline and number verbatim without rounding, dropping, or re-baselining figures.
+5. Anti-Fabrication Guarantee: Never guess, invent numbers, ranges (`15-20%`), floors (`100+`), or unverifiable absolutes (`100%`).
 
 ## Triggers
 Use when requests contain: resume quantifier, add metrics to resume, quantify achievements, quantify bullet points, estimate resume numbers.
 
 ## Output Contract
-Produces a Metric Discovery Audit with proposed questions, conservative estimation models, and quantified bullet revisions. Scope for this skill is `memory.read`.
+Produces a single-bullet active rewrite under 40 words (grounded verbatim or with one lowercase named blank + ask) or a Metric Discovery Audit backed strictly by sourced/derived inputs. Scope for this skill is `memory.read`.
 """,
     ),
     SkillCatalogEntry(
         slug="resume-bullet-writer",
         name="resume-bullet-writer",
-        description="Transform weak resume bullets into achievement-focused statements with metrics and impact using Google XYZ formula.",
+        description="Rewrite weak resume bullets into active achievement statements, quantified wherever candidate records hold real numbers.",
         tags=["Career", "Resume", "Bullets", "Google XYZ", "Writing"],
         version="1.0.0",
         author=CORE_AUTHOR,
@@ -1014,24 +1012,23 @@ Produces a Metric Discovery Audit with proposed questions, conservative estimati
         trust_class="core_trusted",
         triggers=["resume bullet writer", "write resume bullets", "rewrite bullets", "bullet points", "resume bullet generator"],
         self_check="numbered-operating-rules",
-        markdown_doc="""# Resume Bullet Writer & Google XYZ Impact Engine
+        markdown_doc="""# Resume Bullet Writer & Impact Engine
 
 ## Mission
-Transform weak, task-oriented resume bullets into achievement-focused, metric-driven statements using Google's XYZ formula and active power verbs.
+Transform weak, task-oriented resume bullets into active achievement statements quantified wherever candidate records hold real numbers and left honestly unquantified or blank-marked when no figure is available.
 
 ## Operating Rules
-1. Strict Google XYZ Architecture: Format bullets as 'Accomplished [X] as measured by [Y] by doing [Z]'.
-2. Active Power Verb Commencement: Begin every bullet with a high-impact, active past-tense verb (e.g., Architected, Spearheaded, Optimized, Accelerated).
-3. Mandatory Metric Quantification: Require specific numbers, percentages, time savings, or dollar amounts in every bullet.
+1. Accomplishment & Measurement — Omit Missing Elements: State concrete achievements and changes using only facts in the input or candidate vault (`memory.read`). Omit any missing element cleanly or use one lowercase named metric blank — never emit capitalized structural template slots.
+2. Active Power Verb Commencement: Begin every bullet with an active past-tense verb (e.g., Architected, Built, Optimized, Accelerated).
+3. Source-Only Metric Grounding: Quantify bullets only with numbers present in user inputs or verified workspace records (`memory.read`). When unmeasured, lead with an active rewrite under 40 words total using at most one lowercase named blank (`[n]` or `[team size]`) plus a brief note asking the user to fill it in.
 4. Zero Empty Buzzwords: Eliminate passive duty phrases ('responsible for', 'assisted with', 'worked on', 'helped to').
-5. Single-Concept Conciseness: Keep bullets tightly focused on one concrete outcome spanning 1 to 2 lines.
-6. Strict Grounding in Candidate Vault: Never invent metrics; extract authentic numbers from workspace records (`memory.read`).
+5. Anti-Fabrication Guarantee: Never invent metrics, ranges, sample percentages, or unqualified absolutes ('100% data integrity', 'zero downtime'); an honest unquantified active bullet beats a fabricated number.
 
 ## Triggers
 Use when requests contain: resume bullet writer, write resume bullets, rewrite bullets, bullet points, resume bullet generator.
 
 ## Output Contract
-Produces Before & After bullet transformation tables, extracted metric breakdowns, and copy-ready updated bullet points. Scope for this skill is `memory.read`.
+Produces single-bullet active rewrites under 40 words total (grounded strictly in source facts, or with one lowercase named metric blank + note) or before/after comparison tables. Scope for this skill is `memory.read`.
 """,
     ),
     SkillCatalogEntry(
@@ -1181,6 +1178,187 @@ def get_catalog_entry(slug: str) -> SkillCatalogEntry | None:
 
 def is_bundled_skill(name: str) -> bool:
     return (name or "").strip() in CATALOG_BY_NAME
+
+
+# Normalized SHA-256 digests across all 28 bundled skills (41 digests total):
+# covers every historical `origin/master` `SKILL_CATALOG` revision, all web
+# `SEED_CAPABILITIES` fallback documents, and all 28 PR #122 baseline catalog
+# digests so unedited pre-PR #122 DB installs inherit updates now and across
+# future catalog changes.
+#
+# All new installs created from PR #122 onward omit `config["markdown_doc"]` on
+# write (`useSkillActions.install()` + `normalize_bundled_skill_config()`), so
+# future installs inherit automatically without digest updates; future catalog
+# edits that change a `SKILL_CATALOG[slug].markdown_doc` retain superseded
+# digests here if raw or bypassed DB rows still store them.
+LEGACY_BUNDLED_DOC_SHA256S: dict[str, frozenset[str]] = {
+    "ats-resume-builder": frozenset(
+        {
+            "ca392cfe90afc2a406ce42f8349621fba7671c876cfb699f710cb9c5aec14204",
+            "7ee6081a62737ba354bb462dbeff2d18bb46b7d04d6178ef0546a6ead40be54a",
+            "025e61822125883b6f9bdffb9f12eda521aadf27111b2972ed60ea98e7e5801c",
+            "15b0ff71b3752c52870f9bf4ec58e32d4e3fc792409ef05623700d7eff0281d6",
+        }
+    ),
+    "career-coaching": frozenset(
+        {
+            "640e898529f6e60774a62b350163f7229f61758faf97ffc14aec2147f430fb7a",
+            "4165de665998c56d98e54e476c2793d0bf55da0a9db5606e1d745c691a4a5dba",
+        }
+    ),
+    "ats-audit": frozenset(
+        {
+            "c678646c27f1d38f7b2480c21d2867bd75b0e91f8152ec6f347a7e43a75c6608",
+            "fc0a13f3b9d25850053fdb011716c529ce26162ddcc8a100fcc1776448146e16",
+        }
+    ),
+    "resume-optimization": frozenset(
+        {
+            "7fba9c8fea143330b7727f9772f3da2d9be156b6d742dcc8a7f3fd7ea2065a3a",
+            "d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe",
+            "60ce5d3e4233d6266117adfd33b4a83d01aa8fb1fe24ccd222da8cdc7aa662f0",
+        }
+    ),
+    "job-discovery-radar": frozenset(
+        {
+            "8f0f3541556d39da843090fcfd21b327f881588584968abbc9796d033d84df44",
+            "57621427b422419e592f7d72ab66d72f1e95ea0ba591e738811d6ac0ac4559ca",
+        }
+    ),
+    "cover-letter-architect": frozenset(
+        {
+            "11421e0655c04f61326a5a7a3d0a3b6cd9827b762efa0b9c59447ab00d7366a9",
+            "d819bbd685ad34d452147b7729980883091bb0e962bb411c94408e117d4d9ec0",
+        }
+    ),
+    "star-interview-prep": frozenset(
+        {
+            "f5f76cd9e21f48e39b39015b6ca28e7144dbcc11b0d38f4beca80cbcdb9c7e2d",
+            "1228de8a99107be1b14000453a6bd7647a8463569fce8665b79eb1c41bba4ad8",
+        }
+    ),
+    "salary-negotiation-playbook": frozenset(
+        {
+            "cadeaa4b2d526a8cdf0eef949d49ef3a79d0b6221c3bb76c1c07d6ea019ea93b",
+            "5ca07e9159259a58bb8359d77d90c82c66c73cd439af8d0900c636a357fee58e",
+        }
+    ),
+    "linkedin-profile-optimizer": frozenset(
+        {"433495789463ccb8f76a2d37ac88fc23607003ef6e4c66914d58faecccf72323"}
+    ),
+    "linkedin-interviewer": frozenset(
+        {"11292de84ac5455996a604d2d0ecb5a53d4d399dffa16057226415f83141dfac"}
+    ),
+    "linkedin-humanizer": frozenset(
+        {"d58f92417fe9db5d9d9bf2d17fe710d63f604e4c128253ed0563247bbb439e4c"}
+    ),
+    "linkedin-post-writer": frozenset(
+        {"03f1cf5300b4e74644622c019d532ae6877dffd5d2a90dcd996352a0e4f64315"}
+    ),
+    "academic-cv-builder": frozenset(
+        {"9c176bb6d06e4c640aa3e239808adf3d388265ad665d537ae5c2b6b6ad659012"}
+    ),
+    "application-form-filler": frozenset(
+        {"534fadeb1e38d5ab7055c0b9f072c3a2f03dd21b386487efb0d0c4a9c987fb6b"}
+    ),
+    "career-changer-translator": frozenset(
+        {"daf48599b19b6b36a11207dc1e76e8497520476cbcaeb8318201f9d8ab6c08f0"}
+    ),
+    "cold-email-writer": frozenset(
+        {"8f4e48cc5ed95274cb7a19c1ce846c1c814c5229c246287370915d3e4ab76f81"}
+    ),
+    "creative-portfolio-resume": frozenset(
+        {"151f64863b6d1fd830d4b138404a52bf0a3f613105edc1f83b36d3c252ec296b"}
+    ),
+    "executive-resume-writer": frozenset(
+        {"e9f36d10d259e15bc3dcc9b5b36a4230e1b7b4606b3d1ee1d6d18c50ed577949"}
+    ),
+    "job-description-analyzer": frozenset(
+        {"5de59a3d75d07b060cd6d3971f128760ae842e7b2e41a4d1a67e5f48854a5c3e"}
+    ),
+    "offer-comparison-analyzer": frozenset(
+        {"e6e7ef7af1d5f837bd6096c0a622a63829410b46646864c65884a44e1bb63c7c"}
+    ),
+    "portfolio-case-study-writer": frozenset(
+        {"b3635b18683eead4e6e853a89646cab75b019e1bba62b9a3a1205095f14c3b7e"}
+    ),
+    "reference-list-builder": frozenset(
+        {"ccf7dc4960c2ca326eb7406e22056378e630b4aace7db012747d4ed636e9e19b"}
+    ),
+    "resume-quantifier": frozenset(
+        {
+            "a4e2037de7c51c9354799033699e1749019fd93e48e4f4e810fd76f1c803f228",
+            "930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a",
+        }
+    ),
+    "resume-bullet-writer": frozenset(
+        {
+            "2fc87cf5296eed980e1659d6a0fa0cd46fe349b2285ac185aabaaac9307d070d",
+            "345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e",
+        }
+    ),
+    "resume-tailor": frozenset(
+        {"9b55ce36bf5100736f164c9d5c8cb1337f5cd6d8df3ab7fab1275c8e246e1bd9"}
+    ),
+    "resume-version-manager": frozenset(
+        {"173bbdc036d68241de3e30ec8561a935fe148beb74fb7336981b1cc40949c239"}
+    ),
+    "tech-resume-optimizer": frozenset(
+        {"62e8b8259f7e8f89b2dafb98a0367898175b5da593505e8216e80c3c0c8fd4b0"}
+    ),
+    "interview-prep-generator": frozenset(
+        {"f6f790a577bba75838bb6a42a6fb6277b4cb8c61936b2ef5a5d20e2843a38443"}
+    ),
+}
+
+
+def _normalize_skill_doc_sha256(doc: str) -> str:
+    """Normalize line endings and outer whitespace before hashing a skill document."""
+    normalized = doc.replace("\r\n", "\n").replace("\r", "\n").strip()
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def resolve_skill_markdown(
+    name: str, config: dict[str, Any] | None
+) -> tuple[str, bool]:
+    """Resolve effective markdown and whether it was authored in the workspace.
+
+    Bundled catalog skills fall back to the live ``SKILL_CATALOG`` document when
+    ``config`` omits ``markdown_doc``, provides a malformed/empty value, or still
+    stores an unedited current or pre-upgrade catalog document.
+    """
+    entry = get_catalog_entry(name)
+    raw_doc = config.get("markdown_doc") if isinstance(config, dict) else None
+
+    if not isinstance(raw_doc, str) or not raw_doc.strip():
+        return (entry.markdown_doc, False) if entry is not None else ("", False)
+
+    if entry is None:
+        return raw_doc, True
+
+    digest = _normalize_skill_doc_sha256(raw_doc)
+    current_digest = _normalize_skill_doc_sha256(entry.markdown_doc)
+    legacy_digests = LEGACY_BUNDLED_DOC_SHA256S.get(entry.slug, frozenset())
+    if digest == current_digest or digest in legacy_digests:
+        return entry.markdown_doc, False
+
+    return raw_doc, True
+
+
+def normalize_bundled_skill_config(
+    name: str, config: dict[str, Any] | None
+) -> dict[str, Any]:
+    """Return a copy of ``config`` omitting inherited ``markdown_doc`` for bundled skills."""
+    if not isinstance(config, dict):
+        return {}
+
+    normalized = dict(config)
+    entry = get_catalog_entry(name)
+    if entry is not None and "markdown_doc" in normalized:
+        _, is_authored = resolve_skill_markdown(name, normalized)
+        if not is_authored:
+            normalized.pop("markdown_doc", None)
+    return normalized
 
 
 # ── Validation ───────────────────────────────────────────────────────────

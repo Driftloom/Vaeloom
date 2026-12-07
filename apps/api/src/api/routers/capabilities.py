@@ -34,6 +34,8 @@ from ..services.skill_catalog_service import (
     get_catalog_entry,
     is_bundled_skill,
     list_catalog,
+    normalize_bundled_skill_config,
+    resolve_skill_markdown,
     tool_scope_vocabulary,
 )
 from ..services.skill_injection import WORKSPACE_AUTHORED_TRUST
@@ -361,21 +363,29 @@ def _config_autonomy(config: dict[str, Any]) -> str | None:
     return value if value in AUTONOMY_VALUES else None
 
 
-def _effective_trust_class(config: dict[str, Any], catalog) -> str | None:
+def _effective_trust_class(
+    config: dict[str, Any],
+    catalog,
+    *,
+    is_workspace_authored: bool | None = None,
+) -> str | None:
     """The trust class the runtime will actually apply to this row.
 
     ``services/skill_injection.py`` downgrades to ``community`` whenever the
-    workspace supplied ``config["markdown_doc"]``, even when the row name still
-    matches a bundled catalog slug. Reporting ``core_trusted`` here instead made
-    the API's trust badge a statement about a document the runtime quarantines.
+    workspace authored custom ``config["markdown_doc"]``, even when the row name
+    still matches a bundled catalog slug. Unedited current or historical bundled
+    catalog documents inherit the live catalog entry and its trust class.
     """
     declared = config.get("trust_class")
     if isinstance(declared, str) and declared.strip():
         return declared
-    workspace_authored = isinstance(config.get("markdown_doc"), str) and bool(
-        config["markdown_doc"].strip()
-    )
-    if catalog and not workspace_authored:
+    if is_workspace_authored is None:
+        if catalog is not None:
+            _, is_workspace_authored = resolve_skill_markdown(catalog.slug, config)
+        else:
+            raw_doc = config.get("markdown_doc")
+            is_workspace_authored = isinstance(raw_doc, str) and bool(raw_doc.strip())
+    if catalog and not is_workspace_authored:
         return catalog.trust_class
     return WORKSPACE_AUTHORED_TRUST
 
@@ -384,13 +394,22 @@ def _to_list_item(c: WorkspaceCapability) -> SkillListItem:
     base = _serialize_cap(c)
     config = dict(c.config or {})
     catalog = get_catalog_entry(c.name) if c.category == "skill" else None
+    if c.category == "skill":
+        resolved_doc, is_workspace_authored = resolve_skill_markdown(c.name, config)
+        markdown_doc = resolved_doc or None
+        trust_class = _effective_trust_class(
+            config, catalog, is_workspace_authored=is_workspace_authored
+        )
+    else:
+        markdown_doc = config.get("markdown_doc") or None
+        trust_class = _effective_trust_class(config, None)
     return SkillListItem(
         **base.model_dump(),
         installed=True,
         tags=_as_tags(config.get("tags")),
-        markdown_doc=config.get("markdown_doc") or (catalog.markdown_doc if catalog else None),
+        markdown_doc=markdown_doc,
         required_scope=config.get("required_scope") or (catalog.required_scope if catalog else None),
-        trust_class=_effective_trust_class(config, catalog),
+        trust_class=trust_class,
         autonomy=_config_autonomy(config),
         triggers=_as_tags(config.get("triggers")) or (list(catalog.triggers) if catalog else []),
         bundled=catalog.bundled if catalog else False,
@@ -1386,6 +1405,11 @@ async def create_capability(
             tid = uuid.UUID(str(tenant_id))
 
     _validate_config_claims(category, payload.config)
+    config_to_store = (
+        normalize_bundled_skill_config(name, payload.config)
+        if category == "skill"
+        else payload.config
+    )
 
     cap = WorkspaceCapability(
         id=uuid.uuid4(),
@@ -1400,7 +1424,7 @@ async def create_capability(
         author=payload.author or (current_user.get("name") or current_user.get("email") or "Workspace Member"),
         type=payload.type,
         runtime=payload.runtime,
-        config=payload.config,
+        config=config_to_store,
     )
 
     # A row for a name that a built-in tool already owns is a POLICY row, not a
@@ -1668,6 +1692,8 @@ async def update_capability(
     if config_patch:
         merged_cfg = dict(cap.config or {})
         merged_cfg.update(config_patch)
+        if cap.category == "skill" and "markdown_doc" in config_patch:
+            merged_cfg = normalize_bundled_skill_config(cap.name, merged_cfg)
         cap.config = merged_cfg
 
     await db.commit()
@@ -1954,7 +1980,7 @@ async def test_capability(
         if cap.category == "skill":
             cfg = cap.config or {}
             catalog_entry = get_catalog_entry(cap.name)
-            doc = cfg.get("markdown_doc") or (catalog_entry.markdown_doc if catalog_entry else "")
+            doc, is_workspace_authored = resolve_skill_markdown(cap.name, cfg)
             scope = cfg.get("required_scope") or (catalog_entry.required_scope if catalog_entry else "")
             triggers = cfg.get("triggers") or (list(catalog_entry.triggers) if catalog_entry else [])
             tags = cfg.get("tags") or (list(catalog_entry.tags) if catalog_entry else [])
@@ -2002,12 +2028,18 @@ async def test_capability(
                 required_scope=scope,
                 tags=tuple(tags),
                 triggers=tuple(triggers),
-                trust_class=str(
-                    cfg.get("trust_class")
-                    or (catalog_entry.trust_class if catalog_entry else "community")
+                trust_class=(
+                    _effective_trust_class(
+                        cfg, catalog_entry, is_workspace_authored=is_workspace_authored
+                    )
+                    or WORKSPACE_AUTHORED_TRUST
                 ),
                 version=str(cap.version or "1.0.0"),
-                source=str(cap.type or "custom"),
+                source=(
+                    "workspace"
+                    if is_workspace_authored
+                    else ("catalog" if catalog_entry else str(cap.type or "custom"))
+                ),
                 capability_id=str(cap.id),
             )
             trigger_matched, trigger_detail = (

@@ -1,19 +1,111 @@
+import hashlib
 import uuid
 from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from api.config import settings
 from api.models.schema import WorkspaceCapability
 from api.services.skill_catalog_service import (
+    CATALOG_BY_NAME,
     CATALOG_BY_SLUG,
+    LEGACY_BUNDLED_DOC_SHA256S,
     SKILL_CATALOG,
     TRUST_CLASSES,
     get_catalog_entry,
+    normalize_bundled_skill_config,
+    resolve_skill_markdown,
     tool_scope_vocabulary,
     validate_skill_document,
+)
+
+LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC = (
+    "# Resume Quantifier & Metric Extraction Framework\n\n"
+    "## Mission\n"
+    "Identify unmeasured tasks in candidate resumes and systematically extract or estimate truthful metrics (cost, time, scale, volume, percentage improvement).\n\n"
+    "## Operating Rules\n"
+    "1. Metric Discovery Probing: Ask targeted probing questions to uncover scale (team size, user count, query volume, request latency, budget).\n"
+    "2. Conservative Estimation Modeling: When exact numbers are unknown, calculate conservative, defensible estimates based on known baselines.\n"
+    "3. Scale & Baseline Grounding: Always frame metrics against a clear baseline (e.g., 'reduced latency from 450ms to 120ms').\n"
+    "4. Business Impact Connection: Link technical engineering tasks directly to business value (revenue, cost, efficiency, compliance).\n"
+    "5. Anti-Fabrication Guarantee: Never guess or invent numbers; mark estimated metrics with clear defensible methodologies.\n"
+    "6. Strict Scope Discipline: Operates under authorized tool scope `memory.read` to review candidate experience records.\n\n"
+    "## Triggers\n"
+    "Use when requests contain: resume quantifier, add metrics to resume, quantify achievements, quantify bullet points, estimate resume numbers.\n\n"
+    "## Output Contract\n"
+    "Produces a Metric Discovery Audit with proposed questions, conservative estimation models, and quantified bullet revisions. Scope for this skill is `memory.read`.\n"
+)
+
+LEGACY_ORIGIN_RESUME_BULLET_WRITER_DOC = (
+    "# Resume Bullet Writer & Google XYZ Impact Engine\n\n"
+    "## Mission\n"
+    "Transform weak, task-oriented resume bullets into achievement-focused, metric-driven statements using Google's XYZ formula and active power verbs.\n\n"
+    "## Operating Rules\n"
+    "1. Strict Google XYZ Architecture: Format bullets as 'Accomplished [X] as measured by [Y] by doing [Z]'.\n"
+    "2. Active Power Verb Commencement: Begin every bullet with a high-impact, active past-tense verb (e.g., Architected, Spearheaded, Optimized, Accelerated).\n"
+    "3. Mandatory Metric Quantification: Require specific numbers, percentages, time savings, or dollar amounts in every bullet.\n"
+    "4. Zero Empty Buzzwords: Eliminate passive duty phrases ('responsible for', 'assisted with', 'worked on', 'helped to').\n"
+    "5. Single-Concept Conciseness: Keep bullets tightly focused on one concrete outcome spanning 1 to 2 lines.\n"
+    "6. Strict Grounding in Candidate Vault: Never invent metrics; extract authentic numbers from workspace records (`memory.read`).\n\n"
+    "## Triggers\n"
+    "Use when requests contain: resume bullet writer, write resume bullets, rewrite bullets, bullet points, resume bullet generator.\n\n"
+    "## Output Contract\n"
+    "Produces Before & After bullet transformation tables, extracted metric breakdowns, and copy-ready updated bullet points. Scope for this skill is `memory.read`.\n"
+)
+
+LEGACY_ORIGIN_RESUME_OPTIMIZATION_DOC = (
+    "# Resume Bullet Optimization & Google XYZ Playbook\n\n"
+    "## Mission\n"
+    "Transform weak, passive, duty-focused job descriptions into compelling, metric-driven achievement statements using the Google XYZ formula (\"Accomplished [X] as measured by [Y], by doing [Z]\") and the Harvard OCS action verb framework. Maximize recruiter conversion and hiring manager engagement while preserving absolute factual integrity without fabricating ungrounded claims.\n\n"
+    "## Operating Rules\n"
+    "1. Google XYZ Syntactic Mandate: Every bullet point must adhere to the structural pattern: \"Accomplished [X] as measured by [Y], by doing [Z]\" or active front-loaded variations.\n"
+    "2. Elimination of Passive Responsibility Phrasing: Strictly ban phrases like \"Responsible for\", \"Assisted with\", \"Worked on\", \"Tasked with\", \"Helped team\". Replace them with high-agency Tier-1 power verbs.\n"
+    "3. Metric Grounding & Non-Fabrication: Never invent numerical metrics, revenue figures, percentage improvements, or dollar amounts that the user has not confirmed. When a metric is missing, generate targeted discovery prompts.\n"
+    "4. Context-Action-Result Balance: Ensure each bullet concisely delivers all three components: the business context or problem, the technical/operational action taken by the candidate, and the measurable business outcome.\n"
+    "5. Technical Specificity & Toolchain Context: Embed concrete technical tools, frameworks, languages, and architecture paradigms directly into the execution clause [Z].\n"
+    "6. Brevity & Visual Density: Constrain bullet length to 1 to 2 lines (maximum 35-45 words per bullet). Eliminate filler adjectives.\n"
+    "7. Scope & Seniority Calibration: Calibrate bullet complexity to target seniority level (L3-L4 tactical vs L5-L7 architectural and organizational force multiplication).\n"
+    "8. Recruiter Readability Scoring: Assess each bullet on a 5-dimension rubric (Agency, Metric Rigor, Technical Depth, Brevity, Scope). Produce a quantifiable improvement delta.\n\n"
+    "## Triggers\n"
+    "Use when requests contain: resume optimization, bullet rewrite, xyz formula, improve resume bullets, or quantify achievements.\n\n"
+    "## Output Contract\n"
+    "Produce a structured markdown transformation package with Bullet-by-Bullet Comparison Table, Metric Discovery Open Questions, Power Verb Diversity Audit, and Recruiter Readability Scorecard. Scope for this skill is `memory.read`.\n"
+)
+
+LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC = (
+    "# Resume Bullet Optimization\n\n"
+    "## Mission\n"
+    "Transform passive job task descriptions into quantified, high-impact accomplishment bullets that highlight candidate engineering ownership and business outcomes without exaggerating achievements.\n\n"
+    "## Operating Rules\n"
+    "1. Ingest raw experience bullets and evaluate each against the Google XYZ formula: Accomplished [X], as measured by [Y], by doing [Z].\n"
+    '2. Replace passive verbs and duty descriptions ("responsible for", "helped with") with decisive leadership and engineering power verbs (Architected, Spearheaded, Refactored, Streamlined).\n'
+    "3. Extract and amplify verifiable quantitative metrics (throughput, latency, error reduction, revenue, cost savings, user scale) for every project bullet.\n"
+    "4. Align rewritten bullets directly with target job description competencies while preserving 100% factual accuracy from the candidate's actual work history.\n"
+    "5. Prevent keyword stuffing by integrating technical competencies naturally into execution context rather than appending isolated keyword lists.\n"
+    "6. Provide side-by-side Before vs. After comparisons with an Impact Delta rating explaining why the revision elevates candidate competitiveness.\n\n"
+    "## Triggers\n"
+    "Use when the request contains optimize resume, tailor bullets, xyz formula, or rewrite bullet.\n\n"
+    "## Output Contract\n"
+    "Markdown table contrasting original bullets with optimized XYZ revisions, accompanied by metric explanations, power verb improvements, and estimated impact gain. Scope for this skill is `memory.read`.\n"
+)
+
+LEGACY_WEB_SEED_CAREER_COACHING_DOC = (
+    "# Career Coaching & Strategy\n\n"
+    "## Mission\n"
+    "Guide candidates through strategic career trajectory modeling, milestone planning, promotion readiness assessments, and interview behavioral preparation anchored on objective market standards.\n\n"
+    "## Operating Rules\n"
+    "1. Ingest verified candidate career history, project artifacts, and target role level (e.g., L4 to L6, IC to Staff) from workspace memory.\n"
+    "2. Benchmark career competencies against industry engineering ladders, identifying critical technical, execution, and leadership gaps.\n"
+    "3. Formulate structured 30-60-90 day milestone roadmaps with measurable deliverables to substantiate readiness for target promotions or transitions.\n"
+    "4. Convert candidate experience highlights into high-impact STAR (Situation, Task, Action, Result) narratives suitable for senior behavioral screens.\n"
+    "5. Provide actionable executive presence guidance, communication framing, and cross-functional influence strategies.\n"
+    "6. Anchor all compensation expectations and level recommendations on empirical market percentiles (Levels.fyi, Blind) rather than arbitrary estimations.\n\n"
+    "## Triggers\n"
+    "Use when the request contains career coaching, career strategy, promotion readiness, or career path.\n\n"
+    "## Output Contract\n"
+    "Markdown analysis detailing candidate current-vs-target leveling matrix, identified skill gaps with priority rankings, 90-day execution milestones, and behavioral talking points. Scope for this skill is `memory.read`.\n"
 )
 
 VALID_SKILL_DOC = """# Contract Reviewer
@@ -259,6 +351,264 @@ class TestCatalogIntegrity:
         assert result.status == "warning"
         assert [v.rule for v in result.violations] == ["SKILL-CATALOG-SELFCHECK"]
         assert phrase in result.violations[0].message
+
+    def test_resume_directives_align_with_vaeloom_skills_non_fabrication_contract(self):
+        """Calibrated resume directives must not teach estimation, filler, or [X]/[Y]/[Z] slots."""
+        rq = CATALOG_BY_SLUG["resume-quantifier"]
+        rbw = CATALOG_BY_SLUG["resume-bullet-writer"]
+        ro = CATALOG_BY_SLUG["resume-optimization"]
+
+        rq_text = f"{rq.description}\n{rq.markdown_doc}"
+        assert "conservative estimation" not in rq_text.lower()
+        assert "estimate numbers when exact data unavailable" not in rq.description.lower()
+        assert "derived arithmetic" in rq.markdown_doc.lower() or "arithmetic on" in rq.markdown_doc.lower()
+        assert "under 40 words" in rq.markdown_doc.lower()
+
+        import re
+
+        assert "mandatory metric quantification" not in rbw.markdown_doc.lower()
+        assert not re.search(
+            r"\b(?:metric|metrics|number|numbers|figure|figures|amounts?)\b[^\n.]{0,60}\bin every bullet\b",
+            rbw.markdown_doc.lower(),
+        )
+        assert "spearheaded" not in rbw.markdown_doc.lower()
+        assert "[M]" not in rbw.markdown_doc
+
+        for slug, entry in (("resume-quantifier", rq), ("resume-bullet-writer", rbw), ("resume-optimization", ro)):
+            for slot in ("[X]", "[Y]", "[Z]", "[Method]", "[Metric]"):
+                assert slot not in entry.markdown_doc, f"{slug} retains template slot {slot}"
+            assert len(entry.markdown_doc) <= 2500, f"{slug} condensed directive grew too large ({len(entry.markdown_doc)} chars)"
+
+    def test_resolve_skill_markdown_handles_legacy_edits_and_malformed_configs(self):
+        legacy_fixtures = {
+            "resume-quantifier": (
+                "930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a",
+                LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC,
+            ),
+            "resume-bullet-writer": (
+                "345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e",
+                LEGACY_ORIGIN_RESUME_BULLET_WRITER_DOC,
+            ),
+            "resume-optimization": (
+                "d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe",
+                LEGACY_ORIGIN_RESUME_OPTIMIZATION_DOC,
+            ),
+        }
+
+        for slug, (expected_digest, legacy_doc) in legacy_fixtures.items():
+            assert expected_digest in LEGACY_BUNDLED_DOC_SHA256S[slug]
+            entry = get_catalog_entry(slug)
+            assert entry is not None
+
+            # Legacy bundled doc resolves to current catalog doc with is_workspace_authored=False
+            resolved, is_authored = resolve_skill_markdown(slug, {"markdown_doc": legacy_doc})
+            assert resolved == entry.markdown_doc
+            assert is_authored is False
+
+            # CRLF + whitespace-padded legacy doc also resolves cleanly
+            padded_crlf_doc = f"  \r\n{legacy_doc.replace(chr(10), chr(13) + chr(10))}\r\n  "
+            resolved_padded, is_authored_padded = resolve_skill_markdown(
+                slug, {"markdown_doc": padded_crlf_doc}
+            )
+            assert resolved_padded == entry.markdown_doc
+            assert is_authored_padded is False
+
+            # Exact current catalog doc resolves with is_workspace_authored=False
+            resolved_cur, is_authored_cur = resolve_skill_markdown(
+                slug, {"markdown_doc": entry.markdown_doc}
+            )
+            assert resolved_cur == entry.markdown_doc
+            assert is_authored_cur is False
+
+            # 1-character / minimal customization is preserved verbatim
+            custom_doc = f"{entry.markdown_doc}\nCustom rule."
+            resolved_custom, is_authored_custom = resolve_skill_markdown(
+                slug, {"markdown_doc": custom_doc}
+            )
+            assert resolved_custom == custom_doc
+            assert is_authored_custom is True
+
+            one_char_custom = f"{entry.markdown_doc}!"
+            resolved_one_char, is_authored_one_char = resolve_skill_markdown(
+                slug, {"markdown_doc": one_char_custom}
+            )
+            assert resolved_one_char == one_char_custom
+            assert is_authored_one_char is True
+
+        # Malformed or empty configs do not raise and return safe fallbacks
+        rq_entry = get_catalog_entry("resume-quantifier")
+        assert rq_entry is not None
+        for cfg in (None, {"markdown_doc": 123}, {"markdown_doc": "   "}):
+            assert resolve_skill_markdown("resume-quantifier", cfg) == (rq_entry.markdown_doc, False)
+            assert resolve_skill_markdown("nonexistent-custom-skill", cfg) == ("", False)
+
+        # Custom markdown on an unknown slug is preserved as workspace-authored
+        assert resolve_skill_markdown("nonexistent-custom-skill", {"markdown_doc": "# Custom\n"}) == (
+            "# Custom\n",
+            True,
+        )
+
+        # normalize_bundled_skill_config drops current/legacy/whitespace-only/malformed markdown_doc
+        # while keeping required_scope, tags, autonomy, and custom markdown_doc
+        base_meta = {
+            "required_scope": "memory.read",
+            "tags": ["Resume", "Career"],
+            "autonomy": "suggest",
+        }
+        assert normalize_bundled_skill_config(
+            "resume-quantifier", {**base_meta, "markdown_doc": rq_entry.markdown_doc}
+        ) == base_meta
+        assert normalize_bundled_skill_config(
+            "resume-quantifier", {**base_meta, "markdown_doc": LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC}
+        ) == base_meta
+        assert normalize_bundled_skill_config(
+            "resume-quantifier", {**base_meta, "markdown_doc": "   \n\t "}
+        ) == base_meta
+        assert normalize_bundled_skill_config(
+            "resume-quantifier", {**base_meta, "markdown_doc": 123}
+        ) == base_meta
+
+        custom_cfg = {**base_meta, "markdown_doc": f"{rq_entry.markdown_doc}\nCustom rule."}
+        assert normalize_bundled_skill_config("resume-quantifier", custom_cfg) == custom_cfg
+        assert normalize_bundled_skill_config("resume-quantifier", None) == {}
+
+    def test_legacy_bundled_doc_sha256s_covers_all_28_slugs_and_known_digests(self):
+        def _sha(doc: str) -> str:
+            normalized = doc.replace("\r\n", "\n").replace("\r", "\n").strip()
+            return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+        assert len(SKILL_CATALOG) == 28
+        assert set(LEGACY_BUNDLED_DOC_SHA256S.keys()) == {e.slug for e in SKILL_CATALOG}
+        for entry in SKILL_CATALOG:
+            digests = LEGACY_BUNDLED_DOC_SHA256S[entry.slug]
+            assert isinstance(digests, frozenset)
+            assert _sha(entry.markdown_doc) in digests, entry.slug
+            assert all(len(d) == 64 for d in digests), entry.slug
+
+        assert _sha(LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC) == (
+            "60ce5d3e4233d6266117adfd33b4a83d01aa8fb1fe24ccd222da8cdc7aa662f0"
+        )
+        assert _sha(LEGACY_WEB_SEED_CAREER_COACHING_DOC) == (
+            "4165de665998c56d98e54e476c2793d0bf55da0a9db5606e1d745c691a4a5dba"
+        )
+
+        assert {
+            "7fba9c8fea143330b7727f9772f3da2d9be156b6d742dcc8a7f3fd7ea2065a3a",
+            "d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe",
+            "60ce5d3e4233d6266117adfd33b4a83d01aa8fb1fe24ccd222da8cdc7aa662f0",
+        } <= LEGACY_BUNDLED_DOC_SHA256S["resume-optimization"]
+        assert {
+            "640e898529f6e60774a62b350163f7229f61758faf97ffc14aec2147f430fb7a",
+            "4165de665998c56d98e54e476c2793d0bf55da0a9db5606e1d745c691a4a5dba",
+        } <= LEGACY_BUNDLED_DOC_SHA256S["career-coaching"]
+        assert {
+            "a4e2037de7c51c9354799033699e1749019fd93e48e4f4e810fd76f1c803f228",
+            "930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a",
+        } <= LEGACY_BUNDLED_DOC_SHA256S["resume-quantifier"]
+        assert {
+            "2fc87cf5296eed980e1659d6a0fa0cd46fe349b2285ac185aabaaac9307d070d",
+            "345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e",
+        } <= LEGACY_BUNDLED_DOC_SHA256S["resume-bullet-writer"]
+
+    def test_resolve_skill_markdown_resolves_web_fallback_seed_documents(self):
+        for slug, seed_doc in (
+            ("resume-optimization", LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC),
+            ("career-coaching", LEGACY_WEB_SEED_CAREER_COACHING_DOC),
+        ):
+            entry = get_catalog_entry(slug)
+            assert entry is not None
+
+            resolved, is_authored = resolve_skill_markdown(slug, {"markdown_doc": seed_doc})
+            assert resolved == entry.markdown_doc
+            assert is_authored is False
+
+            padded = f" \r\n{seed_doc.replace(chr(10), chr(13) + chr(10))}\r\n "
+            resolved_padded, is_authored_padded = resolve_skill_markdown(
+                slug, {"markdown_doc": padded}
+            )
+            assert resolved_padded == entry.markdown_doc
+            assert is_authored_padded is False
+
+            edited = f"{seed_doc}!"
+            assert resolve_skill_markdown(slug, {"markdown_doc": edited}) == (edited, True)
+
+    def test_resolve_skill_markdown_handles_simulated_future_catalog_evolution(self, monkeypatch):
+        cc_baseline = CATALOG_BY_SLUG["career-coaching"]
+        rq_baseline = CATALOG_BY_SLUG["resume-quantifier"]
+
+        cc_vnext_doc = f"{cc_baseline.markdown_doc}\n## Simulated vNext\nCareer rubric vNext."
+        rq_vnext_doc = f"{rq_baseline.markdown_doc}\n## Simulated vNext\nQuantifier rubric vNext."
+
+        cc_vnext = cc_baseline.model_copy(update={"markdown_doc": cc_vnext_doc, "version": "9.9.0"})
+        rq_vnext = rq_baseline.model_copy(update={"markdown_doc": rq_vnext_doc, "version": "9.9.0"})
+
+        monkeypatch.setitem(CATALOG_BY_SLUG, "career-coaching", cc_vnext)
+        monkeypatch.setitem(CATALOG_BY_NAME, cc_baseline.name, cc_vnext)
+        monkeypatch.setitem(CATALOG_BY_SLUG, "resume-quantifier", rq_vnext)
+        monkeypatch.setitem(CATALOG_BY_NAME, rq_baseline.name, rq_vnext)
+
+        # Career coaching: PR #122 baseline (640e8985...), web fallback (4165de66...), and omitted-doc row
+        for stored_cfg in (
+            {"markdown_doc": cc_baseline.markdown_doc},
+            {"markdown_doc": LEGACY_WEB_SEED_CAREER_COACHING_DOC},
+            {},
+        ):
+            assert resolve_skill_markdown("career-coaching", stored_cfg) == (cc_vnext_doc, False)
+
+        # 1-char edit remains preserved as workspace-authored
+        cc_edit = f"{cc_baseline.markdown_doc}!"
+        assert resolve_skill_markdown("career-coaching", {"markdown_doc": cc_edit}) == (
+            cc_edit,
+            True,
+        )
+
+        # Resume quantifier: PR #122 baseline (a4e2037d...), legacy origin (930cfeee...), and omitted-doc row
+        for stored_cfg in (
+            {"markdown_doc": rq_baseline.markdown_doc},
+            {"markdown_doc": LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC},
+            {},
+        ):
+            assert resolve_skill_markdown("resume-quantifier", stored_cfg) == (rq_vnext_doc, False)
+
+        rq_edit = f"{rq_baseline.markdown_doc}!"
+        assert resolve_skill_markdown("resume-quantifier", {"markdown_doc": rq_edit}) == (
+            rq_edit,
+            True,
+        )
+
+    def test_normalize_bundled_skill_config_non_mutation_and_unknown_slug_passthrough(self):
+        ro_meta = {
+            "required_scope": "memory.read",
+            "tags": ["Resume"],
+            "autonomy": "suggest",
+        }
+        original_ro = {**ro_meta, "markdown_doc": LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC}
+        snapshot_ro = dict(original_ro)
+        normalized_ro = normalize_bundled_skill_config("resume-optimization", original_ro)
+        assert normalized_ro == ro_meta
+        assert original_ro == snapshot_ro
+
+        cc_original = {**ro_meta, "markdown_doc": LEGACY_WEB_SEED_CAREER_COACHING_DOC}
+        cc_snapshot = dict(cc_original)
+        assert normalize_bundled_skill_config("career-coaching", cc_original) == ro_meta
+        assert cc_original == cc_snapshot
+
+        custom_cfg = {**ro_meta, "markdown_doc": "# Custom rule\n"}
+        custom_snapshot = dict(custom_cfg)
+        custom_result = normalize_bundled_skill_config("career-coaching", custom_cfg)
+        assert custom_result == custom_cfg
+        assert custom_result is not custom_cfg
+        assert custom_cfg == custom_snapshot
+
+        for non_bundled_cfg in (
+            {"required_scope": "memory.read", "markdown_doc": "# Local\n"},
+            {"required_scope": "memory.read", "markdown_doc": "   "},
+        ):
+            before = dict(non_bundled_cfg)
+            res = normalize_bundled_skill_config("nonexistent-custom-skill", non_bundled_cfg)
+            assert res == non_bundled_cfg
+            assert res is not non_bundled_cfg
+            assert non_bundled_cfg == before
 
 
 class TestSkillValidator:
@@ -674,6 +1024,176 @@ class TestSkillTestEndpoint:
         listing = await client.get("/api/v1/capabilities?category=skill", headers=headers)
         assert listing.json()[0]["usage_count"] == 1
 
+    async def test_legacy_bundled_row_inherits_live_catalog_while_custom_edit_stays_workspace(
+        self, client: AsyncClient, db_session, monkeypatch
+    ):
+        from api.services import skill_catalog_service
+
+        live_entry = get_catalog_entry("resume-bullet-writer")
+        assert live_entry is not None
+
+        validated_docs: list[str] = []
+        orig_validate = skill_catalog_service.validate_skill_document
+
+        def _recording_validate(*args, **kwargs):
+            validated_docs.append(kwargs.get("markdown_doc", ""))
+            return orig_validate(*args, **kwargs)
+
+        monkeypatch.setattr(skill_catalog_service, "validate_skill_document", _recording_validate)
+
+        # 1. Legacy unedited bundled row stored with pre-PR#122 markdown_doc
+        headers, workspace_id = await _signup_workspace(client, "legacyrbw")
+        legacy_row = WorkspaceCapability(
+            workspace_id=uuid.UUID(workspace_id),
+            name="resume-bullet-writer",
+            category="skill",
+            description="Legacy bundled resume-bullet-writer",
+            version="1.0.0",
+            status="ACTIVE",
+            enabled=True,
+            type="custom",
+            runtime="markdown",
+            config={"markdown_doc": LEGACY_ORIGIN_RESUME_BULLET_WRITER_DOC},
+        )
+        db_session.add(legacy_row)
+        await db_session.commit()
+
+        listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=headers
+        )
+        assert listing.status_code == 200
+        legacy_item = next(i for i in listing.json() if i["name"] == "resume-bullet-writer")
+        assert legacy_item["installed"] is True
+        assert legacy_item["id"] == str(legacy_row.id)
+        assert legacy_item["markdown_doc"] == live_entry.markdown_doc
+        assert "Source-Only Metric Grounding" in legacy_item["markdown_doc"]
+        assert "Mandatory Metric Quantification" not in legacy_item["markdown_doc"]
+        assert legacy_item["trust_class"] == "core_trusted"
+
+        validated_docs.clear()
+        cap_probe = await client.post(
+            f"/api/v1/capabilities/{legacy_row.id}/test",
+            json={"input": {"message": "write resume bullets"}},
+            headers=headers,
+        )
+        assert cap_probe.status_code == 200
+        cap_body = cap_probe.json()
+        assert cap_body["status"] == "success"
+        assert cap_body["output"]["validation_status"] == "success"
+        assert cap_body["output"]["syntax_valid"] is True
+        assert "# Resume Bullet Writer & Impact Engine" in cap_body["output"]["preview"]
+        assert "Google XYZ Impact Engine" not in cap_body["output"]["preview"]
+        assert "trust_class=core_trusted, source=catalog" in cap_body["output"]["probe"]["rendered_block"]
+        assert "Source-Only Metric Grounding" in cap_body["output"]["probe"]["rendered_block"]
+        assert validated_docs == [live_entry.markdown_doc]
+
+        validated_docs.clear()
+        agent_test = await self._test_skill(client, headers, workspace_id, "resume-bullet-writer")
+        assert agent_test.status_code == 200
+        agent_body = agent_test.json()
+        assert agent_body["status"] == "success"
+        assert agent_body["result"]["source"] == "catalog"
+        assert agent_body["result"]["from_catalog"] is True
+        assert agent_body["result"]["violations"] == []
+        assert validated_docs == [live_entry.markdown_doc]
+
+        # 2. 1-character customized row retains trust_class="community" and its edited text
+        custom_headers, custom_ws = await _signup_workspace(client, "customrbw")
+        edited_doc = f"{LEGACY_ORIGIN_RESUME_BULLET_WRITER_DOC}!"
+        custom_row = WorkspaceCapability(
+            workspace_id=uuid.UUID(custom_ws),
+            name="resume-bullet-writer",
+            category="skill",
+            description="Customized resume-bullet-writer",
+            version="1.0.0",
+            status="ACTIVE",
+            enabled=True,
+            type="custom",
+            runtime="markdown",
+            config={"markdown_doc": edited_doc},
+        )
+        db_session.add(custom_row)
+        await db_session.commit()
+
+        custom_listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=custom_headers
+        )
+        assert custom_listing.status_code == 200
+        custom_item = next(
+            i for i in custom_listing.json() if i["name"] == "resume-bullet-writer"
+        )
+        assert custom_item["installed"] is True
+        assert custom_item["trust_class"] == "community"
+        assert custom_item["markdown_doc"] == edited_doc
+
+        validated_docs.clear()
+        custom_probe = await client.post(
+            f"/api/v1/capabilities/{custom_row.id}/test",
+            json={"input": {"message": "write resume bullets"}},
+            headers=custom_headers,
+        )
+        assert custom_probe.status_code == 200
+        custom_body = custom_probe.json()
+        assert custom_body["status"] == "success"
+        assert "# Resume Bullet Writer & Google XYZ Impact Engine" in custom_body["output"]["preview"]
+        assert (
+            "trust_class=community, source=workspace"
+            in custom_body["output"]["probe"]["rendered_block"]
+        )
+        assert edited_doc.strip() in custom_body["output"]["probe"]["rendered_block"]
+        assert validated_docs == [edited_doc]
+
+        validated_docs.clear()
+        custom_agent_test = await self._test_skill(
+            client, custom_headers, custom_ws, "resume-bullet-writer"
+        )
+        assert custom_agent_test.status_code == 200
+        custom_agent_body = custom_agent_test.json()
+        assert custom_agent_body["status"] == "success"
+        assert custom_agent_body["result"]["source"] == "workspace"
+        assert custom_agent_body["result"]["violations"] == []
+        assert validated_docs == [edited_doc]
+
+        # 3. Explicit config["trust_class"] override remains preserved on customized rows
+        override_headers, override_ws = await _signup_workspace(client, "overriderbw")
+        override_row = WorkspaceCapability(
+            workspace_id=uuid.UUID(override_ws),
+            name="resume-bullet-writer",
+            category="skill",
+            description="Explicit trust override",
+            version="1.0.0",
+            status="ACTIVE",
+            enabled=True,
+            type="custom",
+            runtime="markdown",
+            config={"markdown_doc": edited_doc, "trust_class": "core_trusted"},
+        )
+        db_session.add(override_row)
+        await db_session.commit()
+
+        override_listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=override_headers
+        )
+        assert override_listing.status_code == 200
+        override_item = next(
+            i for i in override_listing.json() if i["name"] == "resume-bullet-writer"
+        )
+        assert override_item["trust_class"] == "core_trusted"
+        assert override_item["markdown_doc"] == edited_doc
+
+        validated_docs.clear()
+        override_probe = await client.post(
+            f"/api/v1/capabilities/{override_row.id}/test",
+            json={"input": {"message": "write resume bullets"}},
+            headers=override_headers,
+        )
+        assert override_probe.status_code == 200
+        assert (
+            "trust_class=core_trusted, source=workspace"
+            in override_probe.json()["output"]["probe"]["rendered_block"]
+        )
+        assert validated_docs == [edited_doc]
+
 
 class TestHonestTestEndpointShapes:
     async def test_mcp_skipped_reports_no_tools_count(self, client: AsyncClient):
@@ -963,6 +1483,203 @@ class TestCapabilityMutationContract:
         assert res.status_code == 204
         gone = await client.get(f"/api/v1/capabilities/{cap_id}", headers=headers)
         assert gone.status_code == 404
+
+    async def test_create_bundled_skill_omits_redundant_catalog_markdown_from_stored_config(
+        self, client: AsyncClient, db_session
+    ):
+        rq_entry = get_catalog_entry("resume-quantifier")
+        ro_entry = get_catalog_entry("resume-optimization")
+        assert rq_entry is not None
+        assert ro_entry is not None
+
+        rq_headers, _ = await _signup_workspace(client, "create-rq")
+        rq_res = await client.post(
+            "/api/v1/capabilities",
+            json={
+                "name": "resume-quantifier",
+                "category": "skill",
+                "description": rq_entry.description,
+                "version": rq_entry.version,
+                "config": {
+                    "required_scope": rq_entry.required_scope,
+                    "tags": list(rq_entry.tags),
+                    "autonomy": rq_entry.autonomy,
+                    "markdown_doc": rq_entry.markdown_doc,
+                },
+            },
+            headers=rq_headers,
+        )
+        assert rq_res.status_code == 201, rq_res.text
+        rq_body = rq_res.json()
+        assert "markdown_doc" not in rq_body["config"]
+
+        db_session.expire_all()
+        rq_row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == uuid.UUID(rq_body["id"]))
+        )
+        assert rq_row is not None
+        assert "markdown_doc" not in rq_row.config
+        assert rq_row.config["required_scope"] == rq_entry.required_scope
+        assert rq_row.config["tags"] == list(rq_entry.tags)
+        assert rq_row.config["autonomy"] == rq_entry.autonomy
+
+        rq_listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=rq_headers
+        )
+        assert rq_listing.status_code == 200
+        rq_item = next(i for i in rq_listing.json() if i["name"] == "resume-quantifier")
+        assert rq_item["installed"] is True
+        assert rq_item["markdown_doc"] == rq_entry.markdown_doc
+        assert rq_item["trust_class"] == "core_trusted"
+
+        ro_headers, _ = await _signup_workspace(client, "create-ro")
+        ro_res = await client.post(
+            "/api/v1/capabilities",
+            json={
+                "name": "resume-optimization",
+                "category": "skill",
+                "description": ro_entry.description,
+                "version": ro_entry.version,
+                "config": {
+                    "required_scope": ro_entry.required_scope,
+                    "tags": list(ro_entry.tags),
+                    "autonomy": ro_entry.autonomy,
+                    "markdown_doc": LEGACY_ORIGIN_RESUME_OPTIMIZATION_DOC,
+                },
+            },
+            headers=ro_headers,
+        )
+        assert ro_res.status_code == 201, ro_res.text
+        ro_body = ro_res.json()
+        assert "markdown_doc" not in ro_body["config"]
+
+        db_session.expire_all()
+        ro_row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == uuid.UUID(ro_body["id"]))
+        )
+        assert ro_row is not None
+        assert "markdown_doc" not in ro_row.config
+        assert ro_row.config["autonomy"] == ro_entry.autonomy
+
+        ro_listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=ro_headers
+        )
+        assert ro_listing.status_code == 200
+        ro_item = next(i for i in ro_listing.json() if i["name"] == "resume-optimization")
+        assert ro_item["installed"] is True
+        assert ro_item["markdown_doc"] == ro_entry.markdown_doc
+        assert ro_item["trust_class"] == "core_trusted"
+
+    async def test_patch_bundled_skill_preserves_custom_edit_and_unrelated_patches(
+        self, client: AsyncClient, db_session
+    ):
+        entry = get_catalog_entry("resume-quantifier")
+        assert entry is not None
+
+        headers, _ = await _signup_workspace(client, "patch-norm")
+        cap_id = await _create_skill(
+            client,
+            headers,
+            "resume-quantifier",
+            {
+                "required_scope": entry.required_scope,
+                "autonomy": entry.autonomy,
+            },
+        )
+        cap_uuid = uuid.UUID(cap_id)
+
+        custom_doc = f"{entry.markdown_doc}\nCustom workspace rule."
+        custom_patch = await client.patch(
+            f"/api/v1/capabilities/{cap_id}",
+            json={"config": {"markdown_doc": custom_doc}},
+            headers=headers,
+        )
+        assert custom_patch.status_code == 200, custom_patch.text
+        assert custom_patch.json()["config"]["markdown_doc"] == custom_doc
+
+        db_session.expire_all()
+        row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == cap_uuid)
+        )
+        assert row is not None
+        assert row.config["markdown_doc"] == custom_doc
+
+        listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=headers
+        )
+        assert listing.status_code == 200
+        item = next(i for i in listing.json() if i["name"] == "resume-quantifier")
+        assert item["markdown_doc"] == custom_doc
+        assert item["trust_class"] == "community"
+
+        disable_patch = await client.patch(
+            f"/api/v1/capabilities/{cap_id}",
+            json={"enabled": False},
+            headers=headers,
+        )
+        assert disable_patch.status_code == 200, disable_patch.text
+        assert disable_patch.json()["enabled"] is False
+        db_session.expire_all()
+        row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == cap_uuid)
+        )
+        assert row is not None
+        assert row.config["markdown_doc"] == custom_doc
+
+        autonomy_patch = await client.patch(
+            f"/api/v1/capabilities/{cap_id}",
+            json={"autonomy": "approval_required"},
+            headers=headers,
+        )
+        assert autonomy_patch.status_code == 200, autonomy_patch.text
+        assert autonomy_patch.json()["config"]["autonomy"] == "approval_required"
+        db_session.expire_all()
+        row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == cap_uuid)
+        )
+        assert row is not None
+        assert row.config["markdown_doc"] == custom_doc
+        assert row.config["autonomy"] == "approval_required"
+
+        for reset_value in (
+            entry.markdown_doc,
+            LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC,
+            None,
+            "   \n\t ",
+        ):
+            re_custom = await client.patch(
+                f"/api/v1/capabilities/{cap_id}",
+                json={"config": {"markdown_doc": custom_doc}},
+                headers=headers,
+            )
+            assert re_custom.status_code == 200, re_custom.text
+
+            reset_patch = await client.patch(
+                f"/api/v1/capabilities/{cap_id}",
+                json={"config": {"markdown_doc": reset_value}},
+                headers=headers,
+            )
+            assert reset_patch.status_code == 200, reset_patch.text
+            assert "markdown_doc" not in reset_patch.json()["config"]
+            assert reset_patch.json()["config"]["autonomy"] == "approval_required"
+
+            db_session.expire_all()
+            row = await db_session.scalar(
+                select(WorkspaceCapability).where(WorkspaceCapability.id == cap_uuid)
+            )
+            assert row is not None
+            assert "markdown_doc" not in row.config
+            assert row.config["autonomy"] == "approval_required"
+
+            reset_listing = await client.get(
+                "/api/v1/capabilities?category=skill&include_catalog=true", headers=headers
+            )
+            assert reset_listing.status_code == 200
+            reset_item = next(
+                i for i in reset_listing.json() if i["name"] == "resume-quantifier"
+            )
+            assert reset_item["markdown_doc"] == entry.markdown_doc
+            assert reset_item["trust_class"] == "core_trusted"
 
 
 class TestCrossWorkspaceNegativeControl:

@@ -1034,16 +1034,16 @@ describe('CapabilitiesPage', () => {
     );
   });
 
-  it('registers the instruction body under `markdown_doc`, the key the runtime reads', async () => {
-    // The runtime resolves a skill's instructions from `config["markdown_doc"]`
-    // (`services/skill_injection.py` build_skill_directive) and from nowhere
-    // else. `config["doc"]` is accepted by the draft validator only, so an
-    // install that writes `doc` produces a skill that is listed, editable and
-    // reported as installed while never reaching a single agent prompt.
+  it('omits `markdown_doc` when installing a bundled catalog skill so instructions inherit dynamically', async () => {
+    // Bundled catalog skills inherit their live instructions dynamically on read
+    // rather than pinning a static `markdown_doc` copy in `config`. Explicit
+    // edits via `saveDoc()` still write `config["markdown_doc"]`, and
+    // `config["doc"]` (draft-validator alias) must never be written.
     fakeDb.skills = [
       catalogSkill({
         name: 'catalog-only-skill',
         slug: 'catalog-only-skill',
+        bundled: true,
         markdownDoc: '# Catalog Only\n\n## Mission\nInstall this.',
       }),
     ];
@@ -1057,8 +1057,37 @@ describe('CapabilitiesPage', () => {
     await waitFor(() => expect(fakeDb.creates.length).toBeGreaterThanOrEqual(1));
     const config = fakeDb.creates[0]?.['config'] as Record<string, unknown>;
 
-    expect(config['markdown_doc']).toBe('# Catalog Only\n\n## Mission\nInstall this.');
-    // The validator-only alias must not be the sole carrier of the document.
+    expect(config['markdown_doc']).toBeUndefined();
+    expect(config['doc']).toBeUndefined();
+  });
+
+  it('writes `markdown_doc` when installing an unbundled local skill', async () => {
+    // Unbundled/local skills have no bundled catalog entry to inherit from, so
+    // installation persists their instruction body under `config["markdown_doc"]`
+    // (never the validator-only `config["doc"]` alias).
+    fakeDb.skills = [
+      catalogSkill({
+        name: 'unbundled-local-skill',
+        slug: 'unbundled-local-skill',
+        bundled: false,
+        installed: false,
+        type: 'custom',
+        markdownDoc: '# Unbundled Local\n\n## Mission\nPersist custom markdown.',
+      }),
+    ];
+    await renderSkills();
+    await openBrowse();
+
+    await act(async () => {
+      fireEvent.click(installButtonFor('unbundled-local-skill'));
+    });
+
+    await waitFor(() => expect(fakeDb.creates.length).toBeGreaterThanOrEqual(1));
+    const config = fakeDb.creates[0]?.['config'] as Record<string, unknown>;
+
+    expect(config['markdown_doc']).toBe(
+      '# Unbundled Local\n\n## Mission\nPersist custom markdown.',
+    );
     expect(config['doc']).toBeUndefined();
   });
 
