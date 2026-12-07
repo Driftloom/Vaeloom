@@ -350,7 +350,11 @@ async def test_capability(
 
     if category == "skill":
         from ..services.capability_usage_service import record_usage_by_name
-        from ..services.skill_catalog_service import get_catalog_entry, validate_skill_document
+        from ..services.skill_catalog_service import (
+            get_catalog_entry,
+            resolve_skill_markdown,
+            validate_skill_document,
+        )
 
         row = await record_usage_by_name(
             db,
@@ -360,7 +364,7 @@ async def test_capability(
         )
         catalog = get_catalog_entry(cap_name)
         config = dict(row.config or {}) if row is not None else {}
-        markdown_doc = config.get("markdown_doc") or (catalog.markdown_doc if catalog else "")
+        markdown_doc, _ = resolve_skill_markdown(cap_name, config)
         required_scope = config.get("required_scope") or (catalog.required_scope if catalog else "")
         tags = _as_list(config.get("tags")) or (list(catalog.tags) if catalog else [])
         triggers = _as_list(config.get("triggers")) or (list(catalog.triggers) if catalog else [])

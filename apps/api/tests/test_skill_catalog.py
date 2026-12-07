@@ -850,6 +850,166 @@ class TestSkillTestEndpoint:
         listing = await client.get("/api/v1/capabilities?category=skill", headers=headers)
         assert listing.json()[0]["usage_count"] == 1
 
+    async def test_legacy_bundled_row_inherits_live_catalog_while_custom_edit_stays_workspace(
+        self, client: AsyncClient, db_session, monkeypatch
+    ):
+        from api.services import skill_catalog_service
+
+        live_entry = get_catalog_entry("resume-bullet-writer")
+        assert live_entry is not None
+
+        validated_docs: list[str] = []
+        orig_validate = skill_catalog_service.validate_skill_document
+
+        def _recording_validate(*args, **kwargs):
+            validated_docs.append(kwargs.get("markdown_doc", ""))
+            return orig_validate(*args, **kwargs)
+
+        monkeypatch.setattr(skill_catalog_service, "validate_skill_document", _recording_validate)
+
+        # 1. Legacy unedited bundled row stored with pre-PR#122 markdown_doc
+        headers, workspace_id = await _signup_workspace(client, "legacyrbw")
+        legacy_row = WorkspaceCapability(
+            workspace_id=uuid.UUID(workspace_id),
+            name="resume-bullet-writer",
+            category="skill",
+            description="Legacy bundled resume-bullet-writer",
+            version="1.0.0",
+            status="ACTIVE",
+            enabled=True,
+            type="custom",
+            runtime="markdown",
+            config={"markdown_doc": LEGACY_ORIGIN_RESUME_BULLET_WRITER_DOC},
+        )
+        db_session.add(legacy_row)
+        await db_session.commit()
+
+        listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=headers
+        )
+        assert listing.status_code == 200
+        legacy_item = next(i for i in listing.json() if i["name"] == "resume-bullet-writer")
+        assert legacy_item["installed"] is True
+        assert legacy_item["id"] == str(legacy_row.id)
+        assert legacy_item["markdown_doc"] == live_entry.markdown_doc
+        assert "Source-Only Metric Grounding" in legacy_item["markdown_doc"]
+        assert "Mandatory Metric Quantification" not in legacy_item["markdown_doc"]
+        assert legacy_item["trust_class"] == "core_trusted"
+
+        cap_probe = await client.post(
+            f"/api/v1/capabilities/{legacy_row.id}/test",
+            json={"input": {"message": "write resume bullets"}},
+            headers=headers,
+        )
+        assert cap_probe.status_code == 200
+        cap_body = cap_probe.json()
+        assert cap_body["status"] == "success"
+        assert cap_body["output"]["validation_status"] == "success"
+        assert cap_body["output"]["syntax_valid"] is True
+        assert "# Resume Bullet Writer & Impact Engine" in cap_body["output"]["preview"]
+        assert "Google XYZ Impact Engine" not in cap_body["output"]["preview"]
+        assert "trust_class=core_trusted, source=catalog" in cap_body["output"]["probe"]["rendered_block"]
+        assert "Source-Only Metric Grounding" in cap_body["output"]["probe"]["rendered_block"]
+        assert validated_docs[-1] == live_entry.markdown_doc
+
+        agent_test = await self._test_skill(client, headers, workspace_id, "resume-bullet-writer")
+        assert agent_test.status_code == 200
+        agent_body = agent_test.json()
+        assert agent_body["status"] == "success"
+        assert agent_body["result"]["source"] == "catalog"
+        assert agent_body["result"]["from_catalog"] is True
+        assert agent_body["result"]["violations"] == []
+        assert validated_docs[-1] == live_entry.markdown_doc
+
+        # 2. 1-character customized row retains trust_class="community" and its edited text
+        custom_headers, custom_ws = await _signup_workspace(client, "customrbw")
+        edited_doc = f"{LEGACY_ORIGIN_RESUME_BULLET_WRITER_DOC}!"
+        custom_row = WorkspaceCapability(
+            workspace_id=uuid.UUID(custom_ws),
+            name="resume-bullet-writer",
+            category="skill",
+            description="Customized resume-bullet-writer",
+            version="1.0.0",
+            status="ACTIVE",
+            enabled=True,
+            type="custom",
+            runtime="markdown",
+            config={"markdown_doc": edited_doc},
+        )
+        db_session.add(custom_row)
+        await db_session.commit()
+
+        custom_listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=custom_headers
+        )
+        assert custom_listing.status_code == 200
+        custom_item = next(
+            i for i in custom_listing.json() if i["name"] == "resume-bullet-writer"
+        )
+        assert custom_item["installed"] is True
+        assert custom_item["trust_class"] == "community"
+        assert custom_item["markdown_doc"] == edited_doc
+
+        custom_probe = await client.post(
+            f"/api/v1/capabilities/{custom_row.id}/test",
+            json={"input": {"message": "write resume bullets"}},
+            headers=custom_headers,
+        )
+        assert custom_probe.status_code == 200
+        custom_body = custom_probe.json()
+        assert custom_body["status"] == "success"
+        assert "# Resume Bullet Writer & Google XYZ Impact Engine" in custom_body["output"]["preview"]
+        assert (
+            "trust_class=community, source=workspace"
+            in custom_body["output"]["probe"]["rendered_block"]
+        )
+        assert edited_doc.strip() in custom_body["output"]["probe"]["rendered_block"]
+        assert validated_docs[-1] == edited_doc
+
+        custom_agent_test = await self._test_skill(
+            client, custom_headers, custom_ws, "resume-bullet-writer"
+        )
+        assert custom_agent_test.status_code == 200
+        assert validated_docs[-1] == edited_doc
+
+        # 3. Explicit config["trust_class"] override remains preserved on customized rows
+        override_headers, override_ws = await _signup_workspace(client, "overriderbw")
+        override_row = WorkspaceCapability(
+            workspace_id=uuid.UUID(override_ws),
+            name="resume-bullet-writer",
+            category="skill",
+            description="Explicit trust override",
+            version="1.0.0",
+            status="ACTIVE",
+            enabled=True,
+            type="custom",
+            runtime="markdown",
+            config={"markdown_doc": edited_doc, "trust_class": "core_trusted"},
+        )
+        db_session.add(override_row)
+        await db_session.commit()
+
+        override_listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=override_headers
+        )
+        assert override_listing.status_code == 200
+        override_item = next(
+            i for i in override_listing.json() if i["name"] == "resume-bullet-writer"
+        )
+        assert override_item["trust_class"] == "core_trusted"
+        assert override_item["markdown_doc"] == edited_doc
+
+        override_probe = await client.post(
+            f"/api/v1/capabilities/{override_row.id}/test",
+            json={"input": {"message": "write resume bullets"}},
+            headers=override_headers,
+        )
+        assert override_probe.status_code == 200
+        assert (
+            "trust_class=core_trusted, source=workspace"
+            in override_probe.json()["output"]["probe"]["rendered_block"]
+        )
+
 
 class TestHonestTestEndpointShapes:
     async def test_mcp_skipped_reports_no_tools_count(self, client: AsyncClient):

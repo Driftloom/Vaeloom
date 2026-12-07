@@ -8,6 +8,7 @@ LLM stream captured at class level.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -228,6 +229,81 @@ async def test_catalog_entry_with_workspace_markdown_does_not_claim_core_trusted
     assert len(skills) == 1
     assert skills[0].source == "workspace"
     assert skills[0].trust_class == "community"
+
+
+LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC = (
+    "# Resume Quantifier & Metric Extraction Framework\r\n\r\n"
+    "## Mission\r\n"
+    "Identify unmeasured tasks in candidate resumes and systematically extract or estimate truthful metrics (cost, time, scale, volume, percentage improvement).\r\n\r\n"
+    "## Operating Rules\r\n"
+    "1. Metric Discovery Probing: Ask targeted probing questions to uncover scale (team size, user count, query volume, request latency, budget).\r\n"
+    "2. Conservative Estimation Modeling: When exact numbers are unknown, calculate conservative, defensible estimates based on known baselines.\r\n"
+    "3. Scale & Baseline Grounding: Always frame metrics against a clear baseline (e.g., 'reduced latency from 450ms to 120ms').\r\n"
+    "4. Business Impact Connection: Link technical engineering tasks directly to business value (revenue, cost, efficiency, compliance).\r\n"
+    "5. Anti-Fabrication Guarantee: Never guess or invent numbers; mark estimated metrics with clear defensible methodologies.\r\n"
+    "6. Strict Scope Discipline: Operates under authorized tool scope `memory.read` to review candidate experience records.\r\n\r\n"
+    "## Triggers\r\n"
+    "Use when requests contain: resume quantifier, add metrics to resume, quantify achievements, quantify bullet points, estimate resume numbers.\r\n\r\n"
+    "## Output Contract\r\n"
+    "Produces a Metric Discovery Audit with proposed questions, conservative estimation models, and quantified bullet revisions. Scope for this skill is `memory.read`.\r\n"
+)
+
+
+@pytest.mark.asyncio
+async def test_legacy_bundled_install_resolves_to_updated_catalog_and_core_trusted(
+    db_session: AsyncSession,
+):
+    from api.services.skill_catalog_service import get_catalog_entry
+
+    catalog = get_catalog_entry("resume-quantifier")
+    assert catalog is not None
+    assert "\r\n" in LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC
+    assert (
+        hashlib.sha256(
+            LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC.replace("\r\n", "\n").strip().encode("utf-8")
+        ).hexdigest()
+        == "930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a"
+    )
+
+    ws = await _workspace(db_session)
+    await _skill(
+        db_session,
+        ws,
+        "resume-quantifier",
+        config={"markdown_doc": LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC},
+    )
+
+    skills = await enabled_skills(db_session, ws)
+
+    assert len(skills) == 1
+    assert skills[0].markdown_doc == catalog.markdown_doc
+    assert skills[0].source == "catalog"
+    assert skills[0].trust_class == "core_trusted"
+
+
+@pytest.mark.asyncio
+async def test_customized_legacy_bundled_install_preserves_workspace_edit(
+    db_session: AsyncSession,
+):
+    ws = await _workspace(db_session)
+    custom_doc = (
+        f"{LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC}"
+        "7. Workspace Custom Rule: always include verified latency baselines.\r\n"
+    )
+    await _skill(
+        db_session,
+        ws,
+        "resume-quantifier",
+        config={"markdown_doc": custom_doc},
+    )
+
+    skills = await enabled_skills(db_session, ws)
+
+    assert len(skills) == 1
+    assert skills[0].source == "workspace"
+    assert skills[0].trust_class == "community"
+    assert skills[0].markdown_doc == custom_doc
+    assert "Workspace Custom Rule" in skills[0].markdown_doc
 
 
 @pytest.mark.asyncio
