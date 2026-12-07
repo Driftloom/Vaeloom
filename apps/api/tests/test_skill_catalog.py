@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from api.config import settings
 from api.models.schema import WorkspaceCapability
@@ -1309,6 +1309,203 @@ class TestCapabilityMutationContract:
         assert res.status_code == 204
         gone = await client.get(f"/api/v1/capabilities/{cap_id}", headers=headers)
         assert gone.status_code == 404
+
+    async def test_create_bundled_skill_omits_redundant_catalog_markdown_from_stored_config(
+        self, client: AsyncClient, db_session
+    ):
+        rq_entry = get_catalog_entry("resume-quantifier")
+        ro_entry = get_catalog_entry("resume-optimization")
+        assert rq_entry is not None
+        assert ro_entry is not None
+
+        rq_headers, _ = await _signup_workspace(client, "create-rq")
+        rq_res = await client.post(
+            "/api/v1/capabilities",
+            json={
+                "name": "resume-quantifier",
+                "category": "skill",
+                "description": rq_entry.description,
+                "version": rq_entry.version,
+                "config": {
+                    "required_scope": rq_entry.required_scope,
+                    "tags": list(rq_entry.tags),
+                    "autonomy": rq_entry.autonomy,
+                    "markdown_doc": rq_entry.markdown_doc,
+                },
+            },
+            headers=rq_headers,
+        )
+        assert rq_res.status_code == 201, rq_res.text
+        rq_body = rq_res.json()
+        assert "markdown_doc" not in rq_body["config"]
+
+        db_session.expire_all()
+        rq_row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == uuid.UUID(rq_body["id"]))
+        )
+        assert rq_row is not None
+        assert "markdown_doc" not in rq_row.config
+        assert rq_row.config["required_scope"] == rq_entry.required_scope
+        assert rq_row.config["tags"] == list(rq_entry.tags)
+        assert rq_row.config["autonomy"] == rq_entry.autonomy
+
+        rq_listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=rq_headers
+        )
+        assert rq_listing.status_code == 200
+        rq_item = next(i for i in rq_listing.json() if i["name"] == "resume-quantifier")
+        assert rq_item["installed"] is True
+        assert rq_item["markdown_doc"] == rq_entry.markdown_doc
+        assert rq_item["trust_class"] == "core_trusted"
+
+        ro_headers, _ = await _signup_workspace(client, "create-ro")
+        ro_res = await client.post(
+            "/api/v1/capabilities",
+            json={
+                "name": "resume-optimization",
+                "category": "skill",
+                "description": ro_entry.description,
+                "version": ro_entry.version,
+                "config": {
+                    "required_scope": ro_entry.required_scope,
+                    "tags": list(ro_entry.tags),
+                    "autonomy": ro_entry.autonomy,
+                    "markdown_doc": LEGACY_ORIGIN_RESUME_OPTIMIZATION_DOC,
+                },
+            },
+            headers=ro_headers,
+        )
+        assert ro_res.status_code == 201, ro_res.text
+        ro_body = ro_res.json()
+        assert "markdown_doc" not in ro_body["config"]
+
+        db_session.expire_all()
+        ro_row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == uuid.UUID(ro_body["id"]))
+        )
+        assert ro_row is not None
+        assert "markdown_doc" not in ro_row.config
+        assert ro_row.config["autonomy"] == ro_entry.autonomy
+
+        ro_listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=ro_headers
+        )
+        assert ro_listing.status_code == 200
+        ro_item = next(i for i in ro_listing.json() if i["name"] == "resume-optimization")
+        assert ro_item["installed"] is True
+        assert ro_item["markdown_doc"] == ro_entry.markdown_doc
+        assert ro_item["trust_class"] == "core_trusted"
+
+    async def test_patch_bundled_skill_preserves_custom_edit_and_unrelated_patches(
+        self, client: AsyncClient, db_session
+    ):
+        entry = get_catalog_entry("resume-quantifier")
+        assert entry is not None
+
+        headers, _ = await _signup_workspace(client, "patch-norm")
+        cap_id = await _create_skill(
+            client,
+            headers,
+            "resume-quantifier",
+            {
+                "required_scope": entry.required_scope,
+                "autonomy": entry.autonomy,
+            },
+        )
+        cap_uuid = uuid.UUID(cap_id)
+
+        custom_doc = f"{entry.markdown_doc}\nCustom workspace rule."
+        custom_patch = await client.patch(
+            f"/api/v1/capabilities/{cap_id}",
+            json={"config": {"markdown_doc": custom_doc}},
+            headers=headers,
+        )
+        assert custom_patch.status_code == 200, custom_patch.text
+        assert custom_patch.json()["config"]["markdown_doc"] == custom_doc
+
+        db_session.expire_all()
+        row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == cap_uuid)
+        )
+        assert row is not None
+        assert row.config["markdown_doc"] == custom_doc
+
+        listing = await client.get(
+            "/api/v1/capabilities?category=skill&include_catalog=true", headers=headers
+        )
+        assert listing.status_code == 200
+        item = next(i for i in listing.json() if i["name"] == "resume-quantifier")
+        assert item["markdown_doc"] == custom_doc
+        assert item["trust_class"] == "community"
+
+        disable_patch = await client.patch(
+            f"/api/v1/capabilities/{cap_id}",
+            json={"enabled": False},
+            headers=headers,
+        )
+        assert disable_patch.status_code == 200, disable_patch.text
+        assert disable_patch.json()["enabled"] is False
+        db_session.expire_all()
+        row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == cap_uuid)
+        )
+        assert row is not None
+        assert row.config["markdown_doc"] == custom_doc
+
+        autonomy_patch = await client.patch(
+            f"/api/v1/capabilities/{cap_id}",
+            json={"autonomy": "approval_required"},
+            headers=headers,
+        )
+        assert autonomy_patch.status_code == 200, autonomy_patch.text
+        assert autonomy_patch.json()["config"]["autonomy"] == "approval_required"
+        db_session.expire_all()
+        row = await db_session.scalar(
+            select(WorkspaceCapability).where(WorkspaceCapability.id == cap_uuid)
+        )
+        assert row is not None
+        assert row.config["markdown_doc"] == custom_doc
+        assert row.config["autonomy"] == "approval_required"
+
+        for reset_value in (
+            entry.markdown_doc,
+            LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC,
+            None,
+            "   \n\t ",
+        ):
+            re_custom = await client.patch(
+                f"/api/v1/capabilities/{cap_id}",
+                json={"config": {"markdown_doc": custom_doc}},
+                headers=headers,
+            )
+            assert re_custom.status_code == 200, re_custom.text
+
+            reset_patch = await client.patch(
+                f"/api/v1/capabilities/{cap_id}",
+                json={"config": {"markdown_doc": reset_value}},
+                headers=headers,
+            )
+            assert reset_patch.status_code == 200, reset_patch.text
+            assert "markdown_doc" not in reset_patch.json()["config"]
+            assert reset_patch.json()["config"]["autonomy"] == "approval_required"
+
+            db_session.expire_all()
+            row = await db_session.scalar(
+                select(WorkspaceCapability).where(WorkspaceCapability.id == cap_uuid)
+            )
+            assert row is not None
+            assert "markdown_doc" not in row.config
+            assert row.config["autonomy"] == "approval_required"
+
+            reset_listing = await client.get(
+                "/api/v1/capabilities?category=skill&include_catalog=true", headers=headers
+            )
+            assert reset_listing.status_code == 200
+            reset_item = next(
+                i for i in reset_listing.json() if i["name"] == "resume-quantifier"
+            )
+            assert reset_item["markdown_doc"] == entry.markdown_doc
+            assert reset_item["trust_class"] == "core_trusted"
 
 
 class TestCrossWorkspaceNegativeControl:

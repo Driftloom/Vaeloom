@@ -34,6 +34,7 @@ from ..services.skill_catalog_service import (
     get_catalog_entry,
     is_bundled_skill,
     list_catalog,
+    normalize_bundled_skill_config,
     resolve_skill_markdown,
     tool_scope_vocabulary,
 )
@@ -1404,6 +1405,11 @@ async def create_capability(
             tid = uuid.UUID(str(tenant_id))
 
     _validate_config_claims(category, payload.config)
+    config_to_store = (
+        normalize_bundled_skill_config(name, payload.config)
+        if category == "skill"
+        else payload.config
+    )
 
     cap = WorkspaceCapability(
         id=uuid.uuid4(),
@@ -1418,7 +1424,7 @@ async def create_capability(
         author=payload.author or (current_user.get("name") or current_user.get("email") or "Workspace Member"),
         type=payload.type,
         runtime=payload.runtime,
-        config=payload.config,
+        config=config_to_store,
     )
 
     # A row for a name that a built-in tool already owns is a POLICY row, not a
@@ -1686,6 +1692,8 @@ async def update_capability(
     if config_patch:
         merged_cfg = dict(cap.config or {})
         merged_cfg.update(config_patch)
+        if cap.category == "skill" and "markdown_doc" in config_patch:
+            merged_cfg = normalize_bundled_skill_config(cap.name, merged_cfg)
         cap.config = merged_cfg
 
     await db.commit()
