@@ -1,3 +1,4 @@
+import hashlib
 import uuid
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from sqlalchemy import select, update
 from api.config import settings
 from api.models.schema import WorkspaceCapability
 from api.services.skill_catalog_service import (
+    CATALOG_BY_NAME,
     CATALOG_BY_SLUG,
     LEGACY_BUNDLED_DOC_SHA256S,
     SKILL_CATALOG,
@@ -70,6 +72,40 @@ LEGACY_ORIGIN_RESUME_OPTIMIZATION_DOC = (
     "Use when requests contain: resume optimization, bullet rewrite, xyz formula, improve resume bullets, or quantify achievements.\n\n"
     "## Output Contract\n"
     "Produce a structured markdown transformation package with Bullet-by-Bullet Comparison Table, Metric Discovery Open Questions, Power Verb Diversity Audit, and Recruiter Readability Scorecard. Scope for this skill is `memory.read`.\n"
+)
+
+LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC = (
+    "# Resume Bullet Optimization\n\n"
+    "## Mission\n"
+    "Transform passive job task descriptions into quantified, high-impact accomplishment bullets that highlight candidate engineering ownership and business outcomes without exaggerating achievements.\n\n"
+    "## Operating Rules\n"
+    "1. Ingest raw experience bullets and evaluate each against the Google XYZ formula: Accomplished [X], as measured by [Y], by doing [Z].\n"
+    '2. Replace passive verbs and duty descriptions ("responsible for", "helped with") with decisive leadership and engineering power verbs (Architected, Spearheaded, Refactored, Streamlined).\n'
+    "3. Extract and amplify verifiable quantitative metrics (throughput, latency, error reduction, revenue, cost savings, user scale) for every project bullet.\n"
+    "4. Align rewritten bullets directly with target job description competencies while preserving 100% factual accuracy from the candidate's actual work history.\n"
+    "5. Prevent keyword stuffing by integrating technical competencies naturally into execution context rather than appending isolated keyword lists.\n"
+    "6. Provide side-by-side Before vs. After comparisons with an Impact Delta rating explaining why the revision elevates candidate competitiveness.\n\n"
+    "## Triggers\n"
+    "Use when the request contains optimize resume, tailor bullets, xyz formula, or rewrite bullet.\n\n"
+    "## Output Contract\n"
+    "Markdown table contrasting original bullets with optimized XYZ revisions, accompanied by metric explanations, power verb improvements, and estimated impact gain. Scope for this skill is `memory.read`.\n"
+)
+
+LEGACY_WEB_SEED_CAREER_COACHING_DOC = (
+    "# Career Coaching & Strategy\n\n"
+    "## Mission\n"
+    "Guide candidates through strategic career trajectory modeling, milestone planning, promotion readiness assessments, and interview behavioral preparation anchored on objective market standards.\n\n"
+    "## Operating Rules\n"
+    "1. Ingest verified candidate career history, project artifacts, and target role level (e.g., L4 to L6, IC to Staff) from workspace memory.\n"
+    "2. Benchmark career competencies against industry engineering ladders, identifying critical technical, execution, and leadership gaps.\n"
+    "3. Formulate structured 30-60-90 day milestone roadmaps with measurable deliverables to substantiate readiness for target promotions or transitions.\n"
+    "4. Convert candidate experience highlights into high-impact STAR (Situation, Task, Action, Result) narratives suitable for senior behavioral screens.\n"
+    "5. Provide actionable executive presence guidance, communication framing, and cross-functional influence strategies.\n"
+    "6. Anchor all compensation expectations and level recommendations on empirical market percentiles (Levels.fyi, Blind) rather than arbitrary estimations.\n\n"
+    "## Triggers\n"
+    "Use when the request contains career coaching, career strategy, promotion readiness, or career path.\n\n"
+    "## Output Contract\n"
+    "Markdown analysis detailing candidate current-vs-target leveling matrix, identified skill gaps with priority rankings, 90-day execution milestones, and behavioral talking points. Scope for this skill is `memory.read`.\n"
 )
 
 VALID_SKILL_DOC = """# Contract Reviewer
@@ -435,6 +471,144 @@ class TestCatalogIntegrity:
         custom_cfg = {**base_meta, "markdown_doc": f"{rq_entry.markdown_doc}\nCustom rule."}
         assert normalize_bundled_skill_config("resume-quantifier", custom_cfg) == custom_cfg
         assert normalize_bundled_skill_config("resume-quantifier", None) == {}
+
+    def test_legacy_bundled_doc_sha256s_covers_all_28_slugs_and_known_digests(self):
+        def _sha(doc: str) -> str:
+            normalized = doc.replace("\r\n", "\n").replace("\r", "\n").strip()
+            return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+        assert len(SKILL_CATALOG) == 28
+        assert set(LEGACY_BUNDLED_DOC_SHA256S.keys()) == {e.slug for e in SKILL_CATALOG}
+        for entry in SKILL_CATALOG:
+            digests = LEGACY_BUNDLED_DOC_SHA256S[entry.slug]
+            assert isinstance(digests, frozenset)
+            assert _sha(entry.markdown_doc) in digests, entry.slug
+            assert all(len(d) == 64 for d in digests), entry.slug
+
+        assert _sha(LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC) == (
+            "60ce5d3e4233d6266117adfd33b4a83d01aa8fb1fe24ccd222da8cdc7aa662f0"
+        )
+        assert _sha(LEGACY_WEB_SEED_CAREER_COACHING_DOC) == (
+            "4165de665998c56d98e54e476c2793d0bf55da0a9db5606e1d745c691a4a5dba"
+        )
+
+        assert {
+            "7fba9c8fea143330b7727f9772f3da2d9be156b6d742dcc8a7f3fd7ea2065a3a",
+            "d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe",
+            "60ce5d3e4233d6266117adfd33b4a83d01aa8fb1fe24ccd222da8cdc7aa662f0",
+        } <= LEGACY_BUNDLED_DOC_SHA256S["resume-optimization"]
+        assert {
+            "640e898529f6e60774a62b350163f7229f61758faf97ffc14aec2147f430fb7a",
+            "4165de665998c56d98e54e476c2793d0bf55da0a9db5606e1d745c691a4a5dba",
+        } <= LEGACY_BUNDLED_DOC_SHA256S["career-coaching"]
+        assert {
+            "a4e2037de7c51c9354799033699e1749019fd93e48e4f4e810fd76f1c803f228",
+            "930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a",
+        } <= LEGACY_BUNDLED_DOC_SHA256S["resume-quantifier"]
+        assert {
+            "2fc87cf5296eed980e1659d6a0fa0cd46fe349b2285ac185aabaaac9307d070d",
+            "345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e",
+        } <= LEGACY_BUNDLED_DOC_SHA256S["resume-bullet-writer"]
+
+    def test_resolve_skill_markdown_resolves_web_fallback_seed_documents(self):
+        for slug, seed_doc in (
+            ("resume-optimization", LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC),
+            ("career-coaching", LEGACY_WEB_SEED_CAREER_COACHING_DOC),
+        ):
+            entry = get_catalog_entry(slug)
+            assert entry is not None
+
+            resolved, is_authored = resolve_skill_markdown(slug, {"markdown_doc": seed_doc})
+            assert resolved == entry.markdown_doc
+            assert is_authored is False
+
+            padded = f" \r\n{seed_doc.replace(chr(10), chr(13) + chr(10))}\r\n "
+            resolved_padded, is_authored_padded = resolve_skill_markdown(
+                slug, {"markdown_doc": padded}
+            )
+            assert resolved_padded == entry.markdown_doc
+            assert is_authored_padded is False
+
+            edited = f"{seed_doc}!"
+            assert resolve_skill_markdown(slug, {"markdown_doc": edited}) == (edited, True)
+
+    def test_resolve_skill_markdown_handles_simulated_future_catalog_evolution(self, monkeypatch):
+        cc_baseline = CATALOG_BY_SLUG["career-coaching"]
+        rq_baseline = CATALOG_BY_SLUG["resume-quantifier"]
+
+        cc_vnext_doc = f"{cc_baseline.markdown_doc}\n## Simulated vNext\nCareer rubric vNext."
+        rq_vnext_doc = f"{rq_baseline.markdown_doc}\n## Simulated vNext\nQuantifier rubric vNext."
+
+        cc_vnext = cc_baseline.model_copy(update={"markdown_doc": cc_vnext_doc, "version": "9.9.0"})
+        rq_vnext = rq_baseline.model_copy(update={"markdown_doc": rq_vnext_doc, "version": "9.9.0"})
+
+        monkeypatch.setitem(CATALOG_BY_SLUG, "career-coaching", cc_vnext)
+        monkeypatch.setitem(CATALOG_BY_NAME, cc_baseline.name, cc_vnext)
+        monkeypatch.setitem(CATALOG_BY_SLUG, "resume-quantifier", rq_vnext)
+        monkeypatch.setitem(CATALOG_BY_NAME, rq_baseline.name, rq_vnext)
+
+        # Career coaching: PR #122 baseline (640e8985...), web fallback (4165de66...), and omitted-doc row
+        for stored_cfg in (
+            {"markdown_doc": cc_baseline.markdown_doc},
+            {"markdown_doc": LEGACY_WEB_SEED_CAREER_COACHING_DOC},
+            {},
+        ):
+            assert resolve_skill_markdown("career-coaching", stored_cfg) == (cc_vnext_doc, False)
+
+        # 1-char edit remains preserved as workspace-authored
+        cc_edit = f"{cc_baseline.markdown_doc}!"
+        assert resolve_skill_markdown("career-coaching", {"markdown_doc": cc_edit}) == (
+            cc_edit,
+            True,
+        )
+
+        # Resume quantifier: PR #122 baseline (a4e2037d...), legacy origin (930cfeee...), and omitted-doc row
+        for stored_cfg in (
+            {"markdown_doc": rq_baseline.markdown_doc},
+            {"markdown_doc": LEGACY_ORIGIN_RESUME_QUANTIFIER_DOC},
+            {},
+        ):
+            assert resolve_skill_markdown("resume-quantifier", stored_cfg) == (rq_vnext_doc, False)
+
+        rq_edit = f"{rq_baseline.markdown_doc}!"
+        assert resolve_skill_markdown("resume-quantifier", {"markdown_doc": rq_edit}) == (
+            rq_edit,
+            True,
+        )
+
+    def test_normalize_bundled_skill_config_non_mutation_and_unknown_slug_passthrough(self):
+        ro_meta = {
+            "required_scope": "memory.read",
+            "tags": ["Resume"],
+            "autonomy": "suggest",
+        }
+        original_ro = {**ro_meta, "markdown_doc": LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC}
+        snapshot_ro = dict(original_ro)
+        normalized_ro = normalize_bundled_skill_config("resume-optimization", original_ro)
+        assert normalized_ro == ro_meta
+        assert original_ro == snapshot_ro
+
+        cc_original = {**ro_meta, "markdown_doc": LEGACY_WEB_SEED_CAREER_COACHING_DOC}
+        cc_snapshot = dict(cc_original)
+        assert normalize_bundled_skill_config("career-coaching", cc_original) == ro_meta
+        assert cc_original == cc_snapshot
+
+        custom_cfg = {**ro_meta, "markdown_doc": "# Custom rule\n"}
+        custom_snapshot = dict(custom_cfg)
+        custom_result = normalize_bundled_skill_config("career-coaching", custom_cfg)
+        assert custom_result == custom_cfg
+        assert custom_result is not custom_cfg
+        assert custom_cfg == custom_snapshot
+
+        for non_bundled_cfg in (
+            {"required_scope": "memory.read", "markdown_doc": "# Local\n"},
+            {"required_scope": "memory.read", "markdown_doc": "   "},
+        ):
+            before = dict(non_bundled_cfg)
+            res = normalize_bundled_skill_config("nonexistent-custom-skill", non_bundled_cfg)
+            assert res == non_bundled_cfg
+            assert res is not non_bundled_cfg
+            assert non_bundled_cfg == before
 
 
 class TestSkillValidator:

@@ -1180,15 +1180,134 @@ def is_bundled_skill(name: str) -> bool:
     return (name or "").strip() in CATALOG_BY_NAME
 
 
+# Normalized SHA-256 digests across all 28 bundled skills (41 digests total):
+# covers every historical `origin/master` `SKILL_CATALOG` revision, all web
+# `SEED_CAPABILITIES` fallback documents, and all 28 PR #122 baseline catalog
+# digests so unedited pre-PR #122 DB installs inherit updates now and across
+# future catalog changes.
+#
+# All new installs created from PR #122 onward omit `config["markdown_doc"]` on
+# write (`useSkillActions.install()` + `normalize_bundled_skill_config()`), so
+# future installs inherit automatically without digest updates; future catalog
+# edits that change a `SKILL_CATALOG[slug].markdown_doc` retain superseded
+# digests here if raw or bypassed DB rows still store them.
 LEGACY_BUNDLED_DOC_SHA256S: dict[str, frozenset[str]] = {
-    "resume-quantifier": frozenset(
-        {"930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a"}
+    "ats-resume-builder": frozenset(
+        {
+            "ca392cfe90afc2a406ce42f8349621fba7671c876cfb699f710cb9c5aec14204",
+            "7ee6081a62737ba354bb462dbeff2d18bb46b7d04d6178ef0546a6ead40be54a",
+            "025e61822125883b6f9bdffb9f12eda521aadf27111b2972ed60ea98e7e5801c",
+            "15b0ff71b3752c52870f9bf4ec58e32d4e3fc792409ef05623700d7eff0281d6",
+        }
     ),
-    "resume-bullet-writer": frozenset(
-        {"345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e"}
+    "career-coaching": frozenset(
+        {
+            "640e898529f6e60774a62b350163f7229f61758faf97ffc14aec2147f430fb7a",
+            "4165de665998c56d98e54e476c2793d0bf55da0a9db5606e1d745c691a4a5dba",
+        }
+    ),
+    "ats-audit": frozenset(
+        {
+            "c678646c27f1d38f7b2480c21d2867bd75b0e91f8152ec6f347a7e43a75c6608",
+            "fc0a13f3b9d25850053fdb011716c529ce26162ddcc8a100fcc1776448146e16",
+        }
     ),
     "resume-optimization": frozenset(
-        {"d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe"}
+        {
+            "7fba9c8fea143330b7727f9772f3da2d9be156b6d742dcc8a7f3fd7ea2065a3a",
+            "d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe",
+            "60ce5d3e4233d6266117adfd33b4a83d01aa8fb1fe24ccd222da8cdc7aa662f0",
+        }
+    ),
+    "job-discovery-radar": frozenset(
+        {
+            "8f0f3541556d39da843090fcfd21b327f881588584968abbc9796d033d84df44",
+            "57621427b422419e592f7d72ab66d72f1e95ea0ba591e738811d6ac0ac4559ca",
+        }
+    ),
+    "cover-letter-architect": frozenset(
+        {
+            "11421e0655c04f61326a5a7a3d0a3b6cd9827b762efa0b9c59447ab00d7366a9",
+            "d819bbd685ad34d452147b7729980883091bb0e962bb411c94408e117d4d9ec0",
+        }
+    ),
+    "star-interview-prep": frozenset(
+        {
+            "f5f76cd9e21f48e39b39015b6ca28e7144dbcc11b0d38f4beca80cbcdb9c7e2d",
+            "1228de8a99107be1b14000453a6bd7647a8463569fce8665b79eb1c41bba4ad8",
+        }
+    ),
+    "salary-negotiation-playbook": frozenset(
+        {
+            "cadeaa4b2d526a8cdf0eef949d49ef3a79d0b6221c3bb76c1c07d6ea019ea93b",
+            "5ca07e9159259a58bb8359d77d90c82c66c73cd439af8d0900c636a357fee58e",
+        }
+    ),
+    "linkedin-profile-optimizer": frozenset(
+        {"433495789463ccb8f76a2d37ac88fc23607003ef6e4c66914d58faecccf72323"}
+    ),
+    "linkedin-interviewer": frozenset(
+        {"11292de84ac5455996a604d2d0ecb5a53d4d399dffa16057226415f83141dfac"}
+    ),
+    "linkedin-humanizer": frozenset(
+        {"d58f92417fe9db5d9d9bf2d17fe710d63f604e4c128253ed0563247bbb439e4c"}
+    ),
+    "linkedin-post-writer": frozenset(
+        {"03f1cf5300b4e74644622c019d532ae6877dffd5d2a90dcd996352a0e4f64315"}
+    ),
+    "academic-cv-builder": frozenset(
+        {"9c176bb6d06e4c640aa3e239808adf3d388265ad665d537ae5c2b6b6ad659012"}
+    ),
+    "application-form-filler": frozenset(
+        {"534fadeb1e38d5ab7055c0b9f072c3a2f03dd21b386487efb0d0c4a9c987fb6b"}
+    ),
+    "career-changer-translator": frozenset(
+        {"daf48599b19b6b36a11207dc1e76e8497520476cbcaeb8318201f9d8ab6c08f0"}
+    ),
+    "cold-email-writer": frozenset(
+        {"8f4e48cc5ed95274cb7a19c1ce846c1c814c5229c246287370915d3e4ab76f81"}
+    ),
+    "creative-portfolio-resume": frozenset(
+        {"151f64863b6d1fd830d4b138404a52bf0a3f613105edc1f83b36d3c252ec296b"}
+    ),
+    "executive-resume-writer": frozenset(
+        {"e9f36d10d259e15bc3dcc9b5b36a4230e1b7b4606b3d1ee1d6d18c50ed577949"}
+    ),
+    "job-description-analyzer": frozenset(
+        {"5de59a3d75d07b060cd6d3971f128760ae842e7b2e41a4d1a67e5f48854a5c3e"}
+    ),
+    "offer-comparison-analyzer": frozenset(
+        {"e6e7ef7af1d5f837bd6096c0a622a63829410b46646864c65884a44e1bb63c7c"}
+    ),
+    "portfolio-case-study-writer": frozenset(
+        {"b3635b18683eead4e6e853a89646cab75b019e1bba62b9a3a1205095f14c3b7e"}
+    ),
+    "reference-list-builder": frozenset(
+        {"ccf7dc4960c2ca326eb7406e22056378e630b4aace7db012747d4ed636e9e19b"}
+    ),
+    "resume-quantifier": frozenset(
+        {
+            "a4e2037de7c51c9354799033699e1749019fd93e48e4f4e810fd76f1c803f228",
+            "930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a",
+        }
+    ),
+    "resume-bullet-writer": frozenset(
+        {
+            "2fc87cf5296eed980e1659d6a0fa0cd46fe349b2285ac185aabaaac9307d070d",
+            "345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e",
+        }
+    ),
+    "resume-tailor": frozenset(
+        {"9b55ce36bf5100736f164c9d5c8cb1337f5cd6d8df3ab7fab1275c8e246e1bd9"}
+    ),
+    "resume-version-manager": frozenset(
+        {"173bbdc036d68241de3e30ec8561a935fe148beb74fb7336981b1cc40949c239"}
+    ),
+    "tech-resume-optimizer": frozenset(
+        {"62e8b8259f7e8f89b2dafb98a0367898175b5da593505e8216e80c3c0c8fd4b0"}
+    ),
+    "interview-prep-generator": frozenset(
+        {"f6f790a577bba75838bb6a42a6fb6277b4cb8c61936b2ef5a5d20e2843a38443"}
     ),
 }
 

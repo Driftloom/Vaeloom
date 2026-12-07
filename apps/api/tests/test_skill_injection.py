@@ -306,6 +306,106 @@ async def test_customized_legacy_bundled_install_preserves_workspace_edit(
     assert "Workspace Custom Rule" in skills[0].markdown_doc
 
 
+LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC = (
+    "# Resume Bullet Optimization\n\n"
+    "## Mission\n"
+    "Transform passive job task descriptions into quantified, high-impact accomplishment bullets that highlight candidate engineering ownership and business outcomes without exaggerating achievements.\n\n"
+    "## Operating Rules\n"
+    "1. Ingest raw experience bullets and evaluate each against the Google XYZ formula: Accomplished [X], as measured by [Y], by doing [Z].\n"
+    '2. Replace passive verbs and duty descriptions ("responsible for", "helped with") with decisive leadership and engineering power verbs (Architected, Spearheaded, Refactored, Streamlined).\n'
+    "3. Extract and amplify verifiable quantitative metrics (throughput, latency, error reduction, revenue, cost savings, user scale) for every project bullet.\n"
+    "4. Align rewritten bullets directly with target job description competencies while preserving 100% factual accuracy from the candidate's actual work history.\n"
+    "5. Prevent keyword stuffing by integrating technical competencies naturally into execution context rather than appending isolated keyword lists.\n"
+    "6. Provide side-by-side Before vs. After comparisons with an Impact Delta rating explaining why the revision elevates candidate competitiveness.\n\n"
+    "## Triggers\n"
+    "Use when the request contains optimize resume, tailor bullets, xyz formula, or rewrite bullet.\n\n"
+    "## Output Contract\n"
+    "Markdown table contrasting original bullets with optimized XYZ revisions, accompanied by metric explanations, power verb improvements, and estimated impact gain. Scope for this skill is `memory.read`.\n"
+)
+
+LEGACY_WEB_SEED_CAREER_COACHING_DOC = (
+    "# Career Coaching & Strategy\n\n"
+    "## Mission\n"
+    "Guide candidates through strategic career trajectory modeling, milestone planning, promotion readiness assessments, and interview behavioral preparation anchored on objective market standards.\n\n"
+    "## Operating Rules\n"
+    "1. Ingest verified candidate career history, project artifacts, and target role level (e.g., L4 to L6, IC to Staff) from workspace memory.\n"
+    "2. Benchmark career competencies against industry engineering ladders, identifying critical technical, execution, and leadership gaps.\n"
+    "3. Formulate structured 30-60-90 day milestone roadmaps with measurable deliverables to substantiate readiness for target promotions or transitions.\n"
+    "4. Convert candidate experience highlights into high-impact STAR (Situation, Task, Action, Result) narratives suitable for senior behavioral screens.\n"
+    "5. Provide actionable executive presence guidance, communication framing, and cross-functional influence strategies.\n"
+    "6. Anchor all compensation expectations and level recommendations on empirical market percentiles (Levels.fyi, Blind) rather than arbitrary estimations.\n\n"
+    "## Triggers\n"
+    "Use when the request contains career coaching, career strategy, promotion readiness, or career path.\n\n"
+    "## Output Contract\n"
+    "Markdown analysis detailing candidate current-vs-target leveling matrix, identified skill gaps with priority rankings, 90-day execution milestones, and behavioral talking points. Scope for this skill is `memory.read`.\n"
+)
+
+
+@pytest.mark.asyncio
+async def test_web_fallback_bundled_installs_resolve_to_live_catalog_and_core_trusted(
+    db_session: AsyncSession,
+):
+    from api.services.skill_catalog_service import get_catalog_entry
+
+    ro_catalog = get_catalog_entry("resume-optimization")
+    cc_catalog = get_catalog_entry("career-coaching")
+    assert ro_catalog is not None
+    assert cc_catalog is not None
+
+    assert (
+        hashlib.sha256(
+            LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC.replace("\r\n", "\n").strip().encode("utf-8")
+        ).hexdigest()
+        == "60ce5d3e4233d6266117adfd33b4a83d01aa8fb1fe24ccd222da8cdc7aa662f0"
+    )
+    assert (
+        hashlib.sha256(
+            LEGACY_WEB_SEED_CAREER_COACHING_DOC.replace("\r\n", "\n").strip().encode("utf-8")
+        ).hexdigest()
+        == "4165de665998c56d98e54e476c2793d0bf55da0a9db5606e1d745c691a4a5dba"
+    )
+
+    ws = await _workspace(db_session)
+    await _skill(
+        db_session,
+        ws,
+        "resume-optimization",
+        config={"markdown_doc": LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC},
+    )
+    await _skill(
+        db_session,
+        ws,
+        "career-coaching",
+        config={"markdown_doc": LEGACY_WEB_SEED_CAREER_COACHING_DOC},
+    )
+
+    skills = {s.name: s for s in await enabled_skills(db_session, ws)}
+    assert set(skills.keys()) == {"resume-optimization", "career-coaching"}
+
+    assert skills["resume-optimization"].markdown_doc == ro_catalog.markdown_doc
+    assert skills["resume-optimization"].source == "catalog"
+    assert skills["resume-optimization"].trust_class == "core_trusted"
+
+    assert skills["career-coaching"].markdown_doc == cc_catalog.markdown_doc
+    assert skills["career-coaching"].source == "catalog"
+    assert skills["career-coaching"].trust_class == "core_trusted"
+
+    # A 1-char edit to a web-fallback document remains workspace-authored
+    edited_ws = await _workspace(db_session)
+    edited_ro = f"{LEGACY_WEB_SEED_RESUME_OPTIMIZATION_DOC}!"
+    await _skill(
+        db_session,
+        edited_ws,
+        "resume-optimization",
+        config={"markdown_doc": edited_ro},
+    )
+    edited_skills = await enabled_skills(db_session, edited_ws)
+    assert len(edited_skills) == 1
+    assert edited_skills[0].markdown_doc == edited_ro
+    assert edited_skills[0].source == "workspace"
+    assert edited_skills[0].trust_class == "community"
+
+
 @pytest.mark.asyncio
 async def test_comma_string_triggers_are_coerced(db_session: AsyncSession):
     """routers.agents._as_list accepts a comma string; same coercion here."""

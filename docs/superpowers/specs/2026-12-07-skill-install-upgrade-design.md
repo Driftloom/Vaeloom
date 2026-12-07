@@ -14,9 +14,9 @@ Because of that precedence without version tracking, existing workspace installs
 
 **Success criteria and constraints:**
 
-1. Unchanged legacy installs of `resume-quantifier`, `resume-bullet-writer`, and `resume-optimization` automatically resolve to current `SKILL_CATALOG` instructions (`trust_class = "core_trusted"`, `source = "catalog"`).
+1. Unchanged pre-PR #122 workspace installs across all `28` bundled skills—whether stored from `origin/master` `SKILL_CATALOG` commits, web `SEED_CAPABILITIES` fallback documents (including `60ce5d3e...` for `resume-optimization`), or PR #122 catalog baseline digests—automatically resolve to live `SKILL_CATALOG` instructions (`trust_class = "core_trusted"`, `source = "catalog"`) now and across future catalog changes via the `41` digests recorded in `LEGACY_BUNDLED_DOC_SHA256S`.
 2. Workspaces that customized any skill document (even by one character) retain their exact workspace-authored instructions (`trust_class = "community"`, `source = "workspace"`).
-3. Future web and API installs of bundled catalog skills inherit live catalog updates cleanly until a user saves custom edits.
+3. All new bundled installs created from PR #122 onward omit `config["markdown_doc"]` on write (`useSkillActions.install()` + `normalize_bundled_skill_config()`), so future installs inherit live catalog updates dynamically without digest maintenance until a user saves custom edits; future catalog PRs retain superseded digests in `LEGACY_BUNDLED_DOC_SHA256S` when modifying bundled `SKILL_CATALOG` text if raw or bypassed DB rows exist.
 4. No Alembic migration (`0071+`) is added, avoiding revision collisions with in-flight local `master` migrations (`0071`–`0078`).
 5. Keep `SKILL_CATALOG` aligned (`28` skills) with `Driftloom/vaeloom-skills` cross-repo fidelity checks (`0` failures).
 
@@ -40,10 +40,10 @@ flowchart TD
 Add a normalization helper and immutable historical digest map in `apps/api/src/api/services/skill_catalog_service.py`:
 
 - `_normalize_skill_doc_sha256(doc: str) -> str`: Normalizes `\r\n` and `\r` to `\n`, strips leading/trailing whitespace, and computes lowercase hex SHA-256.
-- `LEGACY_BUNDLED_DOC_SHA256S: dict[str, frozenset[str]]`: Holds exact digests extracted from `origin/master` commit history for all superseded bundled versions of the three updated resume skills:
-  - `resume-quantifier`: `930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a`
-  - `resume-bullet-writer`: `345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e`
-  - `resume-optimization`: `d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe`
+- `LEGACY_BUNDLED_DOC_SHA256S: dict[str, frozenset[str]]`: Records all `41` normalized SHA-256 digests across all `28` bundled skills (`origin/master` `SKILL_CATALOG` commits, web `SEED_CAPABILITIES` fallback documents including `60ce5d3e4233d6266117adfd33b4a83d01aa8fb1fe24ccd222da8cdc7aa662f0` for `resume-optimization`, and the PR #122 catalog baseline digests), so unedited pre-PR #122 workspace installs across all `28` bundled skills inherit live catalog updates now and across future catalog changes. All new bundled installs created from PR #122 onward omit `config["markdown_doc"]` on write (`useSkillActions.install()` + `normalize_bundled_skill_config()`), so future installs inherit dynamically without digest maintenance; future catalog PRs retain superseded digests in `LEGACY_BUNDLED_DOC_SHA256S` when modifying bundled `SKILL_CATALOG` text if raw or bypassed DB rows exist. Representative superseded/baseline digests for the updated resume skills:
+  - `resume-quantifier`: `930cfeee844fa36e1e274d99be85205add51832f848188dc14f7d6fb76d1710a` (`origin/master`), `a4e2037de7c51c9354799033699e1749019fd93e48e4f4e810fd76f1c803f228` (PR #122 baseline)
+  - `resume-bullet-writer`: `345e8271d169bc6455787a6434a88ca0833ffc0a13b8d31d475860be3750bf4e` (`origin/master`), `2fc87cf5296eed980e1659d6a0fa0cd46fe349b2285ac185aabaaac9307d070d` (PR #122 baseline)
+  - `resume-optimization`: `d1bf70e50794a9e85b81b0e08b9c7866497970fa2f94f5a06c726cce6af76abe` (`origin/master`), `60ce5d3e4233d6266117adfd33b4a83d01aa8fb1fe24ccd222da8cdc7aa662f0` (web `SEED_CAPABILITIES` fallback), `7fba9c8fea143330b7727f9772f3da2d9be156b6d742dcc8a7f3fd7ea2065a3a` (PR #122 baseline)
 - `resolve_skill_markdown(name: str, config: dict[str, Any] | None) -> tuple[str, bool]`:
   - Coerces `config` safely to `dict` and reads `markdown_doc` only if it is a non-empty stripped `str`.
   - Looks up `catalog = get_catalog_entry(name)`.
@@ -60,7 +60,7 @@ Replace duplicated inline `config.get("markdown_doc") or catalog.markdown_doc` l
 
 - **`skill_injection.py` (`_resolve`)**: Resolves `(markdown_doc, is_workspace_authored) = resolve_skill_markdown(row.name, config)`. When `not trust_class`, applies `catalog.trust_class` if `catalog and not is_workspace_authored` else `WORKSPACE_AUTHORED_TRUST`. Sets `source = "workspace" if is_workspace_authored else ("catalog" if catalog else "workspace")`.
 - **`routers/capabilities.py` (`_effective_trust_class`, `_to_list_item`, `test_capability`)**: Uses `resolve_skill_markdown(c.name, config)` so `GET /capabilities?category=skill&include_catalog=true` and `POST /capabilities/{id}/test` report the exact same `markdown_doc` and `trust_class` as runtime injection.
-- **`routers/agents.py` (`test_capability`)**: Replaces inline lookup at line 363 with `resolve_skill_markdown(cap_name, config)[0]`.
+- **`routers/agents.py` (`test_capability`)**: Unpacks `(markdown_doc, is_workspace_authored) = resolve_skill_markdown(cap_name, config)` so `result_data["source"]` reports `"workspace"` when customized and `"catalog"` when unedited (falling back to `"workspace"` for uncatalogued installed rows or `"none"` when neither installed nor in the catalog).
 - **`_serialize_cap` (`GET /capabilities/{cap_id}`)**: Continues returning raw stored DB `CapabilityResponse` fields unchanged (`frontend skills pages consume GET /capabilities?category=skill&include_catalog=true` -> `_to_list_item`, with zero callers of `capabilitiesApi.get`).
 
 ### 2.3 Install & Edit Write Alignment
@@ -77,7 +77,7 @@ Replace duplicated inline `config.get("markdown_doc") or catalog.markdown_doc` l
 
 - **Missing or malformed `config`:** `None`, non-dict values, non-string `markdown_doc`, and whitespace-only strings never raise exceptions; all normalize safely to empty/`is_workspace_authored = False`.
 - **Cross-platform newlines:** `\r\n` normalization ensures Windows and Linux DB records match legacy catalog SHA-256 digests consistently.
-- **Explicit security labels:** Explicit `config["trust_class"]` values and workspace-authored docs keep existing `community` quarantine rules (`never elevated to core_trusted`).
+- **Explicit security labels:** Explicit `config["trust_class"]` overrides are preserved verbatim on both catalog and workspace rows (matching existing Vaeloom runtime behavior in `skill_injection.py`, `capabilities.py`, and integration tests); whenever `config["trust_class"]` is omitted, workspace-authored docs default to `"community"` (never auto-elevated to catalog `"core_trusted"`).
 - **Non-markdown patches:** Toggling `enabled`, updating `autonomy`, or editing `required_scope` leaves unrelated `config["markdown_doc"]` entries intact.
 
 ## 4. Verification Strategy
