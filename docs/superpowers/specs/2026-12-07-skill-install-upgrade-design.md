@@ -8,7 +8,7 @@ Installing a bundled catalog skill from the Vaeloom web UI previously copied `ma
 
 - [skill_injection.py](../../../apps/api/src/api/services/skill_injection.py) (`_resolve`)
 - [capabilities.py](../../../apps/api/src/api/routers/capabilities.py) (`_to_list_item`, `_effective_trust_class`, `test_capability`)
-- [agents.py](../../../apps/api/src/api/routers/agents.py) (`execute_capability`)
+- [agents.py](../../../apps/api/src/api/routers/agents.py) (`test_capability`)
 
 Because of that precedence without version tracking, existing workspace installs of `resume-quantifier`, `resume-bullet-writer`, and `resume-optimization` stayed frozen on superseded estimation rules and `[X]`/`[Y]`/`[Z]` template slots even after catalog updates shipped.
 
@@ -60,7 +60,7 @@ Replace duplicated inline `config.get("markdown_doc") or catalog.markdown_doc` l
 
 - **`skill_injection.py` (`_resolve`)**: Resolves `(markdown_doc, is_workspace_authored) = resolve_skill_markdown(row.name, config)`. When `not trust_class`, applies `catalog.trust_class` if `catalog and not is_workspace_authored` else `WORKSPACE_AUTHORED_TRUST`. Sets `source = "workspace" if is_workspace_authored else ("catalog" if catalog else "workspace")`.
 - **`routers/capabilities.py` (`_effective_trust_class`, `_to_list_item`, `test_capability`)**: Uses `resolve_skill_markdown(c.name, config)` so `GET /capabilities?category=skill&include_catalog=true` and `POST /capabilities/{id}/test` report the exact same `markdown_doc` and `trust_class` as runtime injection.
-- **`routers/agents.py` (`execute_capability`)**: Replaces inline lookup at line 363 with `resolve_skill_markdown(cap_name, config)[0]`.
+- **`routers/agents.py` (`test_capability`)**: Replaces inline lookup at line 363 with `resolve_skill_markdown(cap_name, config)[0]`.
 - **`_serialize_cap` (`GET /capabilities/{cap_id}`)**: Continues returning raw stored DB `CapabilityResponse` fields unchanged (`frontend skills pages consume GET /capabilities?category=skill&include_catalog=true` -> `_to_list_item`, with zero callers of `capabilitiesApi.get`).
 
 ### 2.3 Install & Edit Write Alignment
