@@ -1,48 +1,39 @@
 """
-Database seed script for local development and manual QA.
+Database seed script for the local demo and manual QA.
 
-Creates a demo user, workspace, sample documents, memory records,
-entities, relationships, applications, schedule events, and agent actions.
+Creates a demo account with its own tenant and workspace, then fills the
+workspace with sample documents, memory records, memories, agents,
+knowledge-graph nodes and edges, resumes, applications, schedule events, and
+agent actions. The account is created through the same provisioning path as a
+real signup, so it can log in and the dashboard lists its workspace.
 
-Usage:
-    cd apps/backend
-    python -m scripts.seed
+Every table the UI actually reads is populated: the dashboard lists
+``agents`` + ``memories``, the memory pages read ``memories``, the graph page
+reads ``knowledge_nodes`` / ``knowledge_edges``, and the resume builder reads
+``resumes``. ``memory_records`` / ``entities`` / ``relationships`` are seeded
+alongside because the extraction pipeline writes them.
 
-Or from project root:
-    cd apps/backend && python scripts/seed.py
+Usage (from the repository root):
+
+    uv run --project apps/api python apps/api/scripts/seed.py
+
+`pnpm demo` runs this and then starts both servers.
 
 Requires: DATABASE__URL env var (defaults to sqlite+aiosqlite:///./dev.db)
 """
 
 import asyncio
+import hashlib
 import json
 import os
 import uuid
 from datetime import datetime, timezone
-from urllib.parse import parse_qsl, urlsplit
 
 import bcrypt
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
-
-# ---------------------------------------------------------------------------
-# Import all models so they register with Base.metadata
-# ---------------------------------------------------------------------------
-from api.models.schema import (
-    AgentAction,
-    Application,
-    Document,
-    DocumentVersion,
-    Entity,
-    Memory,
-    MemoryRecord,
-    Relationship,
-    ScheduleEvent,
-    User,
-    Workspace,
-)
 
 DEMO_EMAIL = os.environ.get("DEMO_EMAIL", "demo@vaeloom.app").strip().lower()
 # Local default, overridable per environment. The account only ever exists in a
@@ -52,6 +43,10 @@ DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD", "demo1234")
 # previous value) could never be verified by the login path, so the documented
 # demo credential was unusable on a seed.py-created database.
 DEMO_PASSWORD_HASH = bcrypt.hashpw(DEMO_PASSWORD.encode(), bcrypt.gensalt()).decode()
+
+DEMO_TENANT_SLUG = "demo-vaeloom"
+DEMO_WORKSPACE_NAME = "Demo Workspace"
+DEMO_WORKSPACE_DESCRIPTION = "A sample workspace for the local demo"
 
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -139,6 +134,143 @@ def is_local_database(url: str, _depth: int = 0) -> bool:
     return get_non_local_endpoint(url, _depth) is None
 
 
+def _stable_id(workspace_id: uuid.UUID | str, key: str) -> uuid.UUID:
+    """A content id that is stable for (workspace, key).
+
+    Re-running the seed must update the demo data, not append a second copy of
+    it. UUID5 keeps the ids deterministic without storing a lookup table.
+    """
+    return uuid.uuid5(uuid.UUID(str(workspace_id)), key)
+
+
+async def _ensure_identity(db: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
+    """Find or create the demo user, its tenant, workspace and owner membership.
+
+    A fresh account goes through `TenantProvisioner.provision_for_signup`, the
+    same path signup uses, so the demo cannot drift from a real account. An
+    account created by an older seed (tenant_id NULL, no membership) is
+    repaired in place rather than replaced.
+    """
+    from api.models.schema import Tenant, User, Workspace, WorkspaceUser
+    from api.services.tenant_provisioning import TenantProvisioner
+
+    provisioner = TenantProvisioner()
+    user = (
+        await db.execute(select(User).where(User.email == DEMO_EMAIL))
+    ).scalar_one_or_none()
+
+    if user is None:
+        provisioning = await provisioner.provision_for_signup(
+            db,
+            email=DEMO_EMAIL,
+            password_hash=DEMO_PASSWORD_HASH,
+            display_name="Demo User",
+        )
+        user = provisioning.user
+        tenant = provisioning.tenant
+        workspace = provisioning.workspace
+        print(f"  Created user: {DEMO_EMAIL} ({user.id})")
+        print(f"  Created tenant: {tenant.slug} ({tenant.id})")
+    else:
+        print(f"  User already exists: {DEMO_EMAIL} ({user.id})")
+        if user.tenant_id is None:
+            tenant = await _create_demo_tenant(db)
+            user.tenant_id = tenant.id
+            await db.flush()
+            print(f"  Attached existing user to tenant: {tenant.slug} ({tenant.id})")
+        else:
+            tenant = await db.get(Tenant, user.tenant_id)
+            if tenant is None:
+                raise SystemExit(
+                    f"REFUSED: {DEMO_EMAIL} points at tenant {user.tenant_id}, "
+                    "which does not exist."
+                )
+
+        workspace = (
+            await db.execute(
+                select(Workspace)
+                .where(Workspace.user_id == user.id)
+                .order_by(Workspace.created_at.asc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if workspace is None:
+            workspace = Workspace(user_id=user.id, name=DEMO_WORKSPACE_NAME)
+            db.add(workspace)
+            await db.flush()
+            print(f"  Created workspace: {DEMO_WORKSPACE_NAME} ({workspace.id})")
+
+        membership = (
+            await db.execute(
+                select(WorkspaceUser).where(
+                    WorkspaceUser.workspace_id == workspace.id,
+                    WorkspaceUser.user_id == user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if membership is None:
+            db.add(
+                WorkspaceUser(
+                    workspace_id=workspace.id, user_id=user.id, role="owner"
+                )
+            )
+            await db.flush()
+            print("  Added workspace membership: owner")
+        elif (membership.role or "").lower() != "owner":
+            previous_role = membership.role
+            membership.role = "owner"
+            await db.flush()
+            print(f"  Promoted workspace membership to owner (was {previous_role})")
+
+        # Databases seeded before the bcrypt fix still hold a SHA-256 digest
+        # that bcrypt.checkpw cannot parse; heal them on the next seed run,
+        # but only for email-authenticated accounts (avoid attaching passwords
+        # to SAML/OAuth users).
+        if (user.auth_provider or "email") == "email" and not str(
+            user.password_hash or ""
+        ).startswith("$2"):
+            user.password_hash = DEMO_PASSWORD_HASH
+            await db.flush()
+            print(f"  Repaired legacy password hash for {DEMO_EMAIL}")
+
+    if (tenant.status or "ACTIVE").upper() != "ACTIVE":
+        tenant.status = "ACTIVE"
+    if (user.status or "ACTIVE").upper() != "ACTIVE":
+        user.status = "ACTIVE"
+    workspace.name = DEMO_WORKSPACE_NAME
+    workspace.description = DEMO_WORKSPACE_DESCRIPTION
+    await db.flush()
+
+    return user.id, workspace.id, tenant.id
+
+
+async def _create_demo_tenant(db: AsyncSession):
+    """Create the demo tenant, retrying the slug if it is already taken."""
+    import secrets
+
+    from api.models.schema import Tenant
+
+    for _ in range(3):
+        slug = DEMO_TENANT_SLUG
+        existing = (
+            await db.execute(select(Tenant.id).where(Tenant.slug == slug))
+        ).scalar_one_or_none()
+        if existing is None:
+            tenant = Tenant(
+                name="Demo User",
+                slug=slug,
+                kind="personal",
+                status="ACTIVE",
+                plan="free",
+                settings={},
+            )
+            db.add(tenant)
+            await db.flush()
+            return tenant
+        slug = f"{DEMO_TENANT_SLUG}-{secrets.token_hex(3)}"
+    raise SystemExit("REFUSED: could not allocate a unique demo tenant slug.")
+
+
 async def seed() -> None:
     db_url = (
         os.environ.get("DATABASE__URL")
@@ -157,108 +289,75 @@ async def seed() -> None:
             "Point DATABASE__URL at SQLite/localhost, or set ALLOW_REMOTE_SEED=1 for a "
             "disposable environment and DEMO_PASSWORD=<unique value>."
         )
+
+    is_sqlite = db_url.startswith("sqlite")
+    if is_sqlite:
+        # Model columns capture PostgreSQL dialect types at class-definition
+        # time; install the SQLite shims before importing them.
+        from api.sqlite_compat import install_sqlite_type_shims
+
+        install_sqlite_type_shims()
+
+    # Imported after the shims: api.models registers the ORM columns.
+    from api.models.schema import Base
+
     engine = create_async_engine(db_url, echo=False)
+    if is_sqlite:
+        from api.sqlite_compat import install_sqlite_function_shims
+        from api.sqlite_schema import ensure_sqlite_tables
+
+        install_sqlite_function_shims(engine)
+
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
-    # Create all tables (idempotent)
-    from api.models.schema import Base
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    if is_sqlite:
+        # Fourteen tables exist only in the Alembic chain, not in
+        # Base.metadata; the runtime bootstraps them at startup.
+        await ensure_sqlite_tables(engine)
 
     print("Seeding Vaeloom database...")
     print(f"  Database: {db_url}")
 
     async with async_session() as db:
-        # ─── Demo User ───
-        result = await db.execute(
-            text("SELECT id, password_hash, auth_provider FROM users WHERE email = :email"),
-            {"email": DEMO_EMAIL},
-        )
-        row = result.fetchone()
-        if row:
-            user_id = row[0]
-            password_hash = row[1]
-            auth_provider = row[2]
-            # Databases seeded before the bcrypt fix still hold a SHA-256 digest
-            # that bcrypt.checkpw cannot parse; heal them on the next seed run,
-            # but only for email-authenticated accounts (avoid attaching passwords to SAML/OAuth users).
-            if auth_provider == "email" and not str(password_hash or "").startswith("$2"):
-                await db.execute(
-                    text("UPDATE users SET password_hash = :pw_hash WHERE id = :id"),
-                    {"pw_hash": DEMO_PASSWORD_HASH, "id": str(user_id)},
-                )
-                print(f"  Repaired legacy password hash for {DEMO_EMAIL}")
-            print(f"  User already exists: {DEMO_EMAIL} ({user_id})")
-        else:
-            user_id = uuid.uuid4()
-            await db.execute(
-                text(
-                    "INSERT INTO users (id, email, password_hash, display_name, auth_provider, status) "
-                    "VALUES (:id, :email, :pw_hash, :name, :provider, :status)"
-                ),
-                {
-                    "id": str(user_id),
-                    "email": DEMO_EMAIL,
-                    "pw_hash": DEMO_PASSWORD_HASH,
-                    "name": "Demo User",
-                    "provider": "email",
-                    "status": "ACTIVE",
-                },
-            )
-            print(f"  Created user: {DEMO_EMAIL} ({user_id})")
+        user_id, workspace_id, tenant_id = await _ensure_identity(db)
+        wid = str(workspace_id)
+        tid = str(tenant_id)
 
-        # ─── Demo Workspace ───
-        result = await db.execute(
-            text("SELECT id FROM workspaces WHERE user_id = :uid AND name = :name"),
-            {"uid": str(user_id), "name": "Demo Workspace"},
-        )
-        row = result.fetchone()
-        if row:
-            workspace_id = row[0]
-            print(f"  Workspace already exists: Demo Workspace ({workspace_id})")
-        else:
-            workspace_id = uuid.uuid4()
-            await db.execute(
-                text(
-                    "INSERT INTO workspaces (id, user_id, name, description) "
-                    "VALUES (:id, :uid, :name, :desc)"
-                ),
-                {
-                    "id": str(workspace_id),
-                    "uid": str(user_id),
-                    "name": "Demo Workspace",
-                    "desc": "A sample workspace for local development and QA",
-                },
-            )
-            print(f"  Created workspace: Demo Workspace ({workspace_id})")
+        doc_id = _stable_id(workspace_id, "document:resume-v1")
 
         # ─── Sample Document ───
-        doc_id = uuid.uuid4()
         await db.execute(
             text(
-                "INSERT OR IGNORE INTO documents (id, workspace_id, path, type, raw_storage_key, summary) "
-                "VALUES (:id, :wid, :path, :type, :key, :summary)"
+                "INSERT INTO documents "
+                "(id, workspace_id, path, type, raw_storage_key, summary, retention_policy, metadata) "
+                "VALUES (:id, :wid, :path, :type, :key, :summary, :retention, :metadata) "
+                "ON CONFLICT DO NOTHING"
             ),
             {
                 "id": str(doc_id),
-                "wid": str(workspace_id),
+                "wid": wid,
                 "path": "/uploads/resume-v1.pdf",
                 "type": "pdf",
                 "key": "local/demo/resume-v1.pdf",
                 "summary": "Software engineer resume with 3 years of experience in TypeScript, Python, and cloud infrastructure.",
+                "retention": "user_driven",
+                "metadata": "{}",
             },
         )
-        print(f"  Created document: /uploads/resume-v1.pdf")
+        print("  Created document: /uploads/resume-v1.pdf")
 
         # ─── Document Version ───
         await db.execute(
             text(
-                "INSERT OR IGNORE INTO document_versions "
+                "INSERT INTO document_versions "
                 "(id, document_id, version_number, storage_key, size_bytes, checksum) "
-                "VALUES (:id, :doc_id, :ver, :key, :size, :checksum)"
+                "VALUES (:id, :doc_id, :ver, :key, :size, :checksum) "
+                "ON CONFLICT DO NOTHING"
             ),
             {
-                "id": str(uuid.uuid4()),
+                "id": str(_stable_id(workspace_id, "document-version:resume-v1")),
                 "doc_id": str(doc_id),
                 "ver": 1,
                 "key": "local/demo/resume-v1.pdf",
@@ -282,11 +381,12 @@ async def seed() -> None:
             await db.execute(
                 text(
                     "INSERT INTO memory_records (id, workspace_id, type, content, confidence, importance) "
-                    "VALUES (:id, :wid, :type, :content, :conf, :imp)"
+                    "VALUES (:id, :wid, :type, :content, :conf, :imp) "
+                    "ON CONFLICT DO NOTHING"
                 ),
                 {
-                    "id": str(uuid.uuid4()),
-                    "wid": str(workspace_id),
+                    "id": str(_stable_id(workspace_id, f"memory:{mem_type}")),
+                    "wid": wid,
                     "type": mem_type,
                     "content": json.dumps(content),
                     "conf": confidence,
@@ -294,6 +394,92 @@ async def seed() -> None:
                 },
             )
         print(f"  Created memory records: {len(memory_records)} (all 6 MVP types)")
+
+        # ─── Memories (the table the memory UI actually reads) ───
+        # The memory pages, dashboard count, and hybrid search all query
+        # `memories`, not `memory_records`. ORM inserts (not raw SQL) so the
+        # ARRAY/JSON shims and EncryptedString handle both dialects, and
+        # db.merge() keeps a re-run an update rather than a duplicate.
+        from api.models.schema import Agent, Memory, Resume
+
+        memories = [
+            (
+                "profile",
+                "Demo User - Software Engineer profile",
+                "Canonical profile for the demo account.",
+                "Demo User, Software Engineer in San Francisco, CA. 3 years of "
+                "experience. Skills: TypeScript, Python, PostgreSQL, Docker, AWS.",
+                ["demo", "profile"],
+            ),
+            (
+                "career",
+                "Work history - TechCorp Inc.",
+                "Current role and achievements at TechCorp.",
+                "Software Engineer at TechCorp Inc. since June 2023. Led the "
+                "migration from a monolith to microservices, cut API latency by "
+                "40%, and mentored two junior engineers.",
+                ["demo", "career"],
+            ),
+            (
+                "document",
+                "Resume v1 - extracted sections",
+                "Sections parsed from the uploaded resume.",
+                "Parsed from /uploads/resume-v1.pdf. Sections: education, "
+                "experience, skills, projects.",
+                ["demo", "document"],
+            ),
+            (
+                "episodic",
+                "Applied to Senior Engineer at StartupXYZ",
+                "Application event with a pending outcome.",
+                "Applied on 2026-07-15 via LinkedIn. Outcome pending; sentiment "
+                "hopeful.",
+                ["demo", "episodic"],
+            ),
+            (
+                "preference",
+                "Job preferences",
+                "What the demo account wants from a next role.",
+                "Looking for full-time remote roles in tech, fintech, or "
+                "healthtech. Target salary 120000-180000 USD. Dealbreakers: "
+                "no-remote offers and relocation-required roles.",
+                ["demo", "preference"],
+            ),
+            (
+                "working",
+                "Current focus - TechCorp Q3 review",
+                "What the demo account is working on right now.",
+                "Preparing for the TechCorp Q3 review; compiling performance "
+                "metrics. Deadline 2026-07-20.",
+                ["demo", "working"],
+            ),
+        ]
+
+        for mem_type, title, summary, content, tags in memories:
+            await db.merge(
+                Memory(
+                    id=_stable_id(workspace_id, f"ui-memory:{mem_type}"),
+                    type=mem_type,
+                    domain="career",
+                    status="READY",
+                    title=title,
+                    summary=summary,
+                    content=content,
+                    content_hash=hashlib.sha256(content.encode()).hexdigest(),
+                    size=len(content),
+                    metadata_={"source": "demo_seed"},
+                    tags=tags,
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    workspace_id=workspace_id,
+                    source_type="demo_seed",
+                    source_label="pnpm demo",
+                    type_pack_slug="career",
+                    type_pack_version=1,
+                )
+            )
+        await db.flush()
+        print(f"  Created memories: {len(memories)} (visible in the memory UI)")
 
         # ─── Entities (Knowledge Graph nodes) ───
         entities_data = [
@@ -306,19 +492,22 @@ async def seed() -> None:
 
         entity_ids = []
         for etype, name, aliases in entities_data:
-            eid = uuid.uuid4()
+            eid = _stable_id(workspace_id, f"entity:{etype}:{name}")
             entity_ids.append(eid)
             await db.execute(
                 text(
-                    "INSERT INTO entities (id, workspace_id, type, canonical_name, aliases) "
-                    "VALUES (:id, :wid, :type, :name, :aliases)"
+                    "INSERT INTO entities "
+                    "(id, workspace_id, type, canonical_name, aliases, metadata) "
+                    "VALUES (:id, :wid, :type, :name, :aliases, :metadata) "
+                    "ON CONFLICT DO NOTHING"
                 ),
                 {
                     "id": str(eid),
-                    "wid": str(workspace_id),
+                    "wid": wid,
                     "type": etype,
                     "name": name,
                     "aliases": json.dumps(aliases),
+                    "metadata": "{}",
                 },
             )
         print(f"  Created entities: {len(entities_data)}")
@@ -335,34 +524,113 @@ async def seed() -> None:
         for from_id, to_id, rel_type, conf in relationships:
             await db.execute(
                 text(
-                    "INSERT INTO relationships (id, workspace_id, from_entity_id, to_entity_id, relation_type, confidence) "
-                    "VALUES (:id, :wid, :from_id, :to_id, :rel_type, :conf)"
+                    "INSERT INTO relationships "
+                    "(id, workspace_id, from_entity_id, to_entity_id, relation_type, confidence, metadata) "
+                    "VALUES (:id, :wid, :from_id, :to_id, :rel_type, :conf, :metadata) "
+                    "ON CONFLICT DO NOTHING"
                 ),
                 {
-                    "id": str(uuid.uuid4()),
-                    "wid": str(workspace_id),
+                    "id": str(
+                        _stable_id(
+                            workspace_id,
+                            f"relationship:{from_id}:{rel_type}:{to_id}",
+                        )
+                    ),
+                    "wid": wid,
                     "from_id": str(from_id),
                     "to_id": str(to_id),
                     "rel_type": rel_type,
                     "conf": conf,
+                    "metadata": "{}",
                 },
             )
         print(f"  Created relationships: {len(relationships)}")
 
+        # ─── Knowledge Graph nodes + edges (the graph page's source) ───
+        # GraphViewer reads /knowledge-graph/nodes, which queries
+        # knowledge_nodes / knowledge_edges — not `entities` / `relationships`.
+        kg_nodes = [
+            ("person", "Demo User", "The demo account owner."),
+            ("company", "TechCorp Inc.", "Current employer of Demo User."),
+            ("skill", "TypeScript", "Primary frontend and backend language."),
+            ("skill", "Python", "Primary backend and data language."),
+            ("company", "StartupXYZ", "Company Demo User applied to."),
+        ]
+        kg_ids: dict[str, uuid.UUID] = {}
+        for ntype, label, description in kg_nodes:
+            nid = _stable_id(workspace_id, f"kg:{ntype}:{label}")
+            kg_ids[label] = nid
+            await db.execute(
+                text(
+                    "INSERT INTO knowledge_nodes "
+                    "(id, label, type, description, importance, properties, tenant_id, workspace_id) "
+                    "VALUES (:id, :label, :type, :description, :importance, :properties, :tenant_id, :workspace_id) "
+                    "ON CONFLICT DO NOTHING"
+                ),
+                {
+                    "id": str(nid),
+                    "label": label,
+                    "type": ntype,
+                    "description": description,
+                    "importance": 0.8,
+                    "properties": "{}",
+                    "tenant_id": tid,
+                    "workspace_id": wid,
+                },
+            )
+        print(f"  Created knowledge graph nodes: {len(kg_nodes)}")
+
+        kg_edges = [
+            ("Demo User", "TechCorp Inc.", "works_at", 0.95),
+            ("Demo User", "TypeScript", "has_skill", 0.9),
+            ("Demo User", "Python", "has_skill", 0.85),
+            ("Demo User", "StartupXYZ", "applied_to", 1.0),
+        ]
+        for src_label, tgt_label, relation, weight in kg_edges:
+            await db.execute(
+                text(
+                    "INSERT INTO knowledge_edges "
+                    "(id, source_id, target_id, relationship, weight, properties, workspace_id) "
+                    "VALUES (:id, :source_id, :target_id, :relationship, :weight, :properties, :workspace_id) "
+                    "ON CONFLICT DO NOTHING"
+                ),
+                {
+                    "id": str(
+                        _stable_id(
+                            workspace_id,
+                            f"kg-edge:{src_label}:{relation}:{tgt_label}",
+                        )
+                    ),
+                    "source_id": str(kg_ids[src_label]),
+                    "target_id": str(kg_ids[tgt_label]),
+                    "relationship": relation,
+                    "weight": weight,
+                    "properties": "{}",
+                    "workspace_id": wid,
+                },
+            )
+        print(f"  Created knowledge graph edges: {len(kg_edges)}")
+
         # ─── Sample Application ───
         await db.execute(
             text(
-                "INSERT INTO applications (id, workspace_id, job_external_id, platform, status, cover_letter, submitted_at) "
-                "VALUES (:id, :wid, :job_id, :platform, :status, :letter, :submitted)"
+                "INSERT INTO applications "
+                "(id, workspace_id, job_external_id, platform, status, cover_letter, submitted_at, metadata) "
+                "VALUES (:id, :wid, :job_id, :platform, :status, :letter, :submitted, :metadata) "
+                "ON CONFLICT DO NOTHING"
             ),
             {
-                "id": str(uuid.uuid4()),
-                "wid": str(workspace_id),
+                "id": str(_stable_id(workspace_id, "application:linkedin-12345")),
+                "wid": wid,
                 "job_id": "linkedin-12345",
                 "platform": "linkedin",
                 "status": "SUBMITTED",
                 "letter": "Dear Hiring Manager, I am excited to apply for the Senior Engineer position...",
                 "submitted": datetime(2026, 7, 15, tzinfo=timezone.utc).isoformat(),
+                # The board card titles itself from metadata.title/company.
+                "metadata": json.dumps(
+                    {"title": "Senior Engineer", "company": "StartupXYZ"}
+                ),
             },
         )
         print("  Created application: 1")
@@ -370,16 +638,20 @@ async def seed() -> None:
         # ─── Sample Schedule Event ───
         await db.execute(
             text(
-                "INSERT INTO schedule_events (id, workspace_id, source, title, date, type) "
-                "VALUES (:id, :wid, :source, :title, :date, :type)"
+                "INSERT INTO schedule_events "
+                "(id, workspace_id, source, title, date, type, conflict_flag, metadata) "
+                "VALUES (:id, :wid, :source, :title, :date, :type, :conflict, :metadata) "
+                "ON CONFLICT DO NOTHING"
             ),
             {
-                "id": str(uuid.uuid4()),
-                "wid": str(workspace_id),
+                "id": str(_stable_id(workspace_id, "schedule:follow-up-startupxyz")),
+                "wid": wid,
                 "source": "agent_generated",
                 "title": "Follow up on StartupXYZ application",
                 "date": datetime(2026, 7, 22, tzinfo=timezone.utc).isoformat(),
                 "type": "reminder",
+                "conflict": 0,
+                "metadata": "{}",
             },
         )
         print("  Created schedule event: 1")
@@ -388,11 +660,12 @@ async def seed() -> None:
         await db.execute(
             text(
                 "INSERT INTO agent_actions (id, workspace_id, agent_name, action_type, input_ref, output_ref, status, duration_ms, tokens_used, cost) "
-                "VALUES (:id, :wid, :agent, :action, :input_ref, :output_ref, :status, :duration, :tokens, :cost)"
+                "VALUES (:id, :wid, :agent, :action, :input_ref, :output_ref, :status, :duration, :tokens, :cost) "
+                "ON CONFLICT DO NOTHING"
             ),
             {
-                "id": str(uuid.uuid4()),
-                "wid": str(workspace_id),
+                "id": str(_stable_id(workspace_id, "agent-action:generate-resume")),
+                "wid": wid,
                 "agent": "resume_agent",
                 "action": "generate_resume",
                 "input_ref": f"document:{doc_id}",
@@ -405,10 +678,99 @@ async def seed() -> None:
         )
         print("  Created agent action (audit): 1")
 
+        # ─── Agents (the dashboard's agent cards) ───
+        agents = [
+            (
+                "Resume Agent",
+                "Drafts and tailors resume variants from the vault master resume.",
+                "resume",
+                ["resume.generate", "resume.tailor", "resume.compile"],
+            ),
+            (
+                "Application Tracker",
+                "Detects submitted applications and follows up on deadlines.",
+                "applications",
+                ["applications.detect", "applications.followup"],
+            ),
+            (
+                "Memory Curator",
+                "Supersedes stale memories and keeps the workspace graph clean.",
+                "memory",
+                ["memory.supersede", "memory.tag"],
+            ),
+        ]
+        for name, description, category, capabilities in agents:
+            await db.merge(
+                Agent(
+                    id=_stable_id(workspace_id, f"agent:{category}"),
+                    name=name,
+                    description=description,
+                    category=category,
+                    status="IDLE",
+                    version="0.2.0",
+                    config={},
+                    capabilities=capabilities,
+                    permissions={},
+                    workspace_id=workspace_id,
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                )
+            )
+        await db.flush()
+        print(f"  Created agents: {len(agents)}")
+
+        # ─── Resumes (the resume builder reads `resumes`) ───
+        master_content = {
+            "name": "Demo User",
+            "title": "Software Engineer",
+            "email": DEMO_EMAIL,
+            "location": "San Francisco, CA",
+            "summary": (
+                "Software engineer with 3 years of experience building and "
+                "operating TypeScript and Python services on PostgreSQL and AWS."
+            ),
+            "experience": [
+                {
+                    "company": "TechCorp Inc.",
+                    "role": "Software Engineer",
+                    "start": "2023-06",
+                    "highlights": [
+                        "Led migration from monolith to microservices",
+                        "Reduced API latency by 40%",
+                        "Mentored 2 junior engineers",
+                    ],
+                }
+            ],
+            "education": [
+                {
+                    "school": "State University",
+                    "degree": "B.S. Computer Science",
+                    "year": "2022",
+                }
+            ],
+            "skills": ["TypeScript", "Python", "PostgreSQL", "Docker", "AWS"],
+        }
+        tailored_content = dict(master_content)
+        tailored_content["targetRole"] = "Senior Engineer at StartupXYZ"
+        for variant, content in (("master", master_content), ("tailored", tailored_content)):
+            await db.merge(
+                Resume(
+                    id=_stable_id(workspace_id, f"resume:{variant}"),
+                    workspace_id=workspace_id,
+                    variant_type=variant,
+                    content=content,
+                    version=1,
+                    generated_from_snapshot="demo-seed",
+                )
+            )
+        await db.flush()
+        print("  Created resumes: 2 (master + tailored variant)")
+
         await db.commit()
 
     await engine.dispose()
     print("\nSeed complete!")
+    print(f"  Sign in at http://localhost:3000/login with {DEMO_EMAIL} / {DEMO_PASSWORD}")
 
 
 if __name__ == "__main__":

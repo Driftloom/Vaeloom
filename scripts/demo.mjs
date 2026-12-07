@@ -1,0 +1,258 @@
+#!/usr/bin/env node
+/**
+ * One-command local demo.
+ *
+ *   pnpm demo
+ *
+ * Seeds `demo.db` with a tenant-scoped demo account, then starts the API and
+ * the web app against it. Everything is local: SQLite, no Redis, no provider
+ * keys, no network calls. The seed is idempotent, so re-running refreshes the
+ * sample data instead of duplicating it.
+ *
+ * Flags:
+ *   --api-only     start only the API
+ *   --web-only     start only the web app (assumes the API is already up)
+ *   --reset        delete demo.db before seeding
+ *   --no-seed      skip seeding (start against the existing demo.db)
+ */
+
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
+import { createConnection } from "node:net";
+import path from "node:path";
+import process from "node:process";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const DEMO_DB = path.join(ROOT, "demo.db");
+const API_PORT = Number(process.env.DEMO_API_PORT ?? 8000);
+const WEB_PORT = Number(process.env.DEMO_WEB_PORT ?? 3000);
+
+const args = new Set(process.argv.slice(2));
+const apiOnly = args.has("--api-only");
+const webOnly = args.has("--web-only");
+const reset = args.has("--reset");
+const noSeed = args.has("--no-seed");
+
+if (apiOnly && webOnly) {
+  console.error("Pick one of --api-only or --web-only.");
+  process.exit(1);
+}
+
+/**
+ * The API loads `apps/api/.env` with override=False. Every variable that points
+ * at a shared or paid service is overridden here so the demo can never write to
+ * a remote database, cache, or provider account.
+ */
+const demoDatabaseUrl = `sqlite+aiosqlite:///${DEMO_DB.replaceAll("\\", "/")}`;
+const demoEnv = {
+  ...process.env,
+  DATABASE__URL: demoDatabaseUrl,
+  DATABASE_URL: demoDatabaseUrl,
+  DATABASE_MIGRATION__URL: demoDatabaseUrl,
+  // The local .env may carry an explicit migration target. Without this
+  // override the API would try to run Alembic against it even though
+  // DATABASE__URL points at demo.db; the remote-DDL guard then refuses to boot.
+  VAELOOM_TARGET_URL: demoDatabaseUrl,
+  JWT_SECRET: "demo-jwt-secret-not-for-production-32-chars",
+  ENCRYPTION_KEY: "demo-encryption-key-not-for-prod-32b=",
+  LLM_API_KEY: "mock-key",
+  JEV_API_KEY: "",
+  SSO_PROVIDERS: "{}",
+  REDIS__URL: "",
+  REDIS_URL: "",
+  RATE_LIMIT_REDIS_URL: "",
+  OTEL_SDK_DISABLED: "true",
+  ENVIRONMENT: "development",
+  ALLOW_LOCAL_API: "true",
+  // The ORM echoes every statement in `local`; the demo would spend its first
+  // screen printing CREATE TABLE statements otherwise.
+  DATABASE__ECHO: "false",
+};
+
+function isPortFree(port) {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host: "127.0.0.1", port });
+    socket.setTimeout(400);
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(false);
+    });
+    socket.once("timeout", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(true));
+  });
+}
+
+function platformCommand(name, commandArgs) {
+  if (process.platform !== "win32") return [name, commandArgs];
+  // pnpm and uv resolve to shims on Windows. `uv.exe` is directly executable;
+  // pnpm's `.cmd` shim needs a command interpreter. Passing the arguments as an
+  // array to cmd.exe keeps Node from concatenating them into one unescaped
+  // string, which is what `shell: true` would do.
+  if (name === "pnpm") {
+    return ["cmd.exe", ["/d", "/c", "pnpm.cmd", ...commandArgs]];
+  }
+  return [`${name}.exe`, commandArgs];
+}
+
+function runSeed() {
+  console.log("\nSeeding demo.db (idempotent)...\n");
+  const [file, seedArgs] = platformCommand("uv", [
+    "run",
+    "--project",
+    "apps/api",
+    "python",
+    "apps/api/scripts/seed.py",
+  ]);
+  const result = spawnSync(file, seedArgs, {
+    cwd: ROOT,
+    env: demoEnv,
+    stdio: "inherit",
+  });
+  if (result.status !== 0) {
+    console.error("\nSeed failed. Run `pnpm install` and retry.");
+    process.exit(result.status ?? 1);
+  }
+}
+
+const children = [];
+
+function start(name, command, commandArgs, extraEnv = {}) {
+  const [file, fileArgs] = platformCommand(command, commandArgs);
+  const child = spawn(file, fileArgs, {
+    cwd: ROOT,
+    env: { ...demoEnv, ...extraEnv },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  children.push(child);
+  const prefix = `[${name}] `;
+  const forward = (stream) => {
+    let buffered = "";
+    stream.setEncoding("utf8");
+    stream.on("data", (chunk) => {
+      buffered += chunk;
+      const lines = buffered.split(/\r?\n/);
+      buffered = lines.pop() ?? "";
+      for (const line of lines) console.log(prefix + line);
+    });
+  };
+  forward(child.stdout);
+  forward(child.stderr);
+  child.on("exit", (code) => {
+    if (code !== 0 && code !== null) {
+      console.error(`${prefix}exited with code ${code}`);
+      shutdown(code);
+    }
+  });
+  return child;
+}
+
+function stop(child) {
+  if (child.exitCode !== null || child.killed) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      stdio: "ignore",
+    });
+  } else {
+    child.kill("SIGTERM");
+  }
+}
+
+let shuttingDown = false;
+function shutdown(code = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  for (const child of children) stop(child);
+  process.exit(code);
+}
+
+async function waitFor(url, label, timeoutMs = 90_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      if (response.ok) return true;
+    } catch {
+      // not up yet
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  console.error(`${label} did not become ready at ${url} within ${timeoutMs / 1000}s.`);
+  return false;
+}
+
+async function main() {
+  if (reset && existsSync(DEMO_DB)) {
+    rmSync(DEMO_DB, { force: true });
+    console.log("Removed demo.db");
+  }
+
+  if (!noSeed && !webOnly) runSeed();
+
+  const startApi = !webOnly;
+  const startWeb = !apiOnly;
+
+  if (startApi && !(await isPortFree(API_PORT))) {
+    console.error(
+      `Port ${API_PORT} is already in use. Stop the process on it (or run \`pnpm demo --web-only\`).`,
+    );
+    process.exit(1);
+  }
+  if (startWeb && !(await isPortFree(WEB_PORT))) {
+    console.error(
+      `Port ${WEB_PORT} is already in use. Stop the process on it (or run \`pnpm demo --api-only\`).`,
+    );
+    process.exit(1);
+  }
+
+  if (startApi) {
+    start("api", "uv", [
+      "run",
+      "--project",
+      "apps/api",
+      "python",
+      "-m",
+      "uvicorn",
+      "api.main:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(API_PORT),
+    ]);
+    if (!(await waitFor(`http://127.0.0.1:${API_PORT}/health`, "API"))) shutdown(1);
+  }
+
+  if (startWeb) {
+    const webEnv =
+      API_PORT === 8000
+        ? {}
+        : { NEXT_PUBLIC_API_URL: `http://127.0.0.1:${API_PORT}` };
+    start(
+      "web",
+      "pnpm",
+      ["--filter", "@vaeloom/web", "exec", "next", "dev", "-p", String(WEB_PORT)],
+      webEnv,
+    );
+    if (!(await waitFor(`http://localhost:${WEB_PORT}/login`, "Web"))) shutdown(1);
+  }
+
+  const demoEmail = process.env.DEMO_EMAIL ?? "demo@vaeloom.app";
+  const demoPassword = process.env.DEMO_PASSWORD ?? "demo1234";
+  console.log("\n" + "=".repeat(64));
+  if (startWeb) console.log(`  Open     http://localhost:${WEB_PORT}/login`);
+  if (startApi) console.log(`  API      http://127.0.0.1:${API_PORT}/docs`);
+  console.log(`  Sign in  ${demoEmail} / ${demoPassword}`);
+  console.log(`  Data     ${DEMO_DB}`);
+  console.log("=".repeat(64) + "\n");
+  console.log("Press Ctrl+C to stop.\n");
+}
+
+process.on("SIGINT", () => shutdown(0));
+process.on("SIGTERM", () => shutdown(0));
+
+main().catch((error) => {
+  console.error(error);
+  shutdown(1);
+});

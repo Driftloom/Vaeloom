@@ -19,7 +19,11 @@ if "postgresql" in settings.database__url:
 engine_kwargs = {
     "pool_pre_ping": True,
     "pool_recycle": 300,
-    "echo": settings.service_environment == "local",
+    "echo": (
+        settings.database__echo
+        if settings.database__echo is not None
+        else settings.service_environment == "local"
+    ),
     "connect_args": connect_args,
 }
 if "sqlite" not in settings.database__url:

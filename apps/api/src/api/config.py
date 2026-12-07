@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     service_environment: str = "local"
 
     database__url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/vaeloom"
+    # SQL echo follows the environment by default (on in `local`, off everywhere
+    # else). Set DATABASE__ECHO=false to keep local startup output readable —
+    # `pnpm demo` does, because the ORM emits several hundred lines per boot.
+    database__echo: bool | None = None
     redis__url: str = "redis://localhost:6379/0"
     # OP-RLS-01: owner/migrator connection used ONLY for DDL + boot
     # migrations (create_all, alembic) and for the startup role guard.
