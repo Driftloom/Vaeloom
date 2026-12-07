@@ -896,6 +896,7 @@ class TestSkillTestEndpoint:
         assert "Mandatory Metric Quantification" not in legacy_item["markdown_doc"]
         assert legacy_item["trust_class"] == "core_trusted"
 
+        validated_docs.clear()
         cap_probe = await client.post(
             f"/api/v1/capabilities/{legacy_row.id}/test",
             json={"input": {"message": "write resume bullets"}},
@@ -910,8 +911,9 @@ class TestSkillTestEndpoint:
         assert "Google XYZ Impact Engine" not in cap_body["output"]["preview"]
         assert "trust_class=core_trusted, source=catalog" in cap_body["output"]["probe"]["rendered_block"]
         assert "Source-Only Metric Grounding" in cap_body["output"]["probe"]["rendered_block"]
-        assert validated_docs[-1] == live_entry.markdown_doc
+        assert validated_docs == [live_entry.markdown_doc]
 
+        validated_docs.clear()
         agent_test = await self._test_skill(client, headers, workspace_id, "resume-bullet-writer")
         assert agent_test.status_code == 200
         agent_body = agent_test.json()
@@ -919,7 +921,7 @@ class TestSkillTestEndpoint:
         assert agent_body["result"]["source"] == "catalog"
         assert agent_body["result"]["from_catalog"] is True
         assert agent_body["result"]["violations"] == []
-        assert validated_docs[-1] == live_entry.markdown_doc
+        assert validated_docs == [live_entry.markdown_doc]
 
         # 2. 1-character customized row retains trust_class="community" and its edited text
         custom_headers, custom_ws = await _signup_workspace(client, "customrbw")
@@ -950,6 +952,7 @@ class TestSkillTestEndpoint:
         assert custom_item["trust_class"] == "community"
         assert custom_item["markdown_doc"] == edited_doc
 
+        validated_docs.clear()
         custom_probe = await client.post(
             f"/api/v1/capabilities/{custom_row.id}/test",
             json={"input": {"message": "write resume bullets"}},
@@ -964,13 +967,18 @@ class TestSkillTestEndpoint:
             in custom_body["output"]["probe"]["rendered_block"]
         )
         assert edited_doc.strip() in custom_body["output"]["probe"]["rendered_block"]
-        assert validated_docs[-1] == edited_doc
+        assert validated_docs == [edited_doc]
 
+        validated_docs.clear()
         custom_agent_test = await self._test_skill(
             client, custom_headers, custom_ws, "resume-bullet-writer"
         )
         assert custom_agent_test.status_code == 200
-        assert validated_docs[-1] == edited_doc
+        custom_agent_body = custom_agent_test.json()
+        assert custom_agent_body["status"] == "success"
+        assert custom_agent_body["result"]["source"] == "workspace"
+        assert custom_agent_body["result"]["violations"] == []
+        assert validated_docs == [edited_doc]
 
         # 3. Explicit config["trust_class"] override remains preserved on customized rows
         override_headers, override_ws = await _signup_workspace(client, "overriderbw")
@@ -999,6 +1007,7 @@ class TestSkillTestEndpoint:
         assert override_item["trust_class"] == "core_trusted"
         assert override_item["markdown_doc"] == edited_doc
 
+        validated_docs.clear()
         override_probe = await client.post(
             f"/api/v1/capabilities/{override_row.id}/test",
             json={"input": {"message": "write resume bullets"}},
@@ -1009,6 +1018,7 @@ class TestSkillTestEndpoint:
             "trust_class=core_trusted, source=workspace"
             in override_probe.json()["output"]["probe"]["rendered_block"]
         )
+        assert validated_docs == [edited_doc]
 
 
 class TestHonestTestEndpointShapes:

@@ -364,7 +364,7 @@ async def test_capability(
         )
         catalog = get_catalog_entry(cap_name)
         config = dict(row.config or {}) if row is not None else {}
-        markdown_doc, _ = resolve_skill_markdown(cap_name, config)
+        markdown_doc, is_workspace_authored = resolve_skill_markdown(cap_name, config)
         required_scope = config.get("required_scope") or (catalog.required_scope if catalog else "")
         tags = _as_list(config.get("tags")) or (list(catalog.tags) if catalog else [])
         triggers = _as_list(config.get("triggers")) or (list(catalog.triggers) if catalog else [])
@@ -382,7 +382,11 @@ async def test_capability(
         status = result.status
         result_data = {
             "skill": cap_name,
-            "source": "catalog" if catalog else ("workspace" if row is not None else "none"),
+            "source": (
+                "workspace"
+                if is_workspace_authored
+                else ("catalog" if catalog else ("workspace" if row is not None else "none"))
+            ),
             "installed": row is not None,
             "rules_checked": result.rules_checked,
             "violations": [v.model_dump() for v in result.violations],
