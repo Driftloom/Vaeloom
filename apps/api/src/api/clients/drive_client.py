@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from api.clients.refresh import capture_rotated_token, persist_rotated_token
 from api.config import settings
 
 logger = logging.getLogger(__name__)
@@ -31,7 +32,9 @@ class DriveClient:
         client_id: str = "",
         client_secret: str = "",
         refresh_token: str = "",
+        workspace_id: str | None = None,
     ):
+        self.workspace_id = workspace_id
         self.client_id = client_id or settings.google_client_id
         self.client_secret = client_secret or settings.google_client_secret
         self.refresh_token = refresh_token or settings.google_refresh_token
@@ -66,10 +69,10 @@ class DriveClient:
                 if conn and conn.token_ref:
                     token = decrypt_value(conn.token_ref)
                     if token:
-                        return cls(refresh_token=token)
+                        return cls(refresh_token=token, workspace_id=workspace_id)
         except Exception as e:
             logger.debug(f"Could not load workspace connector: {e}")
-        return cls()
+        return cls(workspace_id=workspace_id)
 
     async def _refresh_access_token(self) -> str:
         if not self._configured:
@@ -87,6 +90,16 @@ class DriveClient:
             if resp.status_code != 200:
                 raise DriveAuthError(f"Token refresh failed: {resp.status_code} {resp.text}")
             data = resp.json()
+            # Google does not rotate refresh tokens by default, but a provider
+            # or Workspace policy can; keep the replacement if one arrives.
+            before = self.refresh_token
+            self.refresh_token = capture_rotated_token(data, self.refresh_token)
+            if self.refresh_token != before:
+                await persist_rotated_token(
+                    self.workspace_id,
+                    ("drive", "google_drive", "google-drive"),
+                    self.refresh_token,
+                )
             self._access_token = data["access_token"]
             return self._access_token
 

@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from api.clients.refresh import capture_rotated_token, persist_rotated_token
 from api.config import settings
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,16 @@ class CalendarClient:
             if resp.status_code != 200:
                 raise CalendarAuthError(f"Token refresh failed: {resp.status_code} {resp.text}")
             data = resp.json()
+            # Google does not rotate refresh tokens by default, but a provider
+            # or Workspace policy can; keep the replacement if one arrives.
+            before = self.refresh_token
+            self.refresh_token = capture_rotated_token(data, self.refresh_token)
+            if self.refresh_token != before:
+                await persist_rotated_token(
+                    self.workspace_id,
+                    ("calendar", "google_calendar", "google-calendar"),
+                    self.refresh_token,
+                )
             self._access_token = data["access_token"]
             return self._access_token
 

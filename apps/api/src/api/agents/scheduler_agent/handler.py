@@ -80,7 +80,7 @@ class SchedulerAgent(BaseAgent):
             # Fallback to Outlook Calendar via Microsoft Graph if Google Calendar has no events or is unconfigured
             try:
                 from api.clients.graph_client import GraphClient
-                gclient = GraphClient()
+                gclient = GraphClient(workspace_id=workspace_id or self.workspace_id)
                 if gclient._configured:
                     outlook_events = await gclient.list_events(time_min=time_min, time_max=time_max)
                     if outlook_events:
