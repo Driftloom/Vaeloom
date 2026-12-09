@@ -76,7 +76,7 @@ from api.middleware.exception_handler import (
     unified_exception_handler,
 )
 from api.services.llm_service import LLMProviderError
-from api.services.memory_type_packs import CAREER_TYPES
+from api.services.memory_type_packs import CAREER_PACK_VERSION, CAREER_TYPES
 
 
 def _build_test_app(db_session):
@@ -209,19 +209,28 @@ async def db_session(db_path):
         for q in raw_sql_queries:
             await conn.execute(text(q))
 
-        # The career domain pack -- migration 0068's seed. `upgrade()` returns
-        # early off PostgreSQL, so without this row the registry is *empty*, and
-        # empty is not a fallback case: it means "no pack is active" and rejects
-        # every memory type, so every memory write in this suite fails. Full
-        # rationale in tests/conftest.py.
+        # The career domain pack -- migrations 0068 + 0079's seed. `upgrade()`
+        # returns early off PostgreSQL, so without this row the registry is
+        # *empty*, and empty is not a fallback case: it means "no pack is active"
+        # and rejects every memory type, so every memory write in this suite
+        # fails. Full rationale in tests/conftest.py.
+        #
+        # The version is the current pack revision, not a literal: it is what
+        # gets stamped on every memory as `type_pack_version`, so a row claiming
+        # revision 1 while carrying revision 2's vocabulary is a false
+        # provenance claim.
         await conn.execute(
             text(
                 "INSERT INTO memory_type_packs "
                 "(id, slug, version, label, types, is_active) "
-                "VALUES (:id, 'career', 1, 'Career', :types, 1) "
+                "VALUES (:id, 'career', :version, 'Career', :types, 1) "
                 "ON CONFLICT (slug) DO NOTHING"
             ),
-            {"id": str(uuid.uuid4()), "types": json.dumps(list(CAREER_TYPES))},
+            {
+                "id": str(uuid.uuid4()),
+                "version": CAREER_PACK_VERSION,
+                "types": json.dumps(list(CAREER_TYPES)),
+            },
         )
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)

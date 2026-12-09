@@ -119,7 +119,7 @@ from api.middleware.exception_handler import (
 )
 from fastapi.exceptions import RequestValidationError
 
-from api.services.memory_type_packs import CAREER_PACK_SLUG, CAREER_TYPES
+from api.services.memory_type_packs import CAREER_PACK_SLUG, CAREER_PACK_VERSION, CAREER_TYPES
 
 
 def _build_test_app(db_session):
@@ -301,14 +301,20 @@ async def db_session(db_path):
         for q in raw_sql_queries:
             await conn.execute(text(q))
 
-        # Seed the career domain pack, mirroring migration 0068. `upgrade()`
-        # returns early off PostgreSQL, so without this the SQLite database holds
-        # an empty registry -- and an *empty* registry is not a fallback case: it
-        # means "no pack is active", which by design rejects every memory type
-        # (services.memory_type_packs returns [] for empty and only falls back to
-        # the built-in pack when the table cannot be read at all). Since the pack
-        # check is the write path's only type guard, an unseeded test database
-        # rejects every memory write in the suite.
+        # Seed the career domain pack, mirroring migrations 0068 + 0079.
+        # `upgrade()` returns early off PostgreSQL, so without this the SQLite
+        # database holds an empty registry -- and an *empty* registry is not a
+        # fallback case: it means "no pack is active", which by design rejects
+        # every memory type (services.memory_type_packs returns [] for empty and
+        # only falls back to the built-in pack when the table cannot be read at
+        # all). Since the pack check is the write path's only type guard, an
+        # unseeded test database rejects every memory write in the suite.
+        #
+        # The version is the *current* pack revision, not a literal: the row's
+        # version is what gets stamped on every memory as
+        # `type_pack_version`, so a row claiming revision 1 while carrying
+        # revision 2's vocabulary is a false provenance claim. `CAREER_PACK_VERSION`
+        # moves with the vocabulary, so the two cannot drift apart again.
         #
         # Written on this connection rather than the test session so it is a
         # committed row that survives a test's rollback. `id` is supplied
@@ -317,12 +323,13 @@ async def db_session(db_path):
             text(
                 "INSERT INTO memory_type_packs "
                 "(id, slug, version, label, types, is_active) "
-                "VALUES (:id, :slug, 1, 'Career', :types, 1) "
+                "VALUES (:id, :slug, :version, 'Career', :types, 1) "
                 "ON CONFLICT (slug) DO NOTHING"
             ),
             {
                 "id": str(uuid.uuid4()),
                 "slug": CAREER_PACK_SLUG,
+                "version": CAREER_PACK_VERSION,
                 "types": json.dumps(list(CAREER_TYPES)),
             },
         )

@@ -42,4 +42,16 @@ export type GeneratedMemoryType =
   | 'financial'
   | 'health'
   | 'learning'
-  | 'workflow';
+  | 'workflow'
+  | 'education'
+  | 'skill_profile'
+  | 'career_history'
+  | 'social_links'
+  | 'eeo_vault'
+  | 'agent_directives'
+  | 'company_blacklist'
+  | 'screening_questions'
+  | 'person'
+  | 'document_chunk'
+  | 'tool'
+  | 'language';

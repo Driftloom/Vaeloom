@@ -1680,20 +1680,85 @@ async def test_ADV09_workflow_determinism_source_scan():
 
 async def test_ADV10_temporal_bypass_scan():
     """CODE-ONLY: Temporal layer owns no second auth/tool/model/memory
-    system — allowlisted canonical imports only."""
+    system — allowlisted canonical imports only.
+
+    The ``memory_service`` marker moved from "forbidden" to "allowed in
+    ``activities.py``" on 2026-12-08, and the reason is the point of this
+    guard. The activity used to build its own ``Memory`` rows inline -- a
+    second memory system, in the temporal layer, with none of the domain-pack
+    validation the canonical path performs. The marker check did not catch
+    that, because the activity never mentioned ``memory_service``: it was
+    allowed to own a second memory system precisely because it did it
+    itself.
+
+    So the marker list is now a statement about *which* subsystem the
+    temporal layer may call, and a separate assertion below does the work the
+    marker could not: the temporal layer must not construct ``Memory`` rows
+    itself. The canonical import is the fix; the inline ORM write was the
+    defect.
+    """
     base = pathlib.Path(__file__).resolve().parents[2] / "src" / "api" / "temporal"
-    allow = {"ApprovalManager": {"activities.py"}}
+    allow = {
+        "ApprovalManager": {"activities.py"},
+        # The canonical memory builder. The activity's own inline ORM writes
+        # were the second memory system this guard is about; replacing them
+        # with `build_memory` is what makes the import legitimate.
+        "memory_service": {"activities.py"},
+    }
     hits: list[str] = []
     for fname in ("workflows.py", "activities.py", "schedules.py", "queues.py",
                   "client.py", "worker.py", "quota.py"):
         text = (base / fname).read_text(encoding="utf-8")
         for marker in ("execute_tool", "AgentCard", "llm_service", "consolidate_trajectory",
                        "memory_service", "model_router", "_assemble_rag_context"):
-            if marker in text:
+            if marker in text and fname not in allow.get(marker, set()):
                 hits.append(f"{fname}: {marker}")
         if "ApprovalManager" in text and fname not in allow.get("ApprovalManager", set()):
             hits.append(f"{fname}: ApprovalManager")
     assert hits == [], hits
+
+
+async def test_ADV10_temporal_does_not_own_a_second_memory_writer():
+    """The temporal layer must not build ``Memory`` rows itself.
+
+    This is the assertion the marker check above could not make. It failed for
+    the wrong reason before: the temporal layer was allowed to own a second
+    memory system because it never mentioned ``memory_service`` -- it built
+    the ORM rows inline, with no domain-pack validation and no pack
+    provenance, and the guard was satisfied.
+
+    Alias-aware, because an aliased import is exactly how the inline write
+    was spelled (``from ..models.schema import Memory as _Memory``).
+    """
+    import ast
+
+    base = pathlib.Path(__file__).resolve().parents[2] / "src" / "api" / "temporal"
+    offenders: list[str] = []
+    for fname in ("workflows.py", "activities.py", "schedules.py", "queues.py",
+                  "client.py", "worker.py", "quota.py"):
+        path = base / fname
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        bound: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                if not node.module or not node.module.endswith("models.schema"):
+                    continue
+                for alias in node.names:
+                    if alias.name in {"Memory", "MemoryRecord"}:
+                        bound[alias.asname or alias.name] = alias.name
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else (
+                func.attr if isinstance(func, ast.Attribute) else None
+            )
+            if name in bound:
+                offenders.append(f"{fname}:{node.lineno} {bound[name]}")
+    assert offenders == [], (
+        "the temporal layer must use the canonical memory builder, not build "
+        f"Memory rows itself: {offenders}"
+    )
 
 
 async def test_ADV11_no_mock_runtime_switch():

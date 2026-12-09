@@ -401,6 +401,7 @@ async def seed() -> None:
         # ARRAY/JSON shims and EncryptedString handle both dialects, and
         # db.merge() keeps a re-run an update rather than a duplicate.
         from api.models.schema import Agent, Memory, Resume
+        from api.services.memory_type_packs import CAREER_PACK_VERSION
 
         memories = [
             (
@@ -475,7 +476,7 @@ async def seed() -> None:
                     source_type="demo_seed",
                     source_label="pnpm demo",
                     type_pack_slug="career",
-                    type_pack_version=1,
+                    type_pack_version=CAREER_PACK_VERSION,
                 )
             )
         await db.flush()

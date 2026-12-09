@@ -359,10 +359,18 @@ async def write_memory(inp: WriteMemoryInput) -> dict[str, Any]:
                     try:
                         import hashlib as _hl
 
-                        from ..models.schema import Memory as _Memory
+                        # `build_memory`, not the constructor: migration 0068 dropped
+                        # the CHECK constraint on `memories.type`, so the domain-pack
+                        # registry is the only guard on the column, and a row built
+                        # here without it would carry no pack provenance at all.
+                        # `tool` and `language` became pack members in migration
+                        # 0080; the other eight kinds were already members.
+                        from ..services.memory_service import build_memory
+
                         c_hash = _hl.sha256((name + str(etype)).encode()).hexdigest()
-                        mem = _Memory(
-                            type=str(etype).lower()[:50] if str(etype).lower() in ("skill","person","organization","event","preference","career","education","project","tool","language") else "document",
+                        mem = await build_memory(
+                            db,
+                            memory_type=str(etype).lower()[:50] if str(etype).lower() in ("skill","person","organization","event","preference","career","education","project","tool","language") else "document",
                             domain=str(etype)[:100],
                             status="READY",
                             title=name[:500],

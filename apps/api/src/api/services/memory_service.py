@@ -8,6 +8,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 from sqlalchemy import and_, desc, func, or_, select
+from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.schema import AgentAction, Memory
@@ -21,7 +22,7 @@ from ..schemas.memory import (
 )
 from ..utils.sanitize import sanitize_text
 from .llm_service import LLMProviderError, llm_service
-from .memory_type_packs import validate_memory_type
+from .memory_type_packs import PackMatch, validate_memory_type
 
 
 def _to_uuid(value: str | uuid.UUID | None) -> uuid.UUID | None:
@@ -34,6 +35,153 @@ def _to_uuid(value: str | uuid.UUID | None) -> uuid.UUID | None:
         return uuid.UUID(value)
     except (ValueError, TypeError):
         return None
+
+
+def _context_tenant_id() -> uuid.UUID | None:
+    """The tenant of the current request or worker context, if there is one.
+
+    Read from ``TenantContext``, which ``TenantMiddleware`` populates on every
+    request path and the queue worker and Temporal activities populate for
+    their own scopes.
+    """
+    return _context_identity("tenant_id")
+
+
+def _context_workspace_id() -> uuid.UUID | None:
+    """The workspace of the current request or worker context, if there is one."""
+    return _context_identity("workspace_id")
+
+
+def _context_user_id() -> uuid.UUID | None:
+    """The user of the current request or worker context, if there is one."""
+    return _context_identity("user_id")
+
+
+def _context_identity(key: str) -> uuid.UUID | None:
+    try:
+        from ..middleware.tenant import TenantContext
+
+        getter = {
+            "tenant_id": TenantContext.get_tenant_id,
+            "workspace_id": TenantContext.get_workspace_id,
+            "user_id": TenantContext.get_user_id,
+        }
+        return _to_uuid(getter[key]())
+    except Exception:
+        # No context is not an error here: the caller may be running outside a
+        # request (a script, a test) and the row simply carries no identity.
+        return None
+
+
+async def _session_tenant_id(db: AsyncSession) -> uuid.UUID | None:
+    """The tenant the session's RLS scope is currently set to, if any.
+
+    The last fallback, for the caller that has neither an explicit tenant nor a
+    request context: the worker and tool-executor paths open their sessions
+    through ``database.scoped_session``, which resolves the tenant and puts it
+    in the ``app.tenant_id`` GUC without touching ``TenantContext`` -- the
+    contextvar is a request-path concept and those paths do not have one.
+
+    This matters because the ``memories`` row-level policy (migration 0036)
+    compares the row's ``tenant_id`` against that same GUC. A row written under
+    a scope whose tenant it does not carry is rejected by the policy, so
+    reading the GUC is the difference between a row that lands and one that
+    does not.
+
+    PostgreSQL only, and best-effort: SQLite has no ``current_setting``, and a
+    session double has no dialect. Neither is an error -- it just means there
+    is no scope to read and the row carries the tenant the caller stated.
+    """
+    try:
+        if db.bind.dialect.name != "postgresql":
+            return None
+        row = (
+            await db.execute(sa_text("SELECT current_setting('app.tenant_id', true)"))
+        ).first()
+    except Exception:
+        return None
+    if not row:
+        return None
+    return _to_uuid(row[0])
+
+
+async def build_memory(
+    db: AsyncSession,
+    *,
+    memory_type: str,
+    user_id: str | uuid.UUID | None = None,
+    workspace_id: str | uuid.UUID | None = None,
+    tenant_id: str | uuid.UUID | None = None,
+    pack_match: PackMatch | None = None,
+    **fields: Any,
+) -> Memory:
+    """Construct a ``Memory`` whose type is legal under an active domain pack.
+
+    THE ONLY SANCTIONED WAY TO BUILD A ``Memory`` OUTSIDE THIS MODULE.
+
+    Migration 0068 dropped ``ck_memories_type_valid``, so the registry lookup
+    below is the only guard on ``memories.type``. Until this helper existed
+    that guard was reachable from exactly one place -- ``create_memory`` -- and
+    twenty-two other production writers built ``Memory(...)`` directly and
+    bypassed it. Any string could reach the column, and the rows those writers
+    created carried no ``type_pack_slug``, so they were unattributable to the
+    pack that should have legalised them.
+
+    Calling this instead of the constructor gives every writer the same three
+    guarantees: the type is legal under an active pack, the row names the pack
+    that legalised it, and a caller-supplied status is inside the declared
+    vocabulary. The third matters because a status outside the vocabulary does
+    not merely mislabel a row -- it hides it from every filtered read, whose
+    default admits only the declared values. A typo there is silent data loss,
+    which is worth a rejection rather than a bad label.
+
+    The identity falls back to the request context when the caller does not
+    state it, and then to the session's own RLS scope. That matters for the
+    ``memories`` row-level policy (migration 0036), which compares
+    ``tenant_id`` against the session's ``app.tenant_id`` GUC: a row that
+    carries the tenant its session was scoped under matches the scope the
+    write is evaluated under, by construction.
+
+    This helper deliberately does **not** set the RLS session variables. The
+    session's scope is the caller's business, established before the service
+    was reached; a row builder that could widen it would let a caller write
+    outside the scope its own request was admitted under. A row whose identity
+    disagrees with the session scope is rejected by the policy -- fail-closed,
+    which is the right outcome.
+
+    ``pack_match`` is for the one caller that has already resolved the pack --
+    ``import_memories``, which validates the whole batch before writing any of
+    it so a bad type cannot leave a partial import behind. Every other caller
+    leaves it unset and the type is validated here.
+    """
+    match = pack_match if pack_match is not None else await validate_memory_type(db, memory_type)
+    supplied_status = fields.get("status")
+    if supplied_status is not None:
+        # Refuse, do not coerce. A caller that says "ACTIVE" believes it is
+        # writing an active row; quietly rewriting it would hide the caller's
+        # own bug behind a working write. No default is added here either --
+        # when no status is supplied the column default applies, exactly as
+        # before this guarantee existed.
+        fields["status"] = _validate_status(supplied_status)
+    resolved_tenant = (
+        _to_uuid(tenant_id)
+        or _context_tenant_id()
+        or await _session_tenant_id(db)
+    )
+    resolved_workspace = _to_uuid(workspace_id) or _context_workspace_id()
+    resolved_user = _to_uuid(user_id) or _context_user_id()
+    return Memory(
+        type=memory_type,
+        tenant_id=resolved_tenant,
+        user_id=resolved_user,
+        workspace_id=resolved_workspace,
+        # Provenance from the pack that legalised the type -- never a literal
+        # slug, or every row would be attributed to the career pack after a
+        # second domain ships.
+        type_pack_slug=match.slug,
+        type_pack_version=match.version,
+        **fields,
+    )
 
 
 # The status vocabulary the system itself writes (``active`` from create,
@@ -1030,19 +1178,24 @@ class MemoryService:
 
         # Validate the whole batch before writing any of it.
         #
-        # The loop below builds `Memory(...)` directly, so without this an import
-        # could carry a type no active pack declares and the registry's guarantee
-        # would hold only for the three non-import write paths. Validating first is
-        # also what makes the batch atomic: validating as we go would leave
-        # partial rows behind whenever a later item failed, which is worse than
-        # refusing the whole batch -- the caller can retry the good rows knowing
-        # nothing landed.
+        # The loop below builds each row through `build_memory`, so without this
+        # an import could carry a type no active pack declares and the
+        # registry's guarantee would hold only for the three non-import write
+        # paths. Validating first is also what makes the batch atomic:
+        # validating as we go would leave partial rows behind whenever a later
+        # item failed, which is worse than refusing the whole batch -- the
+        # caller can retry the good rows knowing nothing landed.
+        #
+        # The matches are kept, not discarded: they are the pack that legalised
+        # each type, and stamping them on the row is what makes an imported
+        # memory attributable to a pack revision rather than to nothing.
         #
         # Raises `MemoryTypeRejected`, which the router maps to 422. A batch with
         # one bad type is a client mistake and must not burn the error budget.
+        pack_matches: dict[str, PackMatch] = {}
         for item in batch.memories:
             if item.type:
-                await validate_memory_type(db, item.type)
+                pack_matches[item.type] = await validate_memory_type(db, item.type)
 
         existing_hashes = set()
         if batch.deduplicate_by_hash and ws_uuid:
@@ -1074,9 +1227,14 @@ class MemoryService:
                             db=db,
                         )
 
-                mem = Memory(
+                mem = await build_memory(
+                    db,
+                    memory_type=item.type or "note",
+                    # Already validated above, in one batch-wide pass.
+                    pack_match=pack_matches.get(item.type or "note"),
+                    user_id=user_id,
+                    workspace_id=ws_uuid,
                     id=uuid.uuid4(),
-                    type=item.type or "note",
                     domain=item.domain,
                     status="active",
                     title=title,
@@ -1088,8 +1246,6 @@ class MemoryService:
                     metadata_=dict(item.metadata or {}),
                     tags=list(item.tags or []),
                     tenant_id=_to_uuid(tenant_id) if tenant_id else None,
-                    user_id=_to_uuid(user_id) if user_id else None,
-                    workspace_id=ws_uuid,
                     source_type=item.source_type or "import",
                     source_label=item.source_label or "Batch Import",
                 )

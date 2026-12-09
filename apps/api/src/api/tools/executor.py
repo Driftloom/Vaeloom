@@ -9,6 +9,7 @@ import uuid as uuid_lib
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from ..services.memory_service import build_memory
 from ..utils.sanitize import sanitize_text
 from .definitions import ToolDefinition
 
@@ -1168,15 +1169,16 @@ async def _execute_ingest_vault_notes(params: dict[str, Any], workspace_id: str)
                         existing_mem.size = len(content_bytes)
                         existing_mem.updated_at = datetime.now(UTC)
                     else:
-                        new_mem = Memory(
-                            id=_uuid.uuid4(),
+                        new_mem = await build_memory(
+                            session,
+                            memory_type="note",
                             workspace_id=ws_uuid,
+                            id=_uuid.uuid4(),
                             title=title,
                             summary=summary,
                             content=content,
                             content_hash=content_hash,
                             size=len(content_bytes),
-                            type="note",
                             status="active",
                             source_type="vault_sync",
                             source_uri=rel_path,
@@ -1233,15 +1235,16 @@ async def _execute_ingest_vault_notes(params: dict[str, Any], workspace_id: str)
                             break
                     summary = (doc.summary or text_content[:240]).strip().replace("\n", " ")
                     content_hash = llm_service.compute_content_hash(text_content or title)
-                    new_mem = Memory(
-                        id=_uuid.uuid4(),
+                    new_mem = await build_memory(
+                        session,
+                        memory_type="note",
                         workspace_id=ws_uuid,
+                        id=_uuid.uuid4(),
                         title=title,
                         summary=summary,
                         content=text_content,
                         content_hash=content_hash,
                         size=len(text_content.encode("utf-8")),
-                        type="note",
                         status="active",
                         source_type="vault_sync",
                         source_uri=doc.path,
@@ -2144,7 +2147,7 @@ async def _execute_search_outlook_mail(params: dict[str, Any], workspace_id: str
     try:
         from api.clients.graph_client import GraphClient
 
-        client = GraphClient()
+        client = GraphClient(workspace_id=workspace_id)
         mails = await client.search_mail(query=query, max_results=max_results)
         if mails is None:
             return _connector_not_configured("search_outlook_mail", "Outlook/Graph")
@@ -2163,7 +2166,7 @@ async def _execute_draft_outlook_mail(params: dict[str, Any], workspace_id: str)
     try:
         from api.clients.graph_client import GraphClient
 
-        client = GraphClient()
+        client = GraphClient(workspace_id=workspace_id)
         draft = await client.create_draft(to=to, subject=subject, body=body)
         if draft is None:
             return _connector_not_configured("draft_outlook_mail", "Outlook/Graph")
@@ -2183,7 +2186,7 @@ async def _execute_list_outlook_calendar_events(params: dict[str, Any], workspac
     try:
         from api.clients.graph_client import GraphClient
 
-        client = GraphClient()
+        client = GraphClient(workspace_id=workspace_id)
         events = await client.list_events(time_min=start_date or None, time_max=end_date or None)
         if events is None:
             return _connector_not_configured("list_outlook_calendar_events", "Outlook/Graph")
@@ -2203,7 +2206,7 @@ async def _execute_create_outlook_calendar_event(params: dict[str, Any], workspa
     try:
         from api.clients.graph_client import GraphClient
 
-        client = GraphClient()
+        client = GraphClient(workspace_id=workspace_id)
         event = await client.create_event(summary=title, start_time=start_time, end_time=end_time or start_time, description=description)
         if event is None:
             return _connector_not_configured("create_outlook_calendar_event", "Outlook/Graph")
@@ -2223,7 +2226,7 @@ async def _execute_list_onedrive_files(params: dict[str, Any], workspace_id: str
     try:
         from api.clients.graph_client import GraphClient
 
-        client = GraphClient()
+        client = GraphClient(workspace_id=workspace_id)
         files = await client.list_files(page_size=page_size, query=query or None)
         if files is None:
             return _connector_not_configured("list_onedrive_files", "OneDrive/Graph")
@@ -2241,7 +2244,7 @@ async def _execute_search_onedrive(params: dict[str, Any], workspace_id: str) ->
     try:
         from api.clients.graph_client import GraphClient
 
-        client = GraphClient()
+        client = GraphClient(workspace_id=workspace_id)
         files = await client.search_files(query=query, page_size=page_size)
         if files is None:
             return _connector_not_configured("search_onedrive", "OneDrive/Graph")
@@ -2260,7 +2263,7 @@ async def _execute_download_onedrive_file(params: dict[str, Any], workspace_id: 
     try:
         from api.clients.graph_client import GraphClient
 
-        client = GraphClient()
+        client = GraphClient(workspace_id=workspace_id)
         meta = await client.get_file(file_id) if hasattr(client, "get_file") else None
         name = (meta or {}).get("name", f"{file_id}.bin")
         content = await client.download_file(file_id)

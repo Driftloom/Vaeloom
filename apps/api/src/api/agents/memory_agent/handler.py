@@ -11,6 +11,7 @@ from sqlalchemy import func
 
 from api.orchestrator.base import BaseAgent, MemoryScopes, Tool
 
+from ...services.memory_service import build_memory
 from .extraction import ExtractedFacts, extract
 from .merge import MergeResult, merge_check
 
@@ -103,7 +104,7 @@ class MemoryAgentHandler(BaseAgent):
 
         try:
             from ...database import scoped_session
-            from ...models.schema import Entity, Memory, Relationship
+            from ...models.schema import Entity, Relationship
 
             async with scoped_session(workspace_id=workspace_id, require=False) as db:
                 # 3a. Create Entity rows (knowledge graph nodes)
@@ -169,8 +170,10 @@ class MemoryAgentHandler(BaseAgent):
                     memory_type = _MEMORY_TYPE_MAP.get(
                         entity.entity_type.lower(), "document"
                     )
-                    memory = Memory(
-                        type=memory_type,
+                    memory = await build_memory(
+                        db,
+                        memory_type=memory_type,
+                        workspace_id=uuid.UUID(workspace_id),
                         domain=entity.entity_type,
                         status="READY",
                         title=entity.name,
@@ -178,7 +181,6 @@ class MemoryAgentHandler(BaseAgent):
                         content=f"Aliases: {', '.join(entity.aliases)}" if entity.aliases else None,
                         content_hash=content_hash,
                         size=len(entity.name),
-                        workspace_id=uuid.UUID(workspace_id),
                         source_type=source_type,
                         source_uri=source_id,
                         tags=[entity.entity_type] + (entity.aliases or []),

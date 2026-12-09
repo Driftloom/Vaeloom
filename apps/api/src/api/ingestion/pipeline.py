@@ -387,10 +387,17 @@ async def _persist_chunks_with_embeddings(
                     # Optional: create Memory row for chunk-level hybrid retrieval parity (non-blocking)
                     # This keeps memory_service search and retrieval.py vector_search both useful
                     try:
-                        from api.models.schema import Memory as MemoryRow
+                        # `build_memory`, not the constructor: migration 0068 dropped
+                        # the CHECK constraint on `memories.type`, so the domain-pack
+                        # registry is the only guard on the column, and a row built
+                        # here without it would carry no pack provenance at all.
+                        # `document_chunk` is a pack member (migration 0080).
+                        from api.services.memory_service import build_memory
 
-                        mem = MemoryRow(
-                            type="document_chunk",
+                        mem = await build_memory(
+                            session,
+                            memory_type="document_chunk",
+                            workspace_id=uuid.UUID(workspace_id),
                             domain="document",
                             status="READY",
                             title=f"Chunk {ch.index} of {document_id[:8]}",
@@ -407,7 +414,6 @@ async def _persist_chunks_with_embeddings(
                                 "end_offset": ch.end_offset,
                             },
                             tags=["document_chunk", "ingestion"],
-                            workspace_id=uuid.UUID(workspace_id),
                             source_type="document",
                             source_uri=document_id,
                             source_label=f"{ch.index}:{ch.start_offset}-{ch.end_offset}",

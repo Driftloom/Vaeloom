@@ -56,14 +56,54 @@ logger = logging.getLogger(__name__)
 
 CAREER_PACK_SLUG = "career"
 
-# The 24 types, in the exact order declared by ``schemas/memory.MemoryType``.
-# Order is part of the contract: 0068 seeds the database from this list and
-# Task 7 generates the frontend union from it, so a reordering is a visible
-# change rather than a silent one.
+# The revision of the built-in ``career`` pack this module's vocabulary
+# describes. 0068 seeded revision 1 (24 types); migration 0079 extends it to
+# revision 2 (33 types); migration 0080 extends it to revision 3 (36 types).
+# The number is not decoration: it is stamped on every row as
+# ``type_pack_version``, so it is the answer to "which revision of which pack
+# legalised this row". The built-in fallback carries the current revision, so a
+# row written while the registry was unreadable claims the revision the code
+# knows about rather than an arbitrary one.
+CAREER_PACK_VERSION = 3
+
+# The vocabulary of the built-in ``career`` pack: 36 types.
+#
+# Order is part of the contract: migration 0068 seeds the database from this
+# list and ``scripts/gen_memory_type_union.py`` generates the frontend union
+# from it, so a reordering is a visible change rather than a silent one.
+#
+# The first 24 are the types the pack shipped with. The next 9 were added on
+# 2026-12-07 (audit finding P0-1) because production code had been writing them
+# to ``memories.type`` for months without declaring them: eighteen direct ORM
+# constructors in ``profile_service.py`` (the profile sub-domains, the vault,
+# agent-directive and screening records) and ``person`` from the memory agent's
+# own ``_MEMORY_TYPE_MAP``. They were real, in-use vocabulary that no pack
+# declared -- so the registry's guarantee was false for every one of them, and
+# the guard that was supposed to reject them could not have been trusted.
+#
+# The last 3 were added on 2026-12-08, for the same reason and found by a
+# stricter scan: the first pass matched the *callee name* ``Memory``, which
+# misses a constructor reached through an aliased import. Three writers do
+# that -- the ingestion pipeline and the Temporal activity both import the
+# model under a local name -- and two of them build rows the registry would
+# have refused.
+#
+# They are appended rather than interleaved so that every existing type keeps
+# its position: the seeded pack, the generated union and the
+# ``type_pack_version`` stamped on rows all refer to positions.
 CAREER_TYPES: tuple[str, ...] = (
     "profile", "document", "career", "episodic", "preference", "working", "note", "fact",
     "project", "skill", "organization", "relationship", "event", "insight", "goal", "feedback",
     "decision", "knowledge", "reference", "contact", "financial", "health", "learning", "workflow",
+    # The profile sub-domains.
+    "education", "skill_profile", "career_history", "social_links",
+    # The vault, agent-directive and screening records.
+    "eeo_vault", "agent_directives", "company_blacklist", "screening_questions",
+    # The memory agent's own entity type.
+    "person",
+    # The ingestion pipeline's chunk rows and the entity kinds the knowledge
+    # graph contributes that are not already members.
+    "document_chunk", "tool", "language",
 )
 
 
@@ -85,10 +125,9 @@ class PackMatch:
     ``slug`` and ``version`` are the pack's identity and take part in equality;
     ``types`` is that revision's vocabulary and is excluded from it. A match
     built without a vocabulary therefore still equals the real thing, so a test
-    can write ``PackMatch("career", 1)`` instead of restating 24 literals --
+    can write ``PackMatch("career", 3)`` instead of restating 36 literals --
     without that, every assertion in the suite that compares a match against a
     hand-built literal would be restated too.
-
     Every match ``validate_memory_type`` returns carries the vocabulary of the
     pack that actually matched. That is the point of keeping it here: the caller
     stamps provenance *and* its expand-contract version from the pack it was
@@ -212,7 +251,9 @@ async def validate_memory_type(db: AsyncSession, value: str) -> PackMatch:
     packs = await _active_packs_or_none(db)
     if packs is None:
         if value in CAREER_TYPES:
-            return PackMatch(CAREER_PACK_SLUG, 1, frozenset(CAREER_TYPES))
+            return PackMatch(
+                CAREER_PACK_SLUG, CAREER_PACK_VERSION, frozenset(CAREER_TYPES)
+            )
         raise _invalid(value, (CAREER_PACK_SLUG,))
 
     for pack in packs:
