@@ -52,9 +52,9 @@ from .middleware.idempotency import IdempotencyMiddleware
 from .middleware.ip_filter import IPAllowlistMiddleware
 from .middleware.prompt_injection import PromptInjectionMiddleware
 from .middleware.rate_limit import RateLimitMiddleware
-from .middleware.tenant_rate_limit import TenantRateLimitMiddleware
 from .middleware.security_headers import SecurityHeadersMiddleware
 from .middleware.tenant import TenantMiddleware
+from .middleware.tenant_rate_limit import TenantRateLimitMiddleware
 from .routers import (
     admin_console,
     agents,
@@ -111,7 +111,8 @@ from .services.consent import router as consent_router
 from .services.encryption import router as encryption_router
 from .services.gdpr import router as gdpr_router
 from .services.llm_service import LLMProviderError
-from .services.scim import ScimError, router as scim_router, scim_exception_handler
+from .services.scim import ScimError, scim_exception_handler
+from .services.scim import router as scim_router
 
 logger = get_logger(__name__)
 

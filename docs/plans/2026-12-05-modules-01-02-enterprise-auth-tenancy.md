@@ -2001,7 +2001,7 @@ OpenAPI files. It then ran the eight DX passes against the plan.
 | 3 | Auth never falls back to the session cookie when a Bearer header is present, so a CSRF exemption for explicit credentials is safe | V | `apps/api/src/api/middleware/auth.py:154-161`; middleware order `main.py:396-398` (CSRF runs before Auth) |
 | 4 | Both shipped SDKs issue writes without a CSRF token, so their write methods 403 against a default server | V | `sdk/typescript/src/client.ts:56-69`; `sdk/python/src/vaeloom/client.py:37-40` |
 | 5 | Runtime `error.code` is the integer HTTP status; the envelope is `application/problem+json` | V | `apps/api/src/api/middleware/exception_handler.py:20,53` |
-| 6 | Request ids exist in response headers, not in the error body | V | `apps/api/src/api/infrastructure/log.py:31-33`; body only in debug at `exception_handler.py:171-177` |
+| 6 | Request ids exist in response headers, not in the error body | V | `apps/api/src/api/infrastructure/logging.py:137-143`; body only in debug at `exception_handler.py:171-177` |
 | 7 | The committed spec is 296 paths / 364 operations, while docs quote four other counts | V | `rg -c` on `specs/api/openapi.yaml`; `README.md:16,46,57,121`; `docs/API_REFERENCE.md:6`; `CHANGELOG.md:13-14` |
 | 8 | Billing, SCIM, audit, IAM and admin are 404 locally because enterprise routes default off | V | `apps/api/src/api/config.py:206`; `apps/api/src/api/main.py:558-571` |
 | 9 | All nine enterprise documents linked from the enterprise index are absent | V | `docs/enterprise/README.md:29-39`; nine `Test-Path` checks all false |
@@ -2308,7 +2308,7 @@ Gate A is green.
   `exception_handler.py`, `error-contract.md`, `docs/backend/Error-Codes.md`.
   Verify: schema test over every 4xx/5xx.
 - [ ] **3. Add `request_id` to every error body.** Files:
-  `exception_handler.py`, `infrastructure/log.py`. Verify: header equals body id.
+  `exception_handler.py`, `infrastructure/logging.py`. Verify: header equals body id.
 - [ ] **4. Generate OpenAPI for enterprise routes.** Files:
   `scripts/gen_openapi.py`, `main.py`, `ci-backend.yml`. Verify: new routes in the
   spec.

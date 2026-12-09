@@ -1,24 +1,48 @@
 import json
 import logging
 import uuid
-from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from starlette.responses import Response
 
-from api.infrastructure.log import CorrelationIDMiddleware, RequestLoggingMiddleware
+from api.infrastructure.logging import CorrelationIDMiddleware, RequestLoggingMiddleware
 from api.logging import (
-    _redact,
-    StructuredJsonFormatter,
     PrettyFormatter,
-    setup_logging,
-    get_logger,
+    StructuredJsonFormatter,
+    _redact,
     correlation_id_var,
+    get_logger,
+    setup_logging,
     tenant_id_var,
     user_id_var,
 )
+
+
+class TestTheLegacyImportPathResolvesToTheCanonicalModule:
+    """`api.logging` is a legacy import path, not a second implementation.
+
+    It used to be a circular import whose `except Exception: pass` hid the
+    resulting ImportError, so `from api.logging import StructuredJsonFormatter`
+    failed outright whenever `api.infrastructure.logging` was imported first.
+    These assertions pin the shim to the canonical objects.
+    """
+
+    def test_legacy_path_exposes_the_canonical_classes(self):
+        import api.infrastructure.logging as canonical
+
+        assert StructuredJsonFormatter is canonical.StructuredJsonFormatter
+        assert PrettyFormatter is canonical.PrettyFormatter
+        assert CorrelationIDMiddleware is canonical.CorrelationIDMiddleware
+        assert RequestLoggingMiddleware is canonical.RequestLoggingMiddleware
+
+    def test_legacy_path_exposes_the_canonical_context_vars(self):
+        import api.infrastructure.logging as canonical
+
+        assert correlation_id_var is canonical.correlation_id_var
+        assert tenant_id_var is canonical.tenant_id_var
+        assert user_id_var is canonical.user_id_var
+        assert _redact is canonical._redact
 
 
 class TestRedact:

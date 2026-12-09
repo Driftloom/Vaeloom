@@ -32,7 +32,6 @@ not an isolation guarantee.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import time
 
@@ -158,9 +157,6 @@ class TenantRateLimitMiddleware(BaseHTTPMiddleware):
             # budget even when the key is not bound to a tenant. The bucket
             # namespace follows the tenant when there is one.
             prefix = f"rl:{tenant_id}:api_key" if tenant_id else "rl:apikey"
-            limiter = APIKeyRateLimiter(
-                self.backend, self.api_key_limit, self.window_seconds, key_prefix=prefix
-            )
             bucket = f"{prefix}:{scope_key.removeprefix('api_key:')}"
             limit = self.api_key_limit
         else:
