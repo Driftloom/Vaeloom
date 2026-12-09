@@ -7846,6 +7846,11 @@ export interface components {
             final_data?: {
                 [key: string]: unknown;
             };
+            /**
+             * Skip
+             * @default false
+             */
+            skip?: boolean;
         };
         /** ComplianceReport */
         ComplianceReport: {
@@ -10027,6 +10032,16 @@ export interface components {
             tenant_slug?: string | null;
             /** Tenant Kind */
             tenant_kind?: string | null;
+            /**
+             * Onboarding Required
+             * @default false
+             */
+            onboarding_required?: boolean;
+            /**
+             * Onboarding Completed
+             * @default true
+             */
+            onboarding_completed?: boolean;
         };
         /** MemoryBulkResult */
         MemoryBulkResult: {
@@ -10778,6 +10793,36 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * OnboardingProgress
+         * @description Server-computed progress. Clients render these values, never recompute them.
+         */
+        OnboardingProgress: {
+            /**
+             * Earned Pct
+             * @default 0
+             */
+            earned_pct?: number;
+            /**
+             * Market Ready
+             * @default false
+             */
+            market_ready?: boolean;
+            /**
+             * Total Weight
+             * @default 100
+             */
+            total_weight?: number;
+            /**
+             * Completed Weight
+             * @default 0
+             */
+            completed_weight?: number;
+            /** Required Remaining */
+            required_remaining?: string[];
+            /** Skipped Steps */
+            skipped_steps?: string[];
+        };
         /** OnboardingStateResponse */
         OnboardingStateResponse: {
             /**
@@ -10818,6 +10863,29 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Steps */
+            steps?: components["schemas"]["OnboardingStepDefinition"][];
+            progress?: components["schemas"]["OnboardingProgress"];
+        };
+        /**
+         * OnboardingStepDefinition
+         * @description One step in the server-owned onboarding registry.
+         *
+         *     The weight is the denominator of the progress calculation. It is a property
+         *     of the registry, never of the steps a caller happens to have completed, so
+         *     skipping a step can never raise the headline percentage.
+         */
+        OnboardingStepDefinition: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Required */
+            required: boolean;
+            /** Weight */
+            weight: number;
         };
         /** OpportunityDTO */
         OpportunityDTO: {
@@ -11907,6 +11975,40 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * ResumeScan
+         * @description Structural scan of an uploaded resume.
+         *
+         *     This is deliberately narrower than the profile ATS readiness score in
+         *     ``profile_service.calculate_ats_readiness`` (which needs a saved profile).
+         *     It checks the four things a reader looks for first and reports the skills
+         *     the catalog matched, nothing more.
+         */
+        ResumeScan: {
+            /**
+             * Score
+             * @default 0
+             */
+            score?: number;
+            /** Checks */
+            checks?: components["schemas"]["ResumeScanCheck"][];
+            /** Matched Keywords */
+            matched_keywords?: string[];
+            /**
+             * Word Count
+             * @default 0
+             */
+            word_count?: number;
+        };
+        /** ResumeScanCheck */
+        ResumeScanCheck: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Passed */
+            passed: boolean;
+        };
         /** ResumeSourceResponse */
         ResumeSourceResponse: {
             /**
@@ -11999,6 +12101,7 @@ export interface components {
              * @default 0
              */
             skills_count?: number;
+            scan?: components["schemas"]["ResumeScan"] | null;
             state: components["schemas"]["OnboardingStateResponse"];
         };
         /** RetentionPolicy */
@@ -13183,16 +13286,21 @@ export interface components {
         UpdateOnboardingStepRequest: {
             /**
              * Step
-             * @description The onboarding step being completed or transitioned to
+             * @description The onboarding step being transitioned to
              */
             step: string;
             /**
              * Step Data
-             * @description Arbitrary step payload
+             * @description Payload for the step being completed
              */
             step_data?: {
                 [key: string]: unknown;
             };
+            /**
+             * Skip
+             * @default false
+             */
+            skip?: boolean;
         };
         /** UpdateOrganizationRequest */
         UpdateOrganizationRequest: {
