@@ -24285,6 +24285,10 @@ components:
           type: object
           title: Final Data
           description: Optional completion payload
+        skip:
+          type: boolean
+          title: Skip
+          default: false
       type: object
       title: CompleteOnboardingRequest
     ComplianceReport:
@@ -27629,6 +27633,14 @@ components:
           - type: string
           - type: 'null'
           title: Tenant Kind
+        onboarding_required:
+          type: boolean
+          title: Onboarding Required
+          default: false
+        onboarding_completed:
+          type: boolean
+          title: Onboarding Completed
+          default: true
       type: object
       required:
       - user
@@ -29021,6 +29033,38 @@ components:
       - created_at
       - updated_at
       title: NotificationResponse
+    OnboardingProgress:
+      properties:
+        earned_pct:
+          type: integer
+          title: Earned Pct
+          default: 0
+        market_ready:
+          type: boolean
+          title: Market Ready
+          default: false
+        total_weight:
+          type: integer
+          title: Total Weight
+          default: 100
+        completed_weight:
+          type: integer
+          title: Completed Weight
+          default: 0
+        required_remaining:
+          items:
+            type: string
+          type: array
+          title: Required Remaining
+        skipped_steps:
+          items:
+            type: string
+          type: array
+          title: Skipped Steps
+      type: object
+      title: OnboardingProgress
+      description: Server-computed progress. Clients render these values, never recompute
+        them.
     OnboardingStateResponse:
       properties:
         id:
@@ -29062,6 +29106,13 @@ components:
           type: string
           format: date-time
           title: Updated At
+        steps:
+          items:
+            $ref: '#/components/schemas/OnboardingStepDefinition'
+          type: array
+          title: Steps
+        progress:
+          $ref: '#/components/schemas/OnboardingProgress'
       type: object
       required:
       - id
@@ -29069,6 +29120,39 @@ components:
       - created_at
       - updated_at
       title: OnboardingStateResponse
+    OnboardingStepDefinition:
+      properties:
+        id:
+          type: string
+          title: Id
+        title:
+          type: string
+          title: Title
+        description:
+          type: string
+          title: Description
+        required:
+          type: boolean
+          title: Required
+        weight:
+          type: integer
+          title: Weight
+      type: object
+      required:
+      - id
+      - title
+      - description
+      - required
+      - weight
+      title: OnboardingStepDefinition
+      description: 'One step in the server-owned onboarding registry.
+
+
+        The weight is the denominator of the progress calculation. It is a property
+
+        of the registry, never of the steps a caller happens to have completed, so
+
+        skipping a step can never raise the headline percentage.'
     OpportunityDTO:
       properties:
         id:
@@ -30787,6 +30871,55 @@ components:
       - created_at
       - updated_at
       title: ResumeResponse
+    ResumeScan:
+      properties:
+        score:
+          type: integer
+          title: Score
+          default: 0
+        checks:
+          items:
+            $ref: '#/components/schemas/ResumeScanCheck'
+          type: array
+          title: Checks
+        matched_keywords:
+          items:
+            type: string
+          type: array
+          title: Matched Keywords
+        word_count:
+          type: integer
+          title: Word Count
+          default: 0
+      type: object
+      title: ResumeScan
+      description: 'Structural scan of an uploaded resume.
+
+
+        This is deliberately narrower than the profile ATS readiness score in
+
+        ``profile_service.calculate_ats_readiness`` (which needs a saved profile).
+
+        It checks the four things a reader looks for first and reports the skills
+
+        the catalog matched, nothing more.'
+    ResumeScanCheck:
+      properties:
+        id:
+          type: string
+          title: Id
+        label:
+          type: string
+          title: Label
+        passed:
+          type: boolean
+          title: Passed
+      type: object
+      required:
+      - id
+      - label
+      - passed
+      title: ResumeScanCheck
     ResumeSourceResponse:
       properties:
         id:
@@ -30890,6 +31023,10 @@ components:
           type: integer
           title: Skills Count
           default: 0
+        scan:
+          anyOf:
+          - $ref: '#/components/schemas/ResumeScan'
+          - type: 'null'
         state:
           $ref: '#/components/schemas/OnboardingStateResponse'
       type: object
@@ -32716,12 +32853,16 @@ components:
         step:
           type: string
           title: Step
-          description: The onboarding step being completed or transitioned to
+          description: The onboarding step being transitioned to
         step_data:
           additionalProperties: true
           type: object
           title: Step Data
-          description: Arbitrary step payload
+          description: Payload for the step being completed
+        skip:
+          type: boolean
+          title: Skip
+          default: false
       type: object
       required:
       - step
