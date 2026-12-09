@@ -2928,24 +2928,24 @@ model (migration `0074`), `services/saml_request_cache.py`,
 `services/saml_identity.py`, `parse_response_envelope` /
 `validate_request_binding`, and the `/saml/login` + `/saml/callback` routes.
 
-* Tenant binding comes from the SAML config (`tenant_slug` / `tenant_id`) with
+- Tenant binding comes from the SAML config (`tenant_slug` / `tenant_id`) with
   an environment fallback. **No tenant → `503 sso_not_provisioned`**; there is
   no tenantless fallback.
-* The address domain must match `Tenant.domain` **and**
+- The address domain must match `Tenant.domain` **and**
   `Tenant.domain_verified_at` must be non-null, otherwise
   `403 sso_domain_not_verified`.
-* An address that already exists in another tenant → `403
+- An address that already exists in another tenant → `403
   identity_belongs_to_another_tenant`. Same tenant → normal login. Unknown →
   JIT provisioning (tenant, workspace, owner membership, and an
   `sso_jit_provisioned` audit event).
-* The canonical `InResponseTo` is read from the **signed**
+- The canonical `InResponseTo` is read from the **signed**
   `SubjectConfirmationData` and must agree with the unsigned response
   attribute; a response without `SubjectConfirmation` is rejected.
-* `Destination` must equal the ACS URL exactly.
-* `RelayState` is stored server-side at issue time; only relative paths or
+- `Destination` must equal the ACS URL exactly.
+- `RelayState` is stored server-side at issue time; only relative paths or
   explicit `http(s)` URLs are accepted, and the callback returns the stored
   value in `X-SAML-Relay-State`.
-* The one-time request cache (the minimal piece moved forward from C2) is
+- The one-time request cache (the minimal piece moved forward from C2) is
   persisted, consumed exactly once, and makes a replayed assertion
   `401 saml_replay_detected`.
 
@@ -3167,39 +3167,39 @@ fix.
 
 ### 38.10 Open items carried into Train B
 
-* **The remaining acceptance gap is Train B itself** — password policy, MFA
+- **The remaining acceptance gap is Train B itself** — password policy, MFA
   lifecycle, lockout, reset, email verification, session policy, the
   `auth_events` ledger, and passwordless. None of it is in Gate A's scope.
-* `apps/api/tests/test_auth_service.py` emits
+- `apps/api/tests/test_auth_service.py` emits
   `RuntimeWarning: coroutine … never awaited` at
   `tenant_provisioning.py:188` / `auth_service.py:222` / `:580` under the mock
   DB. The suites pass; the warning is a test-harness artefact, not a product
   defect, and is tracked for Train B.
-* The enterprise routers are real but thin; the nine phantom enterprise docs
+- The enterprise routers are real but thin; the nine phantom enterprise docs
   were corrected, but several enterprise workflows remain stubs.
-* **The suite's hermeticity is now enforced by fixtures, not by a clean
+- **The suite's hermeticity is now enforced by fixtures, not by a clean
   machine.** Five separate local-environment dependencies were found during
   the final full-suite pass (F-A13, F-A14, F-A15, F-A16 and the `isolate_redis`
   fixture). Each is now neutralised by an autouse fixture, but the underlying
   `.env` entries should be moved out of the repository tree — otherwise a
   future fixture that reads a new provider key can silently re-open the same
   class of hole. §38.11 lists them.
-* The `llm_service` singleton shadow hazard (F-A15) is fixed in the test
+- The `llm_service` singleton shadow hazard (F-A15) is fixed in the test
   harness, but the same hazard exists for any other module-level singleton
   that a test patches on the *instance*. A future hardening pass should grep
   for `monkeypatch.setattr("<module>.<singleton>.<method>", …)` and route it
   through the same guard.
-* **The browser walkthrough ran on SQLite, which has no RLS.** The tenant
+- **The browser walkthrough ran on SQLite, which has no RLS.** The tenant
   isolation the walkthrough shows is application-level scoping only. A
   browser walkthrough against PostgreSQL — proving that a cross-tenant read
   is empty in the *browser*, not only in the API suite — is carried into
   Train B.
-* **The dev/mock email provider now logs the full body outside production**
+- **The dev/mock email provider now logs the full body outside production**
   (D-069). That is what makes the local invitation flow completable, but it
   means a local run writes invitation tokens into `walk-api.log`. The log
   file is local-only and git-ignored; a shared machine should point
   `SMTP_HOST` at a real sink instead of using the mock.
-* The invitation **email** is the only delivery channel today. There is no UI
+- The invitation **email** is the only delivery channel today. There is no UI
   to create or list invitations yet (the API is complete and exercised), and
   no in-app inbox for invitations that were created but whose email failed.
   A resend action and an invitation dashboard belong to Train C.
@@ -3290,12 +3290,12 @@ running app:
 caught, because the suite exercises the service layer and the browser
 exercises the middleware, the router, the email body and the route matcher:
 
-* the app could not sign anyone up (F-A19) and 500s on half the
+- the app could not sign anyone up (F-A19) and 500s on half the
   authenticated surface (F-A20) — both were SQLite-runtime gaps;
-* the owner of a workspace with a second member got a 500 (F-A21);
-* the emailed workspace invitation pointed at the **organization** invitation
+- the owner of a workspace with a second member got a 500 (F-A21);
+- the emailed workspace invitation pointed at the **organization** invitation
   page (F-A22) and its token was truncated by the log preview (F-A23);
-* A1/A2 had no web UI at all (F-A24), and the page it needed was behind the
+- A1/A2 had no web UI at all (F-A24), and the page it needed was behind the
   auth redirect because of a string-prefix match (F-A25).
 
 Each is fixed, each has a red-run proof (R15–R18), and each is re-verified in

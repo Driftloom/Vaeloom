@@ -142,11 +142,11 @@ unconditional grant was the entire isolation boundary on those six tables.
 
 Two further defects were found in the same measurement:
 
-* the narrow policies used `workspace_id IS NULL OR workspace_id = <current>`.
+- the narrow policies used `workspace_id IS NULL OR workspace_id = <current>`.
   Permissive policies are OR-ed, and every tenant-wide row has a NULL
   `workspace_id` — so that branch was a cross-tenant read for the
   `authenticated` role. It was replaced, not merely supplemented.
-* `outbox_events` is consumed by the background relay, which claims due events
+- `outbox_events` is consumed by the background relay, which claims due events
   across every tenant. A plain tenant-scoped policy would have **stalled the
   outbox** rather than isolated it.
 
@@ -190,11 +190,11 @@ The twelve remaining unconditional app grants are on **scopeless** tables — no
 `notification_templates`, `plugin_executions`, `memory_type_packs`,
 `alembic_version`, `marketplace_listings`, `marketplace_reviews`.
 
-* The marketplace pair is **public by design** and has an explicit
+- The marketplace pair is **public by design** and has an explicit
   `marketplace_reviews_public_read` policy granted to `PUBLIC`.
-* `alembic_version` and `memory_type_packs` are global infrastructure with no
+- `alembic_version` and `memory_type_packs` are global infrastructure with no
   tenant dimension.
-* The other eight are operational plumbing with **live application call
+- The other eight are operational plumbing with **live application call
   sites** — the background daemon's schedule poller, the event service's
   subscription list, the memory service's taxonomy writes, the scheduler's
   execution history, and so on. Removing `vaeloom_app` from those tables
@@ -217,14 +217,14 @@ PostgreSQL as `vaeloom_app` (a non-superuser without `BYPASSRLS`, because a
 superuser bypasses RLS and would make every assertion vacuously true). It
 proves, against the policies PostgreSQL really has:
 
-* tenant A reads only its own registry rows, and tenant B only its own;
-* a session with **no scope set at all** reads nothing (fail closed);
-* a cross-tenant `INSERT` is rejected by `WITH CHECK`;
-* a cross-tenant `UPDATE` matches zero rows and leaves the row untouched;
-* the relay opt-in reads across tenants, and it is the only way to;
-* a row that no schema path can attribute to a tenant is invisible to the app
+- tenant A reads only its own registry rows, and tenant B only its own;
+- a session with **no scope set at all** reads nothing (fail closed);
+- a cross-tenant `INSERT` is rejected by `WITH CHECK`;
+- a cross-tenant `UPDATE` matches zero rows and leaves the row untouched;
+- the relay opt-in reads across tenants, and it is the only way to;
+- a row that no schema path can attribute to a tenant is invisible to the app
   role but still readable by `service_role` — no quarantine into invisibility;
-* `service_role` still reads the whole table — the administrative path is not
+- `service_role` still reads the whole table — the administrative path is not
   collateral damage of the scoping.
 
 `scripts/verify_pg_migrations.py` runs that suite as part of `pnpm verify:pg`,

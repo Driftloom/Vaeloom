@@ -371,26 +371,26 @@ walkthrough — a browser walkthrough against PostgreSQL is carried into Train B
 
 Be explicit about the boundary:
 
-- **No generic OIDC.** Keycloak here is a SAML IdP. Google/Microsoft OIDC
+* **No generic OIDC.** Keycloak here is a SAML IdP. Google/Microsoft OIDC
   providers are separate implementations.
-- **No invitation management UI.** The invitation **API** is complete and
+* **No invitation management UI.** The invitation **API** is complete and
   exercised, and a public page accepts an invitation, but there is no screen to
   create or list invitations and no in-app inbox for invitations whose email
   failed. A resend action and an invitation dashboard belong to Train C.
-- **Per-tenant IdP configuration and key rotation.** One IdP is configured at a
+* **Per-tenant IdP configuration and key rotation.** One IdP is configured at a
   time (environment or `sso_providers.saml`); multi-tenant IdP management is
   Train C2. Replay protection for this single IdP is implemented (one-time
   request cache + `InResponseTo` + `Destination`) and was proved live.
-- **The tenant lookup is PostgreSQL-dependent.** Under SQLite there is no RLS,
+* **The tenant lookup is PostgreSQL-dependent.** Under SQLite there is no RLS,
   so the scoped-lookup defect described above is invisible to a SQLite run.
-- **No browser cookie delivery on the SAML callback.** The callback returns
+* **No browser cookie delivery on the SAML callback.** The callback returns
   tokens in the body; the cookie-only delivery path used by password login is
   not wired there yet.
-- **No production key management.** JWTs are HS256 with `JWT_SECRET`; there is
+* **No production key management.** JWTs are HS256 with `JWT_SECRET`; there is
   no HSM/KMS asymmetric issuance.
-- **SQLite by default.** RLS and the migration chain are PostgreSQL-only. Use
+* **SQLite by default.** RLS and the migration chain are PostgreSQL-only. Use
   `pnpm verify:pg` for the database guarantees.
-- **The enterprise routers are real, but many are thin.** Enabling them proves
+* **The enterprise routers are real, but many are thin.** Enabling them proves
   mounting and auth behavior, not that every enterprise workflow is complete.
 
 For the current module status and gates, see
