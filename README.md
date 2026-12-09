@@ -109,12 +109,12 @@ flowchart LR
 | Layer      | What lives there                                                                                         |
 | ---------- | -------------------------------------------------------------------------------------------------------- |
 | `apps/web` | 72 App Router routes, design-token driven UI kit, SSE chat, SWR data layer                               |
-| `apps/api` | FastAPI modules, orchestrator, memory/career services, 78 Alembic migrations                             |
+| `apps/api` | FastAPI modules, orchestrator, memory/career services, 80 Alembic migrations                             |
 | `packages` | 9 pnpm packages (`ui-kit`, `shared-types`, `vaeloom-sync`, …) plus a Python `agent-*` stack and `domain` |
 | `sdk`      | TypeScript client SDK generated from the OpenAPI contract                                                |
 | `plugins`  | Sandboxed example plugins (sentiment, summarizer, translator, tag generator)                             |
 | `specs`    | Phase contracts and the API/REST/error standards that govern the implementation                          |
-| `docs`     | 516 Markdown files — architecture, ADRs, security findings, runbooks                                     |
+| `docs`     | 522 Markdown files — architecture, ADRs, security findings, runbooks                                     |
 | `archive`  | Legacy TypeScript integrations/connectors, kept for reference (ADR-048)                                  |
 
 ## Hard problems
@@ -183,17 +183,30 @@ tools.
 
 ## Verification
 
-Measured on 2026-12-07 from this tree:
+Measured from this tree on 2026-12-09, with one exception named here rather than
+implied: the Postgres proof is from the last Docker-enabled run. The backend row
+is a full serial run of this tree — 8 balanced chunks, no xdist, 2 h 36 m —
+covering 5,750 of the 5,753 collected tests; the other three are `live_provider`
+tests that require real MinIO, Ollama and TypeSafe endpoints.
 
-| Signal               | Result                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------- |
-| Backend tests        | 5,512 passed, 91 skipped, 2 xfailed in the full serial run; the 2 demo-seed tests pass separately |
-| Frontend tests       | 1,315 tests across 92 suites                                                                      |
-| API contract         | OpenAPI 0.2.0 — 352 paths / 439 operations                                                        |
-| Database migrations  | 78 (head `0078`)                                                                                  |
-| Postgres proof       | `pnpm verify:pg` — 9/9 checks, including a rollback that must refuse                              |
-| Architecture records | 48 ADRs                                                                                           |
-| Documentation        | 516 Markdown files                                                                                |
+The one backend failure is `test_adv_performance_smoke`, which asserted
+`tooled_p50 >= single_p50` over four and six wall-clock samples with no
+tolerance. It reproduced on an idle machine in 2 of 8 isolated runs — 875 vs 891
+ms, then 250 vs 281 ms — so it was a flaky ordering assertion, not a regression.
+It now asserts the deterministic thing the ordering stood in for:
+`get_react_stats()["tool_calls_total"] == 4` for the four tooled runs. That pin
+passes 8/8 isolated runs, and a control that makes the tooled runs text-only
+fails it with `assert 0 == 4`.
+
+| Signal               | Result                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------- |
+| Backend tests        | 5,658 passed, 90 skipped, 2 xfailed, 1 failed (flaky assertion, since fixed) — 5,750 in scope |
+| Frontend tests       | 1,354 tests across 95 suites                                                                  |
+| API contract         | OpenAPI 0.2.0 — 352 paths / 439 operations                                                    |
+| Database migrations  | 80 (head `0080`)                                                                              |
+| Postgres proof       | `pnpm verify:pg` — 9/9 checks, including a rollback that must refuse                          |
+| Architecture records | 48 ADRs                                                                                       |
+| Documentation        | 522 tracked Markdown files under `docs/`                                                      |
 
 ```bash
 # backend — serial; the suite is not reliable under xdist on Windows
@@ -211,6 +224,22 @@ The rollback proof is the interesting one: it plants a memory row whose type
 only a temporary pack allows, then requires the downgrade to **refuse** and to
 name the constraint and the offending value. A downgrade that cannot fail is not
 a test.
+
+## Known limits
+
+- **Profile imports are not vector-searchable.** Most memory writers — 23 of the
+  25 `build_memory(...)` call sites — store the row without an `embedding`.
+  Those rows are found by keyword and filter search but not by vector similarity
+  until they are re-embedded. This is a known gap, not a claim of completeness.
+- **Workspace access answers 403 for a cross-tenant caller.** The workspace
+  exists and the caller is authenticated, but is not a member or is in another
+  tenant, so the answer is 403 rather than 404. A workspace id supplied as a
+  query parameter is refused earlier by `TenantMiddleware` with the same 403.
+  Both are deliberate: a 404 would conflate "gone" with "not yours".
+- **The demo targets local SQLite.** The PostgreSQL path — RLS policies,
+  migrations, role guards, and the rollback proof — is exercised by
+  `pnpm verify:pg` and CI, but this repository does not include a deployment.
+  `ALLOW_REMOTE_DDL` must never be set on a workstation.
 
 ## Repository map
 
@@ -235,11 +264,6 @@ a test.
 - [Agent notes](AGENTS.md) — commands and invariants that break fresh setups
 - [Contributing](CONTRIBUTING.md) — uv flow and the `pnpm dev:web`-only rule
 - [Security](SECURITY.md) — disclosure policy
-
-**Scope of this build.** The demo targets local SQLite so it runs anywhere. The
-PostgreSQL path — RLS policies, migrations, role guards, and the rollback proof
-— is exercised by `pnpm verify:pg` and CI, but this repository does not include
-a deployment. `ALLOW_REMOTE_DDL` must never be set on a workstation.
 
 ## License
 
