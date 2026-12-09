@@ -105,6 +105,80 @@ async def _session_tenant_id(db: AsyncSession) -> uuid.UUID | None:
     return _to_uuid(row[0])
 
 
+def _embedding_provider() -> str:
+    """Effective embedding provider, mirroring ``generate_embedding``'s own
+    dispatch derivation (``llm_service.py``) so key resolution outside the
+    timeout targets the same provider the request will use."""
+    if llm_service.embedding_model.startswith(
+        "gemini"
+    ) or llm_service.embedding_model.startswith("models/embedding") or llm_service.provider in ("google", "gemini"):
+        return "google"
+    if llm_service.provider == "anthropic":
+        return "anthropic"
+    return "openai"
+
+
+async def _best_effort_embedding(
+    db: AsyncSession,
+    memory_type: str,
+    fields: dict[str, Any],
+    user_id: uuid.UUID | None,
+    workspace_id: uuid.UUID | None,
+) -> Any:
+    """Embed a builder-supplied row, or return ``None`` and say so.
+
+    Mirrors ``create_memory``'s contract: 3s cap, broad except, warning log
+    -- a provider outage degrades the row to keyword-only search instead of
+    failing the caller's write. Two deviations, both deliberate:
+
+    * Text selection is ``content or title or summary`` (``create_memory``'s
+      order), so entity rows with only a name still embed meaningfully.
+    * Key resolution runs **outside** the timeout and the timed call gets
+      ``db=None`` + an explicit key override. BYOK resolution flushes the
+      caller's session (``provider_key_service.mark_used``); if the timeout
+      cancelled that flush, SQLAlchemy would roll back the caller's whole
+      transaction -- earlier writes included. The timeout here must only
+      ever cancel the provider HTTP request.
+
+    ``eeo_vault`` rows embed title/summary only: their ``content`` is a
+    demographics JSON payload, and blindly embedding it would ship EEO
+    self-id data to the provider. The warning log carries the memory type
+    and error class only -- titles can contain names (``Profile: Alice``).
+    """
+    if memory_type == "eeo_vault":
+        text = fields.get("title") or fields.get("summary") or ""
+    else:
+        text = fields.get("content") or fields.get("title") or fields.get("summary") or ""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        prov = _embedding_provider()
+        _, key = await llm_service._resolve_api_key(
+            prov,
+            user_id=str(user_id) if user_id else None,
+            workspace_id=str(workspace_id) if workspace_id else None,
+            db=db,
+        )
+        return await asyncio.wait_for(
+            llm_service.generate_embedding(
+                text,
+                user_id=str(user_id) if user_id else None,
+                workspace_id=str(workspace_id) if workspace_id else None,
+                db=None,
+                provider_override=prov,
+                api_key_override=key or None,
+            ),
+            timeout=3.0,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Embedding generation failed for %s memory (%s); storing without a vector",
+            memory_type,
+            type(exc).__name__,
+        )
+        return None
+
+
 async def build_memory(
     db: AsyncSession,
     *,
@@ -170,6 +244,45 @@ async def build_memory(
     )
     resolved_workspace = _to_uuid(workspace_id) or _context_workspace_id()
     resolved_user = _to_uuid(user_id) or _context_user_id()
+    # Fourth guarantee (added 2026-12-09): a caller that supplies no
+    # ``embedding=`` gets a best-effort vector, generated here -- after
+    # validation, so an illegal type never costs a provider call. Callers
+    # that already embedded (ingestion pipeline, import_memories) pass the
+    # kwarg explicitly, including ``None`` to decline, and are respected.
+    # Without this, 22 of 25 writers produced vectorless rows that the
+    # primary vector search silently misses (see README "Known limits").
+    if "embedding" not in fields:
+        fields["embedding"] = await _best_effort_embedding(
+            db, memory_type, fields, resolved_user, resolved_workspace
+        )
+    # Publish to the index primary search actually reads. The column alone
+    # is only reached by the cosine fallback, which runs solely when the
+    # vector store returns nothing -- so a column-only row is invisible
+    # whenever any other indexed memory hits. Mirrors create_memory's
+    # upsert metadata exactly; needs a caller-supplied id (the builder
+    # cannot know an id the column default will mint at INSERT).
+    if fields.get("embedding") and fields.get("id") is not None:
+        try:
+            from ..infrastructure.vector_store import VectorRecord, get_vector_store
+
+            await get_vector_store().upsert(
+                [
+                    VectorRecord(
+                        id=str(fields["id"]),
+                        vector=fields["embedding"],
+                        metadata={
+                            "source_type": "memory",
+                            "source_id": str(fields["id"]),
+                            "workspace_id": str(resolved_workspace) if resolved_workspace else "",
+                            "tenant_id": str(resolved_tenant) if resolved_tenant else "",
+                            "title": fields.get("title") or "",
+                        },
+                    )
+                ],
+                session=db,
+            )
+        except Exception as exc:
+            logger.debug("Vector store upsert bypassed or failed: %s", type(exc).__name__)
     return Memory(
         type=memory_type,
         tenant_id=resolved_tenant,

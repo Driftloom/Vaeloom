@@ -12,13 +12,23 @@ on every table, and an agent runtime with approval gates. This repository is the
 working system, not a mockup — every screenshot below was taken from the seeded
 demo running locally.
 
+[![CI backend](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-backend.yml/badge.svg)](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-backend.yml)
+[![CI frontend](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-frontend.yml/badge.svg)](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-frontend.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+**See it work:** [44-second demo](docs/screenshots/demo.gif) ·
+`pnpm install && pnpm demo` (all local, seeded) ·
+[case study](docs/showcase-case-study.md) — problem, hard problems, limits
+
 ![Dashboard](docs/screenshots/dashboard.png)
 
 ## What it does
 
 - **Remembers.** Documents are chunked, embedded, and linked into a knowledge
-  graph next to relational records. Search is hybrid — full-text, vector, and
-  graph traversal — and every read is scoped by tenant, workspace, and user.
+  graph next to relational records. Memory search fuses vector similarity with
+  keyword matching (reciprocal-rank fusion; graph traversal is a separate
+  knowledge-graph endpoint) — and every read is scoped by tenant, workspace, and
+  user.
 - **Runs agents.** A ReAct loop dispatches permission-scoped tools with spend,
   token, quota, and tool ceilings. A QA gate validates schema, PII, harm, and
   grounding before an agent result is allowed to reach the user.
@@ -39,6 +49,8 @@ demo running locally.
     <td><img src="docs/screenshots/resume.png" alt="Resume builder" /></td>
   </tr>
 </table>
+
+![Demo walkthrough — landing, sign-in, dashboard, memory, resume, applications](docs/screenshots/demo.gif)
 
 ## Five-minute demo
 
@@ -84,7 +96,8 @@ uv run --project apps/api python -m uvicorn api.main:app --host 0.0.0.0 --port 8
 pnpm dev:web   # http://localhost:3000 — never bare `pnpm dev`, it is disabled
 ```
 
-Pydantic does not read `.env`: set environment variables in your shell, using
+`config.py` calls `load_dotenv()` at import time for the root `.env` and
+`apps/api/.env`, so shell variables win only when exported before launch — using
 the double-underscore names (`DATABASE__URL`). [AGENTS.md](AGENTS.md) documents
 the gotchas that break fresh setups — the CSP `connect-src` allowlist, the
 snake_case request / camelCase response asymmetry, and the CSRF auth allowlists.
@@ -114,7 +127,7 @@ flowchart LR
 | `sdk`      | TypeScript client SDK generated from the OpenAPI contract                                                |
 | `plugins`  | Sandboxed example plugins (sentiment, summarizer, translator, tag generator)                             |
 | `specs`    | Phase contracts and the API/REST/error standards that govern the implementation                          |
-| `docs`     | 522 Markdown files — architecture, ADRs, security findings, runbooks                                     |
+| `docs`     | 500+ Markdown files — architecture, ADRs, security findings, runbooks                                    |
 | `archive`  | Legacy TypeScript integrations/connectors, kept for reference (ADR-048)                                  |
 
 ## Hard problems
@@ -186,8 +199,8 @@ tools.
 Measured from this tree on 2026-12-09, with one exception named here rather than
 implied: the Postgres proof is from the last Docker-enabled run. The backend row
 is a full serial run of this tree — 8 balanced chunks, no xdist, 2 h 36 m —
-covering 5,750 of the 5,753 collected tests; the other three are `live_provider`
-tests that require real MinIO, Ollama and TypeSafe endpoints.
+excluding only the three `live_provider` tests that require real MinIO, Ollama
+and TypeSafe endpoints.
 
 The one backend failure is `test_adv_performance_smoke`, which asserted
 `tooled_p50 >= single_p50` over four and six wall-clock samples with no
@@ -198,15 +211,15 @@ It now asserts the deterministic thing the ordering stood in for:
 passes 8/8 isolated runs, and a control that makes the tooled runs text-only
 fails it with `assert 0 == 4`.
 
-| Signal               | Result                                                                                        |
-| -------------------- | --------------------------------------------------------------------------------------------- |
-| Backend tests        | 5,658 passed, 90 skipped, 2 xfailed, 1 failed (flaky assertion, since fixed) — 5,750 in scope |
-| Frontend tests       | 1,354 tests across 95 suites                                                                  |
-| API contract         | OpenAPI 0.2.0 — 352 paths / 439 operations                                                    |
-| Database migrations  | 80 (head `0080`)                                                                              |
-| Postgres proof       | `pnpm verify:pg` — 9/9 checks, including a rollback that must refuse                          |
-| Architecture records | 48 ADRs                                                                                       |
-| Documentation        | 522 tracked Markdown files under `docs/`                                                      |
+| Signal               | Result                                                                                                         |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Backend tests        | 5,658 passed, 90 skipped, 2 xfailed, 1 failed (flaky assertion, since fixed); 3 `live_provider` tests excluded |
+| Frontend tests       | 1,354 tests across 95 suites                                                                                   |
+| API contract         | OpenAPI 0.2.0 — 352 paths / 439 operations                                                                     |
+| Database migrations  | 80 (head `0080`)                                                                                               |
+| Postgres proof       | `pnpm verify:pg` — 9/9 checks, including a rollback that must refuse                                           |
+| Architecture records | 48 ADRs                                                                                                        |
+| Documentation        | 500+ tracked Markdown files under `docs/`                                                                      |
 
 ```bash
 # backend — serial; the suite is not reliable under xdist on Windows
@@ -227,10 +240,12 @@ a test.
 
 ## Known limits
 
-- **Profile imports are not vector-searchable.** Most memory writers — 23 of the
-  25 `build_memory(...)` call sites — store the row without an `embedding`.
-  Those rows are found by keyword and filter search but not by vector similarity
-  until they are re-embedded. This is a known gap, not a claim of completeness.
+- **Pre-fix memory rows are not vector-searchable.** New writes embed centrally
+  in `build_memory` (best-effort; EEO demographics are never embedded). Rows
+  written before that change carry no `embedding` — 22 of the 25
+  `build_memory(...)` call sites historically stored none — and are found by
+  keyword/filter search, not vector similarity, until backfilled. This is a
+  known gap, not a claim of completeness.
 - **Workspace access answers 403 for a cross-tenant caller.** The workspace
   exists and the caller is authenticated, but is not a member or is in another
   tenant, so the answer is 403 rather than 404. A workspace id supplied as a
@@ -243,18 +258,18 @@ a test.
 
 ## Repository map
 
-| Path                    | What                                                         |
-| ----------------------- | ------------------------------------------------------------ |
-| `apps/web`              | Next.js 15 frontend (`@vaeloom/web`)                         |
-| `apps/api`              | FastAPI backend, Python 3.12, managed with uv                |
-| `packages/ui-kit`       | Shared React components and design tokens                    |
-| `packages/shared-types` | Cross-stack types, including the generated memory union      |
-| `packages/vaeloom-sync` | CRDT/vault synchronisation primitives                        |
-| `sdk/typescript`        | Public TypeScript client (`@vaeloom/sdk`)                    |
-| `specs/phase-contracts` | Governing phase contracts — start at `00-master-index.md`    |
-| `docs/adr`              | Architecture decision records, ADR-001 … ADR-048             |
-| `docs/screenshots`      | The screenshots in this README                               |
-| `graphify-out`          | Knowledge graph of the codebase for "who calls this" queries |
+| Path                    | What                                                                        |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `apps/web`              | Next.js 15 frontend (`@vaeloom/web`)                                        |
+| `apps/api`              | FastAPI backend, Python 3.12, managed with uv                               |
+| `packages/ui-kit`       | Shared React components and design tokens                                   |
+| `packages/shared-types` | Cross-stack types, including the generated memory union                     |
+| `packages/vaeloom-sync` | CRDT/vault synchronisation primitives                                       |
+| `sdk/typescript`        | Workspace-internal TypeScript client (`@vaeloom/sdk`, generated wire types) |
+| `specs/phase-contracts` | Governing phase contracts — start at `00-master-index.md`                   |
+| `docs/adr`              | Architecture decision records, ADR-001 … ADR-048                            |
+| `docs/screenshots`      | The screenshots in this README                                              |
+| `graphify-out`          | Knowledge graph of the codebase for "who calls this" queries                |
 
 ## Documentation
 
@@ -267,5 +282,6 @@ a test.
 
 ## License
 
-Proprietary — see [LICENSE](LICENSE). Security reports:
-[SECURITY.md](SECURITY.md).
+MIT — see [LICENSE](LICENSE). Security reports: [SECURITY.md](SECURITY.md).
+Showcase notes: [case study](docs/showcase-case-study.md) ·
+[completion plan](docs/showcase-completion-plan.md).

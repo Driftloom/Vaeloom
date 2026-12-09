@@ -462,7 +462,11 @@ async def seed() -> None:
                     id=_stable_id(workspace_id, f"ui-memory:{mem_type}"),
                     type=mem_type,
                     domain="career",
-                    status="READY",
+                    # "active", not the ingestion vocabulary "READY": memory
+                    # search (vector + keyword) filters active/superseded only,
+                    # while the list defaults admit both -- "active" is the
+                    # status visible to every seeded surface.
+                    status="active",
                     title=title,
                     summary=summary,
                     content=content,

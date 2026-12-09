@@ -575,6 +575,7 @@ class ProfileService:
 
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.title = f"Profile: {user.display_name}"
@@ -635,6 +636,7 @@ class ProfileService:
         content_str = json.dumps(content)
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
@@ -721,6 +723,7 @@ class ProfileService:
         content_str = json.dumps(content)
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
@@ -796,6 +799,7 @@ class ProfileService:
             content["verified_skills"] = verified_skills
             content_str = json.dumps(content)
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
@@ -842,6 +846,7 @@ class ProfileService:
 
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
@@ -1009,6 +1014,7 @@ class ProfileService:
             content_str = json.dumps(content)
             if mem:
                 mem.content = content_str
+                mem.embedding = None
                 mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
                 mem.size = len(content_str)
                 mem.updated_at = datetime.now(UTC)
@@ -1186,6 +1192,7 @@ class ProfileService:
         content_str = json.dumps(content)
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
@@ -1575,6 +1582,7 @@ class ProfileService:
 
             content_str = json.dumps(curr_content)
             mem.content = content_str
+            mem.embedding = None
             mem.size = len(content_str)
 
         ent_stmt = select(Entity).where(
@@ -1784,6 +1792,7 @@ class ProfileService:
                 content["honors"] = [sanitize_text(h) for h in data.honors if h]
 
             target.content = json.dumps(content)
+            target.embedding = None
             target.title = f"{content.get('degree', 'Degree')} at {content.get('institution', 'Institution')}"
             target.summary = f"{content.get('degree')} in {content.get('fieldOfStudy')} from {content.get('institution')}"
             target.updated_at = datetime.now(UTC)
@@ -1884,6 +1893,7 @@ class ProfileService:
                 content["featured"] = data.featured
 
             target.content = json.dumps(content)
+            target.embedding = None
             target.title = f"Project: {content.get('title', 'Project')}"
             target.summary = content.get('tagline') or f"Showcase project: {content.get('title')}"
             target.updated_at = datetime.now(UTC)
@@ -1956,6 +1966,7 @@ class ProfileService:
             db.add(mem)
         else:
             mem.content = content_str
+            mem.embedding = None
             mem.metadata_ = {"policy": data.demographics_policy}
             mem.updated_at = datetime.now(UTC)
 
@@ -2008,6 +2019,7 @@ class ProfileService:
             db.add(mem)
         else:
             mem.content = content_str
+            mem.embedding = None
             mem.summary = f"Autonomy Mode: {data.autonomy_mode} | Quota: {data.daily_application_quota}/day"
             mem.updated_at = datetime.now(UTC)
 
@@ -2061,6 +2073,7 @@ class ProfileService:
                 bl_list.append(new_item)
             content["blacklist"] = bl_list
             mem.content = json.dumps(content)
+            mem.embedding = None
             mem.updated_at = datetime.now(UTC)
 
         await db.flush()
@@ -2085,6 +2098,7 @@ class ProfileService:
             filtered = [b for b in bl_list if b.get("companyName", "").lower() != clean_name and b.get("id") != company_name]
             content["blacklist"] = filtered
             mem.content = json.dumps(content)
+            mem.embedding = None
             mem.updated_at = datetime.now(UTC)
 
         await db.flush()
@@ -2133,6 +2147,7 @@ class ProfileService:
             db.add(mem)
         else:
             mem.content = content_str
+            mem.embedding = None
             mem.summary = f"Saved answers for {len(questions_list)} standard recruiter questions"
             mem.updated_at = datetime.now(UTC)
 
@@ -2241,6 +2256,7 @@ class ProfileService:
             db.add(mem)
         else:
             mem.content = skill_content
+            mem.embedding = None
             mem.summary = f"{len(skills)} skills imported from resume"
             mem.updated_at = datetime.now(UTC)
 
@@ -2459,6 +2475,7 @@ class ProfileService:
                 existing = {}
             existing["linkedin"] = url
             social_mem.content = json.dumps(existing)
+            social_mem.embedding = None
             social_mem.updated_at = datetime.now(UTC)
 
         # Upsert skills

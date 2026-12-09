@@ -647,16 +647,18 @@ def test_the_embedding_gap_does_not_grow():
     """T1.5 (ratchet) -- the known embedding gap is measured, not ignored.
 
     Twenty-three of the twenty-five production write sites do not set
-    ``embedding``, because the caller has none to give: embedding generation
-    is an LLM call the service layer performs on the create path, and the
-    write paths that were migrated do not perform it.
+    ``embedding`` explicitly. Since 2026-12-09 that no longer means the row
+    is vectorless: ``build_memory`` itself generates a best-effort embedding
+    when the kwarg is absent (see ``test_build_memory_embedding.py``), so
+    this count now measures *sites relying on the builder's generation*,
+    not vectorless rows. Rows written before that change still lack vectors
+    until a backfill runs -- that residue is what the README known-limit
+    tracks now.
 
-    That gap is *not* fixed by this remediation -- adding an embedding
-    provider call to twenty-three write paths is a separate decision with its
-    own cost and failure modes, and it was out of scope for the pack-provenance
-    work. It is asserted here so it cannot grow unnoticed: a new writer that
-    adds no embedding does not move the number, and a future change that adds
-    one moves it down, which is the direction this ratchet is meant to point.
+    The count is asserted so it cannot grow unnoticed: a new writer that
+    leans on builder generation moves it up, and a writer that embeds
+    explicitly (pre-generated outside its transaction, like the ingestion
+    pipeline) moves it down, which is the direction this ratchet points.
 
     The baseline is 23, not 22. The count rose by one when the alias-aware
     scan brought the Temporal activity's writer under the guard -- and that

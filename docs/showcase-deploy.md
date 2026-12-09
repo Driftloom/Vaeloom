@@ -1,0 +1,70 @@
+# Showcase Deploy Runbook (single region)
+
+Goal: one public URL a profile visitor can open — API + web + managed
+Postgres, seeded demo account, nothing else. This repo intentionally ships
+no cloud account, secrets, or Terraform state; those stay with the owner.
+
+## Shape
+
+| Piece | Choice | Why |
+| --- | --- | --- |
+| Region | One (owner's nearest) | RLS/GUC invariants assume one writer; multi-region is deferred (see `TODOS.md`) |
+| Postgres | Managed PG 16 with pgvector (RDS/Cloud SQL/Neon-class) | RLS + rollback proof (`pnpm verify:pg`) only mean something on real PG |
+| API | Container from `apps/api/Dockerfile` | The image CI builds and scans. (`infra/docker/api.Dockerfile` is a stale NestJS-era leftover — do not use it.) |
+| Web | Container from `apps/web/Dockerfile` | Sets `CI=true` in its build stage, so `output: 'standalone'` engages inside the image build, identically local and CI. (`infra/docker/web.Dockerfile` lacks that and cannot build standalone.) |
+| Redis | Managed Redis (or omit for demo: in-memory fallback) | Rate limits fail open without it, by design — visible in metrics |
+| Object storage | Managed S3-compatible bucket | Document store; MinIO locally |
+
+## Steps
+
+1. **Provision** managed Postgres in one region; note the internal URL.
+2. **Secrets** — generate fresh values on the target machine, never copy
+   from `.env` files: `JWT_SECRET` and `ENCRYPTION_KEY` (32+ chars),
+   `DATABASE__URL`, `REDIS__URL`, `STORAGE_*`. Full key list:
+   `.env.production.template`. Two distinct guards, do not conflate them:
+   cloud credentials never live in local `.env` files (storage policy —
+   nothing enforces it but the operator), and `ALLOW_REMOTE_DDL` gates
+   only the Alembic *target hostname* (step 3).
+3. **Migrate (deploy environment only)** — Alembic's remote-host guard
+   refuses a non-local target unless `ALLOW_REMOTE_DDL=1` (or `CI=true`)
+   is set in the *deploy* environment. Set it for this step only, never
+   on a workstation:
+
+   ```bash
+   cd apps/api
+   ALLOW_REMOTE_DDL=1 uv run alembic upgrade head   # 80 revisions, head 0080
+   ```
+
+   Run it from `apps/api/` (where `alembic.ini` lives), not the repo root.
+4. **Build & start** the two images behind the platform's TLS terminator.
+   Web must be able to reach the API from the *browser*: either serve both
+   from one origin (reverse-proxy `/api/*` to the API service — CSP
+   `connect-src 'self'` admits it), or set `NEXT_PUBLIC_API_URL` to the
+   API's https origin for the web build — the web middleware admits
+   exactly that configured origin to `connect-src`. `ALLOWED_ORIGINS` on
+   the API does **not** change the browser policy; omitting both leaves
+   CSP silently blocking every API call (no console row, no network row).
+5. **Health checks (after the API is up)** — `/health`, `/health/ready`.
+6. **Seed demo** — run the seed with `ALLOW_REMOTE_SEED=1` **in the deploy
+   environment only**; demo login `demo@vaeloom.app / demo1234`
+   (override via `DEMO_PASSWORD`). Restrict or remove this account from
+   any non-demo deployment. Seeded memories use status `active`, which
+   both the memory list and memory search admit.
+7. **Smoke the hero journey** — login → dashboard populated → memory
+   search returns the seeded rows → applications kanban loads → resume
+   page renders. Regenerate `docs/screenshots/` from this deployment.
+8. **Proof link** — put the URL at the top of `README.md` next to the
+   case-study link; remove the local-only caveat once live.
+
+## Rollback
+
+One-click redeploy of the previous image. Database: expand/contract
+migrations only — the rollback-refusal proof in `pnpm verify:pg` depends
+on downgrades being able to fail loudly. Never force a downgrade.
+
+## Explicitly not in this runbook
+
+Kubernetes/Istio/SPIFFE, PgBouncer, read replicas, Kafka, Temporal,
+multi-region. Each has a named trigger in `../TODOS.md`; the architecture
+review in `showcase-completion-plan.md` explains why each would break a
+core invariant if adopted before its trigger fires.

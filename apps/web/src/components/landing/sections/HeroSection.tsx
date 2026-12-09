@@ -177,6 +177,22 @@ export default function HeroSection() {
               <Icon name="lock" className="h-3.5 w-3.5 shrink-0" />
               {HERO.assurance}
             </motion.p>
+
+            {/* Demo entry stays visible below sm, where the proof line above
+                is hidden -- a showcase visitor on mobile must still reach it. */}
+            <motion.p
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.6, delay: 0.62 }}
+              className="mt-3 text-xs font-medium text-text-secondary"
+            >
+              <a
+                href="/login"
+                className="font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Try the demo workspace
+              </a>
+            </motion.p>
           </div>
         </motion.div>
 
