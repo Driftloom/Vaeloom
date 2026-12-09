@@ -105,6 +105,46 @@ async def _session_tenant_id(db: AsyncSession) -> uuid.UUID | None:
     return _to_uuid(row[0])
 
 
+async def _best_effort_embedding(
+    db: AsyncSession,
+    memory_type: str,
+    fields: dict[str, Any],
+    user_id: uuid.UUID | None,
+    workspace_id: uuid.UUID | None,
+) -> Any:
+    """Embed a builder-supplied row, or return ``None`` and say so.
+
+    Mirrors ``create_memory``'s contract exactly: 3s cap, broad except,
+    warning log -- a provider outage degrades the row to keyword-only
+    search instead of failing the caller's write. ``eeo_vault`` rows embed
+    title/summary only: their ``content`` is a demographics JSON payload,
+    and blindly embedding it would ship EEO self-id data to the provider.
+    """
+    if memory_type == "eeo_vault":
+        text = fields.get("title") or fields.get("summary") or ""
+    else:
+        text = fields.get("content") or fields.get("summary") or fields.get("title") or ""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        return await asyncio.wait_for(
+            llm_service.generate_embedding(
+                text,
+                user_id=str(user_id) if user_id else None,
+                workspace_id=str(workspace_id) if workspace_id else None,
+                db=db,
+            ),
+            timeout=3.0,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Embedding generation failed for memory '%s' (%s); storing without a vector",
+            fields.get("title"),
+            exc,
+        )
+        return None
+
+
 async def build_memory(
     db: AsyncSession,
     *,
@@ -170,6 +210,17 @@ async def build_memory(
     )
     resolved_workspace = _to_uuid(workspace_id) or _context_workspace_id()
     resolved_user = _to_uuid(user_id) or _context_user_id()
+    # Fourth guarantee (added 2026-12-09): a caller that supplies no
+    # ``embedding=`` gets a best-effort vector, generated here -- after
+    # validation, so an illegal type never costs a provider call. Callers
+    # that already embedded (ingestion pipeline, import_memories) pass the
+    # kwarg explicitly, including ``None`` to decline, and are respected.
+    # Without this, 22 of 25 writers produced vectorless rows that the
+    # primary vector search silently misses (see README "Known limits").
+    if "embedding" not in fields:
+        fields["embedding"] = await _best_effort_embedding(
+            db, memory_type, fields, resolved_user, resolved_workspace
+        )
     return Memory(
         type=memory_type,
         tenant_id=resolved_tenant,

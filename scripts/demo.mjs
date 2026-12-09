@@ -14,6 +14,7 @@
  *   --web-only     start only the web app (assumes the API is already up)
  *   --reset        delete demo.db before seeding
  *   --no-seed      skip seeding (start against the existing demo.db)
+ *   --doctor       run preflight checks only, then exit
  */
 
 import { spawn, spawnSync } from "node:child_process";
@@ -32,6 +33,55 @@ const apiOnly = args.has("--api-only");
 const webOnly = args.has("--web-only");
 const reset = args.has("--reset");
 const noSeed = args.has("--no-seed");
+const doctorOnly = args.has("--doctor");
+
+/**
+ * Preflight: name the missing tool and the exact fix, instead of letting
+ * spawn() fail with a bare ENOENT. Each check prints one line; any failure
+ * exits non-zero before seeding or starting anything.
+ */
+function commandOnPath(name) {
+  const probe = process.platform === "win32" ? `${name}.exe` : name;
+  const where = spawnSync(
+    process.platform === "win32" ? "where" : "which",
+    [probe],
+    { encoding: "utf8" },
+  );
+  return where.status === 0;
+}
+
+function doctor() {
+  const problems = [];
+  const nodeMajor = Number(process.versions.node.split(".")[0]);
+  if (nodeMajor < 20) {
+    problems.push(
+      `Node ${process.versions.node} is too old — install Node 20+ (https://nodejs.org) and retry.`,
+    );
+  }
+  if (!commandOnPath("uv")) {
+    problems.push(
+      "uv not found — install it: https://docs.astral.sh/uv/getting-started/installation/ (Windows: `powershell -c \"irm https://astral.sh/uv/install.ps1 | iex\"`).",
+    );
+  }
+  if (!commandOnPath("pnpm") && !existsSync(path.join(ROOT, "node_modules"))) {
+    problems.push(
+      "pnpm not found and node_modules is missing — install pnpm (`corepack enable`) then run `pnpm install`.",
+    );
+  } else if (!existsSync(path.join(ROOT, "node_modules", ".pnpm"))) {
+    problems.push(
+      "node_modules looks incomplete — run `pnpm install` from the repo root.",
+    );
+  }
+  if (problems.length > 0) {
+    console.error("\nDemo preflight failed:");
+    for (const p of problems) console.error(`  - ${p}`);
+    console.error("");
+    process.exit(1);
+  }
+  console.log(
+    `Preflight OK: Node ${process.versions.node}, uv and pnpm on PATH, dependencies installed.`,
+  );
+}
 
 if (apiOnly && webOnly) {
   console.error("Pick one of --api-only or --web-only.");
@@ -184,6 +234,9 @@ async function waitFor(url, label, timeoutMs = 90_000) {
 }
 
 async function main() {
+  doctor();
+  if (doctorOnly) return;
+
   if (reset && existsSync(DEMO_DB)) {
     rmSync(DEMO_DB, { force: true });
     console.log("Removed demo.db");

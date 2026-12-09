@@ -497,9 +497,11 @@ Enforced here, not aspirational.
   authenticated context - never from a body.** `POST /feedback` and
   `POST /index` both enforce that the caller is the subject (403 otherwise), and
   `POST /index` takes `workspace_id` from context.
-- **Enterprise auth is partial** — SAML exists in
-  `apps/api/src/api/services/saml.py` with real `signxml` but is not wired to
-  the router; RBAC is a dependency-injection helper, not middleware.
+- **Enterprise auth is partial** — SAML 2.0 SP is wired to the router
+  (`/saml/metadata`, `/saml/login`, `/saml/callback` in `routers/auth.py`,
+  `signxml` verification in `services/saml.py`, replay rejection via
+  `services/saml_request_cache.py`); it answers 503 until an IdP certificate/SSO
+  URL is configured. RBAC is a dependency-injection helper, not middleware.
 - **12 tables still carry `USING (true)` service policies** covering
   `vaeloom_app`, and they are **scopeless** — no `tenant_id`, no `workspace_id`,
   no foreign key that could supply one (measured at head 0074; see

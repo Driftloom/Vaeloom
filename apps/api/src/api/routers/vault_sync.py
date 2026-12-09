@@ -676,9 +676,10 @@ async def ingest_vault_notes(
                 source_label=f"Vault: {clean_filename}",
                 tags=extracted_tags,
                 metadata_=mem_meta,
+                # Explicit kwarg: the builder respects it and does not spend
+                # a second provider call regenerating the same vector.
+                embedding=mem_embedding,
             )
-            if mem_embedding:
-                new_mem.embedding = mem_embedding
             db.add(new_mem)
             await db.flush()
             mem_id = new_mem.id

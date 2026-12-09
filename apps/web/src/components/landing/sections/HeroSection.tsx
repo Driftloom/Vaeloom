@@ -176,6 +176,12 @@ export default function HeroSection() {
             >
               <Icon name="lock" className="h-3.5 w-3.5 shrink-0" />
               {HERO.assurance}
+              <a
+                href="/login"
+                className="font-medium text-primary underline-offset-4 hover:underline"
+              >
+                Try the demo workspace
+              </a>
             </motion.p>
           </div>
         </motion.div>
