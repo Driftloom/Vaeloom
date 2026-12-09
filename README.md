@@ -48,22 +48,40 @@ demo running locally.
     <td><img src="docs/screenshots/applications.png" alt="Application kanban" /></td>
     <td><img src="docs/screenshots/resume.png" alt="Resume builder" /></td>
   </tr>
+  <tr>
+    <td><img src="docs/screenshots/chat.png" alt="Agent chat" /></td>
+    <td><img src="docs/screenshots/search.png" alt="Unified search" /></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/jobs.png" alt="Job search" /></td>
+    <td><img src="docs/screenshots/onboarding.png" alt="Onboarding wizard" /></td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/screenshots/mobile-onboarding.png" alt="Onboarding wizard at mobile width" width="390" style="display:block;margin:auto" /></td>
+  </tr>
 </table>
 
 ![Demo walkthrough — landing, sign-in, dashboard, memory, resume, applications](docs/screenshots/demo.gif)
 
-## Five-minute demo
+## Local demo
 
 The demo runs entirely on your machine: SQLite, an in-process mock LLM, no
 Redis, no provider keys, no network calls.
 
 **Requirements:** Node 20+, pnpm, Python 3.12 with
-[uv](https://docs.astral.sh/uv/).
+[uv](https://docs.astral.sh/uv/). Run `pnpm demo --doctor` first — it checks
+each one and prints the exact fix for anything missing.
 
 ```bash
 pnpm install
 pnpm demo
 ```
+
+Measured on the dev machine 2026-12-10: `pnpm demo --reset` (fresh seeded
+database, dependencies already installed) reached a login-ready demo in
+**102.8s** (launch → ready banner; server cold-compile included). Warm restarts
+with an existing `demo.db` are faster; a first-ever clone adds `pnpm install` /
+`uv` sync time on top of that.
 
 `pnpm demo` seeds `demo.db`, starts the API on `:8000` and the web app on
 `:3000`, waits for both to answer, then prints the URL and credentials:

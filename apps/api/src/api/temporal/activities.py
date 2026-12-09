@@ -365,7 +365,7 @@ async def write_memory(inp: WriteMemoryInput) -> dict[str, Any]:
                         # here without it would carry no pack provenance at all.
                         # `tool` and `language` became pack members in migration
                         # 0080; the other eight kinds were already members.
-                        from ..services.memory_service import build_memory
+                        from ..services.memory_service import build_memory, publish_memory_vector
 
                         c_hash = _hl.sha256((name + str(etype)).encode()).hexdigest()
                         mem = await build_memory(
@@ -385,6 +385,10 @@ async def write_memory(inp: WriteMemoryInput) -> dict[str, Any]:
                         )
                         db.add(mem)
                         await db.flush()
+                        # Id was minted at INSERT above; publish post-flush so
+                        # primary vector search can see this row (the builder
+                        # can only pre-publish when the caller supplies id=).
+                        await publish_memory_vector(db, mem)
                     except Exception as me:
                         logger.debug("write_memory Memory create skip %s: %s", name, me)
                     created += 1

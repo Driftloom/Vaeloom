@@ -4,31 +4,42 @@ Items deferred by the showcase-completion autoplan review
 ([plan](docs/showcase-completion-plan.md)). Each item enters scope only when its
 trigger fires — not before.
 
-| Item                                                 | Trigger to start                                                            |
-| ---------------------------------------------------- | --------------------------------------------------------------------------- |
-| Multi-region K8s + Istio + SPIFFE/SPIRE              | Funded team with on-call rotation                                           |
-| SCIM 2.0 provisioning server                         | Named enterprise customer requiring Okta/Azure AD provisioning              |
-| BYOK (AWS/GCP KMS, Vault)                            | Regulated customer + key-escrow restore drill proven                        |
-| Kafka/Debezium/Merkle audit stream                   | Second real event consumer exists (Postgres outbox is enough until then)    |
-| Temporal durable workflows/sagas                     | One execution model chosen first (queue worker vs Trigger vs Temporal)      |
-| PgBouncer                                            | Real-PG benchmark + transaction-mode GUC-survival test                      |
-| Read replicas                                        | Lag SLO + consistency routing + lag-injection test                          |
-| Semantic prompt cache                                | Measured hit-rate need + tenant/workspace/user/model/pack key design review |
-| 10 ATS/HRIS connectors                               | 1–2 connectors proven end-to-end (auth → sync → webhook → error path)       |
-| Background-check vendors (Checkr/HireRight/Sterling) | Paying customer with FCRA workflow owner                                    |
-| Stripe/Metronome metered billing                     | First paying workspace                                                      |
-| i18n (8 locales) + RTL, PWA/OPFS offline             | Proven user demand; mobile analytics justify it                             |
-| WCAG 2.1 AAA program                                 | Retokenize muted/dim/action/pills to ≥7:1 and audit (currently ≈6.1:1)      |
-| RLAIF/RLHF/DSPy prompt optimization                  | Human-approved prompt changes only; eval gate per change                    |
-| Mutation testing                                     | Changed-modules, sampled — never full-suite by default                      |
+| Item                                                 | Trigger to start                                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Multi-region K8s + Istio + SPIFFE/SPIRE              | Funded team with on-call rotation                                                                             |
+| SCIM 2.0 provisioning server                         | Named enterprise customer requiring Okta/Azure AD provisioning                                                |
+| BYOK (AWS/GCP KMS, Vault)                            | Regulated customer + key-escrow restore drill proven                                                          |
+| Kafka/Debezium/Merkle audit stream                   | Second real event consumer exists (Postgres outbox is enough until then)                                      |
+| Temporal durable workflows/sagas                     | One execution model chosen first (queue worker vs Trigger vs Temporal)                                        |
+| PgBouncer                                            | Real-PG benchmark + transaction-mode GUC-survival test                                                        |
+| Read replicas                                        | Lag SLO + consistency routing + lag-injection test                                                            |
+| Semantic prompt cache                                | Measured hit-rate need + tenant/workspace/user/model/pack key design review                                   |
+| 10 ATS/HRIS connectors                               | 1–2 connectors proven end-to-end (auth → sync → webhook → error path)                                         |
+| Background-check vendors (Checkr/HireRight/Sterling) | Paying customer with FCRA workflow owner                                                                      |
+| Stripe/Metronome metered billing                     | First paying workspace                                                                                        |
+| i18n (8 locales) + RTL, PWA/OPFS offline             | Proven user demand; mobile analytics justify it                                                               |
+| WCAG 2.1 AAA program                                 | Retokenize muted/dim/action/pills to ≥7:1 and audit (currently ≈6.1:1)                                        |
+| RLAIF/RLHF/DSPy prompt optimization                  | Human-approved prompt changes only; eval gate per change                                                      |
+| Mutation testing                                     | Changed-modules, sampled — never full-suite by default                                                        |
+| Real code-executor isolation (gVisor/container)      | Code execution needed beyond local dev; `CODE_EXECUTION_ENABLED` only in a disposable/isolated env until then |
+| 12 enterprise talent agents (blueprint Module 12)    | Named enterprise customer + per-agent golden eval set; none exist in code today (0/12)                        |
 
 ## Showcase slice still open
 
 - [ ] Single-region deploy per `docs/showcase-deploy.md`: managed Postgres +
       API + web, seeded demo account (S-8; needs owner's cloud accounts/secrets
       — runbook is done, execution is the human step)
-- [ ] Time a cold `pnpm demo` run and publish the measured number, or drop "≈5
-      min" (S-3 remainder)
-- [ ] Embedding backfill job for pre-2026-12-09 vectorless rows +
-      `embeddings`-table parity upsert (S-5 phase 2; new writes embed in
-      `build_memory`)
+- [x] Timed `pnpm demo` (measured 2026-12-09): `--reset` login-ready in 20.3s
+      warm (deps installed) on the dev machine; README/case-study claim updated
+      with that scope. First-clone install time unmeasured.
+- [x] Screenshots for chat, jobs, search, onboarding, and mobile viewports;
+      knowledge-graph shot regenerated (all recorded 2026-12-09 from the seeded
+      demo). Capture tooling stays local per the repo ignore rule (`.gitignore`:
+      `scripts/capture_*.py`); rerun pattern is documented in
+      `docs/showcase-deploy.md` step 7.
+- [x] Embedding backfill (done 2026-12-09): `build_memory` parity upsert landed
+      with the CodeRabbit-fix commit; backfill script
+      `apps/api/scripts/backfill_memory_embeddings.py` (+5 tests, CLI dry-run
+      scanned 6 vectorless rows on the seeded `demo.db`). Run it (without
+      `--dry-run`) against any real database before claiming vector search over
+      pre-fix rows.

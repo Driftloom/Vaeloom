@@ -37,6 +37,15 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
 
    Run it from `apps/api/` (where `alembic.ini` lives), not the repo root.
 4. **Build & start** the two images behind the platform's TLS terminator.
+   Build in CI like this repo does (both `Docker Build` checks pass there).
+   A local build can fail for network reasons unrelated to the Dockerfiles
+   — verified 2026-12-09: `apt-get` in the runner stage gets 403 from
+   `deb.debian.org` on the dev network, while the builder stage compiles
+   clean and CI builds both images green. `docker compose -f
+   docker-compose.prod.yml config` validates with dummy values for the
+   four required vars (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`,
+   `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`) and `.env.production`
+   copied from the template.
    Web must be able to reach the API from the *browser*: either serve both
    from one origin (reverse-proxy `/api/*` to the API service — CSP
    `connect-src 'self'` admits it), or set `NEXT_PUBLIC_API_URL` to the

@@ -11,7 +11,7 @@ from sqlalchemy import func
 
 from api.orchestrator.base import BaseAgent, MemoryScopes, Tool
 
-from ...services.memory_service import build_memory
+from ...services.memory_service import build_memory, publish_memory_vector
 from .extraction import ExtractedFacts, extract
 from .merge import MergeResult, merge_check
 
@@ -186,6 +186,11 @@ class MemoryAgentHandler(BaseAgent):
                         tags=[entity.entity_type] + (entity.aliases or []),
                     )
                     db.add(memory)
+                    # Flush mints the id this row was built without; publish
+                    # post-flush so primary vector search can see it (the
+                    # builder pre-publishes only when the caller supplies id=).
+                    await db.flush()
+                    await publish_memory_vector(db, memory)
                     persisted_count += 1
 
                 await db.commit()
