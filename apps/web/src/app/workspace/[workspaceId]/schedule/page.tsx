@@ -477,9 +477,11 @@ export default function SchedulePage() {
                         {event.priority}
                       </span>
                     )}
+                    {/* White 12px text needs 4.5:1 (WCAG 1.4.3): red-500 measured
+                        3.81:1 and amber-500 2.13:1. red-600 is 4.77:1; amber-700 5.03:1. */}
                     {urgency && (
                       <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-mono ${urgency === 'Overdue' ? 'bg-red-500 text-white' : urgency === 'Today' ? 'bg-amber-500 text-white' : 'bg-surface-hover text-text-muted border border-border'}`}
+                        className={`rounded-full px-2 py-0.5 text-xs font-mono ${urgency === 'Overdue' ? 'bg-red-600 text-white' : urgency === 'Today' ? 'bg-amber-700 text-white' : 'bg-surface-hover text-text-muted border border-border'}`}
                       >
                         {urgency}
                       </span>
