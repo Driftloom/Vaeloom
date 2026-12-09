@@ -1766,7 +1766,11 @@ class TestCrossWorkspaceNegativeControl:
             },
             headers=outsider_headers,
         )
-        assert res.status_code == 404
+        # 403, not 404: the router answers the fixed denial family, and this
+        # caller is authenticated but not permitted (cross-workspace). The
+        # layer that refuses is `authorize_workspace`, before any capability is
+        # looked up -- which is why the name cannot appear in the body either.
+        assert res.status_code == 403
         assert "agent-owner-skill" not in res.text
 
 
