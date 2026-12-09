@@ -224,11 +224,27 @@ managed by `uv`. Always run commands through `uv run --project apps/api`.
 
 - `audit@vaeloom.test` / `AuditPass123!` (auto-seeded for e2e through
   `apps/web/e2e/api-launcher.py`)
-- `demo@vaeloom.app` / `demo1234` (demo DB seed; present only on seeded DBs)
+- `demo@vaeloom.app` / `demo1234` (seeded by the demo script and by the e2e
+  launcher; in e2e it keeps its own workspace but shares the audit account's
+  tenant, because an organization invitation is only redeemable inside the
+  inviter's tenant)
+- `outsider@vaeloom.test` / `OutsiderPass123!` (e2e only; stays in its own
+  tenant, which is what the cross-tenant denial assertions need)
+- `onboarding@vaeloom.test` / `OnboardPass123!` (dedicated to the destructive
+  onboarding wizard specs, so their resets cannot strand the shared accounts)
 - Or sign up locally at `http://localhost:3000/signup`.
 - Both seed paths refuse a non-local `DATABASE__URL` unless
   `ALLOW_REMOTE_SEED=1`. Passwords are overridable with `DEMO_PASSWORD` /
-  `TEST_PASSWORD`; emails with `DEMO_EMAIL` / `TEST_EMAIL`.
+  `TEST_PASSWORD` / `ONBOARDING_PASSWORD` / `OUTSIDER_PASSWORD`; emails with
+  `DEMO_EMAIL` / `TEST_EMAIL` / `ONBOARDING_EMAIL` / `OUTSIDER_EMAIL`.
+- The e2e launcher makes two **local-process-only** overrides, both gated on
+  `is_local_database`: it blanks `REDIS_URL` / `REDIS__URL` /
+  `RATE_LIMIT_REDIS_URL` (blank, not deleted — `load_dotenv(override=False)`
+  refills a deleted variable) so the in-memory backends CI uses are selected,
+  and it raises `POST /api/v1/auth/login` from 10/min to 1,000/min because one
+  suite run exceeds the brute-force budget and the 429 surfaces as an unrelated
+  navigation timeout. Removing either reintroduces a starved event loop or a
+  flaky login; `apps/api/tests/test_seed_script_guard.py` pins both.
 
 ---
 

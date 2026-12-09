@@ -11,6 +11,7 @@ modules, so they are loaded by path.
 
 import asyncio
 import importlib.util
+import os
 from pathlib import Path
 
 import bcrypt
@@ -182,6 +183,49 @@ def test_launcher_credentials_are_env_overridable(monkeypatch):
     launcher = _load(LAUNCHER_PATH, "vaeloom_e2e_launcher_env")
     assert launcher.E2E_USERS[0][1] == "EnvSpecificE2E!42"
     assert launcher.E2E_USERS[1][1] == "EnvSpecificDemo!42"
+
+
+def test_launcher_forces_the_in_memory_redis_backends(monkeypatch):
+    """A remote Redis in `.env` once starved the API event loop during e2e.
+
+    The launcher must blank all three variables -- deletion would be undone by
+    ``load_dotenv(override=False)``. Asserted through the same tuple the product
+    reads, so a new Redis variable is a conscious change here too.
+    """
+    monkeypatch.setenv("REDIS_URL", "redis://remote-upstash.example:6379/0")
+    monkeypatch.setenv("REDIS__URL", "redis://remote-upstash.example:6379/0")
+    monkeypatch.setenv("RATE_LIMIT_REDIS_URL", "redis://remote-upstash.example:6379/0")
+
+    launcher = _load(LAUNCHER_PATH, "vaeloom_e2e_launcher_redis")
+    launcher._force_in_memory_redis()
+
+    for name in ("REDIS_URL", "REDIS__URL", "RATE_LIMIT_REDIS_URL"):
+        assert name in os.environ, f"{name} was deleted; load_dotenv would refill it"
+        assert os.environ[name] == ""
+
+
+def test_launcher_raises_the_login_budget_for_the_local_suite(monkeypatch):
+    """The e2e suite logs in faster than the 10/min brute-force budget allows.
+
+    Pinned through the product's own resolver: if the decorator or the
+    middleware's lookup changes shape, this fails here instead of surfacing as a
+    429 in an unrelated Playwright spec.
+    """
+    from api.middleware.rate_limit import RATE_LIMIT_ATTR, _resolve_rate_limit
+    from api.routers import auth as auth_routes
+
+    endpoint = auth_routes.login
+    original = getattr(endpoint, RATE_LIMIT_ATTR)
+    # Register the original for teardown; this test mutates a process singleton.
+    monkeypatch.setattr(endpoint, RATE_LIMIT_ATTR, original)
+
+    launcher = _load(LAUNCHER_PATH, "vaeloom_e2e_launcher_login_budget")
+    launcher._raise_login_rate_limit_for_e2e()
+
+    config = _resolve_rate_limit(auth_routes.login)
+    assert config is not None, "the login endpoint no longer carries a rate limit"
+    assert config[1] == 60
+    assert config[0] > original[0]
 
 
 def test_launcher_skips_seeding_on_remote_database_when_unauthorized(monkeypatch, capsys):

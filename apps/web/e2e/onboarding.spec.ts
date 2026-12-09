@@ -1,8 +1,14 @@
 import { expect, test } from '@playwright/test';
-import { login, apiRequest } from './helpers';
+import { loginAnywhere, apiRequest, ONBOARDING_USER } from './helpers';
 
+// /onboarding is a protected route, and the wizard is destructive. Both tests
+// use the dedicated onboarding principal and reset before asserting, so each
+// one starts from PROFILE regardless of what the previous run left behind.
 test.describe('onboarding wizard', () => {
-  test('onboarding wizard page loads and renders step indicators', async ({ page }) => {
+  test('loads and renders step indicators for an authenticated account', async ({ page }) => {
+    await loginAnywhere(page, ONBOARDING_USER);
+    const reset = await apiRequest(page, { method: 'POST', path: '/onboarding/reset' });
+    expect(reset.status).toBe(200);
     await page.goto('/onboarding');
     await expect(page.locator('h1')).toContainText(/Set up your workspace/i);
     // Verify wizard step titles are visible
@@ -13,7 +19,7 @@ test.describe('onboarding wizard', () => {
   });
 
   test('onboarding wizard allows advancing through steps', async ({ page }) => {
-    await login(page);
+    await loginAnywhere(page, ONBOARDING_USER);
     const reset = await apiRequest(page, { method: 'POST', path: '/onboarding/reset' });
     expect(reset.status).toBe(200);
     await page.goto('/onboarding');
@@ -36,12 +42,5 @@ test.describe('onboarding wizard', () => {
     // Verify advancement to WORKSPACE step
     const workspaceInput = page.getByPlaceholder(/Engineering & Career/i);
     await expect(workspaceInput).toBeVisible({ timeout: 10000 });
-
-    // Restore completion state for subsequent test suites
-    await apiRequest(page, {
-      method: 'POST',
-      path: '/onboarding/complete',
-      body: { final_data: {} },
-    });
   });
 });

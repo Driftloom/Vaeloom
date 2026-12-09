@@ -94,6 +94,23 @@ E2E_USERS = [
         os.environ.get("DEMO_PASSWORD", "demo1234"),
         "Demo User",
     ),
+    # A deliberately foreign principal. An organization invitation is a
+    # tenant-scoped edge, so the "non-member cannot read or revoke another
+    # tenant's invitations" assertion needs a caller that no entitlement can
+    # place inside the organization's tenant. This one is never re-pointed.
+    (
+        os.environ.get("OUTSIDER_EMAIL", "outsider@vaeloom.test").strip().lower(),
+        os.environ.get("OUTSIDER_PASSWORD", "OutsiderPass123!"),
+        "Outsider E2E",
+    ),
+    # The onboarding wizard is destructive by design (reset wipes the
+    # enrollment). It gets its own principal so a failed step can never leave
+    # the shared accounts stuck in the wizard.
+    (
+        os.environ.get("ONBOARDING_EMAIL", "onboarding@vaeloom.test").strip().lower(),
+        os.environ.get("ONBOARDING_PASSWORD", "OnboardPass123!"),
+        "Onboarding E2E",
+    ),
 ]
 
 
@@ -241,6 +258,10 @@ async def _seed_e2e_user() -> None:
 
     await _seed_memory_type_packs()
 
+    from sqlalchemy import delete, select
+
+    from api.models.schema import OnboardingState, Tenant, User
+
     async with async_session_factory() as db:
         for user_tuple in E2E_USERS:
             try:
@@ -252,6 +273,84 @@ async def _seed_e2e_user() -> None:
                     print(f"[api-launcher] user {user_tuple[0]} already present")
                 else:
                     raise
+
+            # Signup now creates an incomplete OnboardingState, and /auth/me
+            # sends any account that has such a row to /onboarding. Every e2e
+            # spec's login() helper awaits /workspace/<id> and would time out.
+            # These fixture accounts are fully provisioned here (user, personal
+            # workspace, owner membership) and represent accounts that predate
+            # onboarding -- which /auth/me documents as "no row = complete" --
+            # so remove the row rather than fabricate completed step state.
+            fixture_user_ids = select(User.id).where(User.email == user_tuple[0])
+            await db.execute(
+                delete(OnboardingState).where(
+                    OnboardingState.user_id.in_(fixture_user_ids)
+                )
+            )
+            await db.commit()
+
+        fixture_emails = [entry[0] for entry in E2E_USERS]
+        principals = {
+            email: (user_id, tenant_id)
+            for email, user_id, tenant_id in (
+                await db.execute(
+                    select(User.email, User.id, User.tenant_id).where(
+                        User.email.in_(fixture_emails)
+                    )
+                )
+            ).all()
+        }
+
+        # An organization invitation is a tenant-scoped edge:
+        # accept_invitation refuses a redeemer from another tenant with 403
+        # invitation_tenant_mismatch, and workspace-invitation adoption is the
+        # only product path into a tenant. The recipient principal must
+        # therefore already live in the inviter's tenant for the org-invitation
+        # specs to exercise it. It keeps its own workspace -- sharing a tenant
+        # is not organization membership. The outsider principal is deliberately
+        # left in its own tenant so the cross-tenant denial assertions stay real.
+        audit = principals.get(E2E_USERS[0][0])
+        second = principals.get(E2E_USERS[1][0])
+        if audit and second and second[1] != audit[1]:
+            second_user = await db.get(User, second[0])
+            if second_user is not None:
+                second_user.tenant_id = audit[1]
+                await db.commit()
+                print(
+                    f"[api-launcher] moved {E2E_USERS[1][0]} into the "
+                    f"{E2E_USERS[0][0]} tenant"
+                )
+
+        # The A6 tenant limiter budgets 120 requests/minute per user on the
+        # free plan. That is a production blast-radius control; this suite is
+        # one principal making bursty sequential navigation (a single spec can
+        # issue ~60 API calls), so a full sweep exhausts the bucket and
+        # unrelated route specs then fail with "Rate limit exceeded" while
+        # waiting for their heading. Enforcement is covered by the limiter's
+        # own backend tests, so the fixture tenants carry the documented
+        # entitlement override (resolve_quota reads tenants.settings) instead
+        # of racing the production default.
+        fixture_tenant_ids = {
+            tenant_id
+            for (tenant_id,) in (
+                await db.execute(
+                    select(User.tenant_id).where(User.email.in_(fixture_emails))
+                )
+            ).all()
+        }
+        for tenant_id in fixture_tenant_ids:
+            if tenant_id is None:
+                continue
+            tenant = await db.get(Tenant, tenant_id)
+            if tenant is None:
+                continue
+            tenant_settings = dict(tenant.settings or {})
+            tenant_settings["rate_limits"] = {
+                "per_user_per_minute": 10_000,
+                "tenant_per_minute": 100_000,
+            }
+            tenant.settings = tenant_settings
+        await db.commit()
 
 
 def _wrap_lifespan_with_seeding(app) -> None:
@@ -271,6 +370,49 @@ def _wrap_lifespan_with_seeding(app) -> None:
     app.router.lifespan_context = seeded_lifespan
 
 
+def _raise_login_rate_limit_for_e2e() -> None:
+    """Raise the auth-login budget for this local e2e process.
+
+    ``POST /api/v1/auth/login`` is decorated at 10 requests/minute per IP. That
+    is a brute-force control and must stay at 10 in a deployed environment. One
+    Playwright worker logs in as every fixture principal in quick succession,
+    and the responsive specs' logins fall inside the same minute, so the suite
+    would trip a control it is not trying to test and report the 429 as an
+    unrelated navigation timeout.
+
+    The middleware resolves the limit from the decorated endpoint on every
+    request, so setting the attribute affects this process only. The caller
+    gates this on ``is_local_database`` -- the same predicate that guards
+    fixture seeding.
+    """
+    from api.middleware.rate_limit import RATE_LIMIT_ATTR
+    from api.routers import auth as auth_routes
+
+    # `@wraps` copies the decorated function's __dict__ onto the wrapper, so the
+    # value the resolver reads first lives on the wrapper itself.
+    setattr(auth_routes.login, RATE_LIMIT_ATTR, (1_000, 60))
+
+
+def _force_in_memory_redis() -> None:
+    """Point the launcher's Redis settings at the in-memory backends.
+
+    A local `.env` may point Redis at a remote instance (Upstash). CI has no
+    Redis at all, so it exercises the in-memory rate-limit backend and the
+    in-process CSRF store. Locally, the same `.env` sent every rate-limit check
+    to a remote host and each call waited on the socket timeout. In one e2e run
+    that starved the API event loop -- dashboard requests took 17-28 s, two
+    ``/api/v1/onboarding`` GETs never answered, and the CSRF middleware's Redis
+    write could land while its in-memory validation read missed, turning a valid
+    reset POST into a 403.
+
+    Empty strings (not deletion) are deliberate: ``api.config``'s
+    ``load_dotenv(override=False)`` refills an unset variable from `.env`, while
+    an empty one stays empty. Both select the in-memory fallbacks CI uses.
+    """
+    for redis_var in ("REDIS_URL", "REDIS__URL", "RATE_LIMIT_REDIS_URL"):
+        os.environ[redis_var] = ""
+
+
 def main() -> None:
     import uvicorn
 
@@ -287,9 +429,14 @@ def main() -> None:
         os.environ["VAELOOM_TARGET_URL"] = _db_url
         os.environ["DATABASE_MIGRATION__URL"] = _db_url
 
+    _force_in_memory_redis()
+
     ensure_sqlite_tables()
 
     from api.main import app  # noqa: E402  (path set up by caller)
+
+    if is_local_database(_db_url):
+        _raise_login_rate_limit_for_e2e()
 
     _wrap_lifespan_with_seeding(app)
 
