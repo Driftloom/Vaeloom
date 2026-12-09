@@ -49,4 +49,7 @@ async def test_schedule_spec_uses_utc_jitter():
     src = src_path.read_text()
     assert 'time_zone_name="UTC"' in src
     assert "jitter=timedelta(seconds=60)" in src
-    assert "OverlapPolicy.SKIP" in src
+    # The substring "OverlapPolicy.SKIP" also matches the broken
+    # "SchedulePolicy.OverlapPolicy.SKIP" form, so pin the enum itself.
+    assert "ScheduleOverlapPolicy.SKIP" in src
+    assert "SchedulePolicy.OverlapPolicy" not in src
