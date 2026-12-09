@@ -91,6 +91,39 @@ async def test_me_grandfathers_accounts_without_an_enrollment_row(
 
 
 @pytest.mark.asyncio
+async def test_reset_without_an_enrollment_row_still_returns_to_profile(
+    client: AsyncClient, db_session
+):
+    """Reset means PROFILE even when the account predates onboarding.
+
+    The no-row branch used to delegate to get_or_create_state, which resumes a
+    workspace owner at RESUME with WORKSPACE already completed - the opposite
+    of what /reset promises. A grandfathered account (one with a workspace and
+    no enrollment row) hit that branch on every first reset.
+    """
+    token, user = await _signup(
+        client, f"reset-{uuid.uuid4().hex[:8]}@vaeloom.test", "Reset User"
+    )
+
+    await db_session.execute(
+        delete(OnboardingState).where(OnboardingState.user_id == uuid.UUID(user["id"]))
+    )
+    await db_session.commit()
+
+    reset = await client.post("/api/v1/onboarding/reset", headers=_headers(token))
+    assert reset.status_code == 200
+
+    data = reset.json()
+    assert data["current_step"] == "PROFILE"
+    assert data["completed_steps"] == []
+    assert data["is_completed"] is False
+    assert data["step_data"] == {}
+    # Reusing get_or_create_state's resolution keeps the row attached to the
+    # workspace the account already owns; a bare new row would lose that link.
+    assert data["workspace_id"] is not None
+
+
+@pytest.mark.asyncio
 async def test_progress_is_weighted_and_a_skip_never_inflates_it(client: AsyncClient):
     token, _ = await _signup(
         client, f"progress-{uuid.uuid4().hex[:8]}@vaeloom.test", "Progress User"

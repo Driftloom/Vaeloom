@@ -405,7 +405,15 @@ class OnboardingService:
         )
         state = result.scalar_one_or_none()
         if not state:
-            return await self.get_or_create_state(user_id=user_id, db=db)
+            # Reset is an explicit request to start over, so it must not return
+            # the resume point get_or_create_state computes for grandfathered
+            # and invited accounts (WORKSPACE done, RESUME next). Reuse that
+            # resolution for the tenancy links, then apply the reset contract.
+            await self.get_or_create_state(user_id=user_id, db=db)
+            result = await db.execute(
+                select(OnboardingState).where(OnboardingState.user_id == user_id)
+            )
+            state = result.scalar_one()
 
         state.current_step = "PROFILE"
         state.completed_steps = []
