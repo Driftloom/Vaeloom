@@ -275,7 +275,7 @@ async def test_sync_github_skills_endpoint_authenticated(client):
 # Precision note: cross-workspace denial is enforced by TenantMiddleware
 # (middleware/tenant.py::check_user_workspace_access), which is the
 # authoritative boundary for every route. Removing the route-level
-# _verify_workspace_access call does NOT make this endpoint cross-tenant
+# authorize_workspace call does NOT make this endpoint cross-tenant
 # reachable -- verified by removing the guard and re-running. This test
 # therefore pins the middleware guarantee, not the route guard.
 #
@@ -322,6 +322,12 @@ async def test_sync_github_without_workspace_header_fails_closed(client):
     one was used from the response. Signup provisioning a workspace is not a
     reason to guess.
 
+    The status is now 404 rather than the 400 this route used to answer.
+    The workspace-access denial family (audit decision D2) has no 400: an
+    absent workspace id names no workspace, so it is a "not found" rather
+    than a malformed request. The refusal itself -- no outbound fetch, no
+    substitute workspace -- is unchanged and is what this test pins.
+
     See ADR-046 for the decision to fail closed.
     """
     import uuid
@@ -344,8 +350,8 @@ async def test_sync_github_without_workspace_header_fails_closed(client):
             json={"repository": "Driftloom/vaeloom-skills"},
             headers={"Authorization": f"Bearer {token}"},
         )
-    assert res.status_code == 400
-    assert "Workspace ID is required" in res.json()["detail"]
+    assert res.status_code == 404
+    assert "Workspace not found" in res.json()["detail"]
     # No outbound fetch may be attempted for a request with no workspace.
     mocked.assert_not_awaited()
 
@@ -354,8 +360,8 @@ async def test_sync_github_without_workspace_header_fails_closed(client):
 async def test_sync_github_with_workspace_header_reaches_the_sync(client):
     """Negative control for the fail-closed test above.
 
-    Proves the 400 is about the missing header specifically, not about the route
-    being broken for everyone.
+    Proves the refusal is about the missing header specifically, not about
+    the route being broken for everyone.
     """
     import uuid
 

@@ -52,9 +52,29 @@ class AgentService:
     ) -> None:
         """Fail-closed workspace membership check (service layer).
 
-        Mirrors the router IDOR guard but raises ValueError (mapped to 404)
-        to avoid workspace enumeration. user_id None (trusted system/daemon
-        path, governed by envelope auth) skips the check.
+        Raises ``ValueError("Workspace not found")`` for a workspace that
+        does not exist *or* for one the caller is not a member of. The
+        route maps ``ValueError`` to 404.
+
+        This is a **second** implementation of the workspace-membership
+        predicate, and it no longer agrees with the canonical one:
+        ``api.workspace_access.authorize_workspace`` answers 403 for
+        "authenticated but not permitted" and 404 for "no such resource"
+        (audit decision D2). This one answers 404 for both, so that a
+        caller cannot use the answer to tell a workspace they cannot reach
+        from one that does not exist.
+
+        It is kept separate deliberately: it raises ``ValueError`` rather
+        than ``HTTPException``, and folding it into the canonical helper
+        would change what the agent-run endpoints answer (404 -> 403) --
+        a product decision that was not authorised. It is listed in
+        ``KNOWN_NON_ROUTER_WORKSPACE_GUARDS`` in
+        ``apps/api/tests/test_workspace_access_parity.py`` so the gap stays
+        visible, and the anti-enumeration trade-off is recorded as F-7 in
+        the duplicate-code audit artifact.
+
+        ``user_id`` None (trusted system/daemon path, governed by envelope
+        auth) skips the check.
         """
         if not user_id:
             return

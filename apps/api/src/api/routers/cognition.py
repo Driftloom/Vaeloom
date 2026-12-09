@@ -15,12 +15,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
 from ..dependencies import get_current_user
-from ..models.schema import Workspace, WorkspaceUser
 from ..services.overnight_cognition_service import MorningBriefing, overnight_cognition_service
 from ..services.reality_gap_service import RealityGapAnalysis, reality_gap_service
 from ..services.scale_memory_service import (
@@ -29,28 +27,9 @@ from ..services.scale_memory_service import (
     ScaleTier,
     scale_memory_service,
 )
+from ..workspace_access import authorize_workspace
 
 router = APIRouter()
-
-
-async def _verify_workspace_access(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    workspace_id: uuid.UUID,
-) -> bool:
-    """Verifies that the user owns or belongs to the specified workspace."""
-    r1 = await db.execute(
-        select(Workspace.id).where(Workspace.id == workspace_id, Workspace.user_id == user_id)
-    )
-    if r1.scalar_one_or_none() is not None:
-        return True
-    r2 = await db.execute(
-        select(WorkspaceUser.id).where(
-            WorkspaceUser.workspace_id == workspace_id,
-            WorkspaceUser.user_id == user_id,
-        )
-    )
-    return r2.scalar_one_or_none() is not None
 
 
 class RollupRequest(BaseModel):
@@ -78,9 +57,7 @@ async def list_scale_nodes(
 ) -> dict[str, Any]:
     """Lists SCALE temporal memory nodes scoped to workspace and user."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     nodes, total = await scale_memory_service.list_nodes(
         db=db,
@@ -109,9 +86,7 @@ async def create_scale_node(
 ) -> ScaleMemoryResponse:
     """Manually ingests or registers a SCALE temporal memory node."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     node = await scale_memory_service.create_node(
         db=db,
@@ -131,9 +106,7 @@ async def get_scale_node(
 ) -> ScaleMemoryResponse:
     """Retrieves a single SCALE memory node."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     node = await scale_memory_service.get_node(db, node_id, user_id, workspace_id)
     if not node:
@@ -150,9 +123,7 @@ async def delete_scale_node(
 ) -> dict[str, bool]:
     """Deletes a SCALE memory node."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     deleted = await scale_memory_service.delete_node(db, node_id, user_id, workspace_id)
     if not deleted:
@@ -168,9 +139,7 @@ async def execute_scale_rollup(
 ) -> ScaleMemoryResponse:
     """Executes hierarchical temporal rollup across memory tiers."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, body.workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, body.workspace_id, user_id)
 
     if body.target_tier == ScaleTier.WEEKLY:
         node = await scale_memory_service.rollup_daily_to_weekly(
@@ -205,9 +174,7 @@ async def trigger_overnight_cycle(
 ) -> MorningBriefing:
     """Triggers the overnight background cognition daemon cycle on-demand."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, body.workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, body.workspace_id, user_id)
 
     briefing = await overnight_cognition_service.run_overnight_cycle(
         db=db,
@@ -226,9 +193,7 @@ async def get_today_morning_briefing(
 ) -> MorningBriefing:
     """Retrieves or synthesizes today's Morning Briefing."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     briefing = await overnight_cognition_service.get_todays_briefing(
         db=db,
@@ -248,9 +213,7 @@ async def get_reality_gap(
 ) -> RealityGapAnalysis:
     """Runs reality gap diagnostics comparing commitments against chronological action traces."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     analysis = await reality_gap_service.analyze_gap(
         db=db,

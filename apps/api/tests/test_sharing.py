@@ -157,4 +157,10 @@ class TestSharing:
         list_res = await client.get(
             f"/api/v1/documents/{doc_id}/shares?workspace_id={ws_b}", headers=headers
         )
-        assert list_res.status_code in (403, 404)
+        # 404, exactly. Note *why*: this caller created both workspaces, so
+        # the workspace guard admits them and the denial comes from the
+        # document lookup -- the document lives in ws_a, not ws_b, so
+        # ``document_service.list_shares`` raises DocumentNotFound. The dead
+        # share buys the caller nothing. This assertion used to be
+        # ``in (403, 404)``, the loose form AGENTS.md bans.
+        assert list_res.status_code == 404

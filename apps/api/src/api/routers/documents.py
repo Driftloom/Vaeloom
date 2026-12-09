@@ -1,5 +1,4 @@
 import os
-import uuid
 
 from fastapi import (
     APIRouter,
@@ -18,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..dependencies import get_current_user
 from ..middleware.rate_limit import rate_limit
-from ..models.schema import Workspace, WorkspaceUser
 from ..schemas.document import (
     BatchVersionsRequest,
     BatchVersionsResponse,
@@ -60,6 +58,7 @@ from ..services.document_service import (
 )
 from ..services.document_stats_service import workspace_document_stats
 from ..services.folder_service import folder_service
+from ..workspace_access import authorize_workspace, caller_id
 
 router = APIRouter()
 
@@ -98,61 +97,23 @@ CONTENT_TYPES = {
 }
 
 
-async def _verify_workspace_access(
-    workspace_id: str,
-    user_id: str,
-    db: AsyncSession,
-    required_roles: tuple[str, ...] | None = None,
-) -> Workspace:
-    """Verify user has access to this workspace.
-
-    Checks if user is workspace owner OR a member in WorkspaceUser.
-    Raises 404 if workspace does not exist.
-    Raises 403 if workspace exists but user is not a member or lacks required role.
-    """
-    try:
-        wid = uuid.UUID(str(workspace_id))
-        uid = uuid.UUID(str(user_id))
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=400, detail="Invalid ID format")
-
-    ws_result = await db.execute(select(Workspace).where(Workspace.id == wid))
-    ws = ws_result.scalar_one_or_none()
-    if not ws:
-        raise HTTPException(status_code=404, detail="Workspace not found")
-
-    # Owner has all permissions
-    if ws.user_id == uid:
-        return ws
-
-    # Check WorkspaceUser membership table
-    member_stmt = select(WorkspaceUser).where(
-        WorkspaceUser.workspace_id == wid,
-        WorkspaceUser.user_id == uid,
-    )
-    member = (await db.execute(member_stmt)).scalar_one_or_none()
-    if not member:
-        raise HTTPException(status_code=403, detail="Forbidden: Access to workspace denied")
-
-    if required_roles and member.role.upper() not in [r.upper() for r in required_roles]:
-        raise HTTPException(status_code=403, detail=f"Forbidden: Insufficient role {member.role}")
-
-    return ws
-
-
-def _user_id(current_user: dict) -> str:
-    return current_user.get("sub") or current_user.get("user_id")
-
-
 # ---------------------------------------------------------------------------
-# P0-02: Role permission tiers — passed to _verify_workspace_access
-# WRITE: upload, share (any workspace member may contribute)
-# MUTATE: rename, archive, restore (editor-level and above)
-# ADMIN: delete, bulk-delete (owner/admin only)
+# P0-02: Role permission tiers.
+#
+# These used to be role *lists* passed to a router-local guard, which
+# compared the member's stored role for an exact match against the list.
+# They are now minimum-role tiers, expressed once, in
+# ``api.workspace_access.authorize_workspace``:
+#
+# WRITE: upload, share (any workspace member may contribute) -> "member"
+# MUTATE: rename, archive, restore (editor-level and above)   -> "editor"
+# ADMIN: delete, bulk-delete (owner/admin only)               -> "admin"
+#
+# One deliberate semantic change comes with that: a tier is now a
+# *hierarchy* rather than a list, so a role the vocabulary folds onto a
+# tier ("lead" -> "editor") now satisfies "editor" where the exact-match
+# list rejected it. ``api.roles`` owns that vocabulary.
 # ---------------------------------------------------------------------------
-_ROLES_WRITE = ("owner", "admin", "editor", "member")
-_ROLES_MUTATE = ("owner", "admin", "editor")
-_ROLES_ADMIN = ("owner", "admin")
 
 # P0-05: Maximum upload size enforced at router level before service streaming begins
 _MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB
@@ -191,12 +152,12 @@ async def upload_document(
         raise HTTPException(status_code=413, detail="File too large — max 100MB")
 
     # P0-02: Require member-level role or above to upload
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_WRITE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="member")
 
     doc = await document_service.upload(
         file=file,
         workspace_id=workspace_id,
-        user_id=_user_id(current_user),
+        user_id=caller_id(current_user),
         folder_id=folder_id,
         tenant_id=current_user.get("tenant_id"),
         db=db,
@@ -215,7 +176,7 @@ async def upload_document(
                 "document_id": str(doc.id),
                 "workspace_id": workspace_id,
                 "filename": getattr(doc, "path", "untitled"),
-                "requested_by": _user_id(current_user),
+                "requested_by": caller_id(current_user),
             },
             workspace_id=workspace_id,
             tenant_id=current_user.get("tenant_id"),
@@ -233,7 +194,7 @@ async def upload_document(
             run_pipeline_for_document,
             str(doc.id),
             workspace_id,
-            _user_id(current_user),
+            caller_id(current_user),
         )
 
     # Optional background ingest workflow (Trigger.dev / BullMQ / Temporal — fail-open)
@@ -247,7 +208,7 @@ async def upload_document(
             async def _start_trigger() -> None:
                 await dispatch_document_ingest(
                     str(doc.id), workspace_id,
-                    getattr(doc, "path", "untitled"), _user_id(current_user),
+                    getattr(doc, "path", "untitled"), caller_id(current_user),
                 )
 
             _aio.create_task(_start_trigger())
@@ -281,7 +242,7 @@ async def list_documents(
 
     from ..utils.pagination import resolve_page_params
     page, page_size = resolve_page_params(page, page_size, limit, offset)
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     docs, total = await document_service.list_for_workspace(
         workspace_id=workspace_id,
         folder_id=folder_id,
@@ -313,7 +274,7 @@ async def search_documents(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     docs, total = await document_service.search_documents(
         workspace_id=workspace_id,
         query=q,
@@ -345,7 +306,7 @@ async def get_document_stats(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     return DocumentStatsResponse(**await workspace_document_stats(workspace_id, db))
 
 
@@ -380,11 +341,11 @@ async def bulk_upload_documents(
         )
 
     # P0-02: member-level role required to upload
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_WRITE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="member")
     res = await document_service.bulk_upload(
         files=files,
         workspace_id=workspace_id,
-        user_id=_user_id(current_user),
+        user_id=caller_id(current_user),
         folder_id=folder_id,
         tenant_id=current_user.get("tenant_id"),
         db=db,
@@ -398,7 +359,7 @@ async def bulk_upload_documents(
                 run_pipeline_for_document,
                 str(item["id"]),
                 workspace_id,
-                _user_id(current_user),
+                caller_id(current_user),
             )
     return BulkUploadResponse(**res)
 
@@ -415,7 +376,7 @@ async def bulk_download_documents(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # Download is read-level (any member)
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     doc_ids = payload.document_ids if hasattr(payload, "document_ids") else payload.get("document_ids", [])
     zip_bytes = await document_service.bulk_download_zip(
         document_ids=doc_ids,
@@ -441,12 +402,12 @@ async def bulk_delete_documents(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: permanent bulk delete is owner/admin only (irreversible)
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_ADMIN)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="admin")
     doc_ids = payload.document_ids if hasattr(payload, "document_ids") else payload.get("document_ids", [])
     res = await document_service.bulk_delete(
         document_ids=doc_ids,
         workspace_id=workspace_id,
-        actor_id=_user_id(current_user),
+        actor_id=caller_id(current_user),
         tenant_id=current_user.get("tenant_id"),
         db=db,
     )
@@ -465,12 +426,12 @@ async def bulk_sync_documents_to_memory(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: member-level role or above to sync into the memory store
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_WRITE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="member")
     doc_ids = payload.document_ids if hasattr(payload, "document_ids") else payload.get("document_ids", [])
     res = await document_service.bulk_sync_documents_to_memory(
         document_ids=[str(i) for i in doc_ids],
         workspace_id=workspace_id,
-        user_id=_user_id(current_user),
+        user_id=caller_id(current_user),
         tenant_id=current_user.get("tenant_id"),
         db=db,
     )
@@ -486,10 +447,10 @@ async def auto_organize_documents(
     """Auto-organize root/unorganized documents into categorized smart folders."""
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     return await document_service.auto_organize(
         workspace_id=workspace_id,
-        user_id=_user_id(current_user),
+        user_id=caller_id(current_user),
         db=db,
     )
 
@@ -509,12 +470,12 @@ async def create_folder(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: member-level role or above to create a folder
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_WRITE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="member")
     folder = await folder_service.create_folder(
         workspace_id=workspace_id,
         name=dto.name,
         parent_id=dto.parent_id,
-        user_id=_user_id(current_user),
+        user_id=caller_id(current_user),
         db=db,
     )
     return FolderResponse.model_validate(folder)
@@ -532,7 +493,7 @@ async def list_folders(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     folders = await folder_service.list_folders(
         workspace_id=workspace_id,
         parent_id=parent_id,
@@ -553,7 +514,7 @@ async def get_folder_tree(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     return await folder_service.get_folder_tree(workspace_id=workspace_id, db=db, limit=limit)
 
 
@@ -569,7 +530,7 @@ async def update_folder(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: folder update requires editor-level role or above
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     folder = await folder_service.update_folder(
         folder_id=folder_id,
         workspace_id=workspace_id,
@@ -592,7 +553,7 @@ async def delete_folder(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: folder delete requires editor-level role or above
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     await folder_service.delete_folder(folder_id=folder_id, workspace_id=workspace_id, db=db)
     return Response(status_code=204)
 
@@ -612,7 +573,7 @@ async def get_document_content(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     try:
         content, doc_type, path = await document_service.get_content(document_id, workspace_id, db)
     except DocumentNotFound:
@@ -657,7 +618,7 @@ async def get_document(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     try:
         doc = await document_service.get_document(
             document_id=document_id,
@@ -682,13 +643,13 @@ async def rename_document(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: rename requires editor-level role or above
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     try:
         doc = await document_service.rename(
             document_id=document_id,
             workspace_id=workspace_id,
             new_path=dto.path.strip(),
-            actor_id=_user_id(current_user),
+            actor_id=caller_id(current_user),
             tenant_id=current_user.get("tenant_id"),
             db=db,
         )
@@ -712,13 +673,13 @@ async def move_document(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     try:
         doc = await document_service.move_document(
             document_id=document_id,
             workspace_id=workspace_id,
             target_folder_id=dto.folder_id,
-            actor_id=_user_id(current_user),
+            actor_id=caller_id(current_user),
             tenant_id=current_user.get("tenant_id"),
             db=db,
         )
@@ -742,13 +703,13 @@ async def update_document_tags(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     try:
         doc = await document_service.update_tags(
             document_id=document_id,
             workspace_id=workspace_id,
             tags=dto.tags,
-            actor_id=_user_id(current_user),
+            actor_id=caller_id(current_user),
             tenant_id=current_user.get("tenant_id"),
             db=db,
         )
@@ -772,12 +733,12 @@ async def delete_document(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: permanent delete is owner/admin only (hard delete, not reversible)
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_ADMIN)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="admin")
     try:
         await document_service.delete(
             document_id=document_id,
             workspace_id=workspace_id,
-            actor_id=_user_id(current_user),
+            actor_id=caller_id(current_user),
             tenant_id=current_user.get("tenant_id"),
             db=db,
         )
@@ -797,12 +758,12 @@ async def archive_document(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: archive requires editor-level role or above
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     try:
         doc = await document_service.archive(
             document_id=document_id,
             workspace_id=workspace_id,
-            actor_id=_user_id(current_user),
+            actor_id=caller_id(current_user),
             tenant_id=current_user.get("tenant_id"),
             db=db,
         )
@@ -825,12 +786,12 @@ async def restore_document(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: restore requires editor-level role or above
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     try:
         doc = await document_service.restore(
             document_id=document_id,
             workspace_id=workspace_id,
-            actor_id=_user_id(current_user),
+            actor_id=caller_id(current_user),
             tenant_id=current_user.get("tenant_id"),
             db=db,
         )
@@ -852,7 +813,7 @@ async def list_document_actions(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     try:
         actions, total_actions = await document_service.list_actions(document_id, workspace_id, db)
     except DocumentNotFound:
@@ -875,7 +836,7 @@ async def undo_document_action(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: undo is a mutating operation
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     try:
         _action, doc = await document_service.undo_action(action_id, workspace_id, db)
     except DocumentActionNotFound:
@@ -904,7 +865,7 @@ async def get_batch_document_versions(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(str(dto.workspace_id), _user_id(current_user), db)
+    await authorize_workspace(db, str(dto.workspace_id), caller_id(current_user))
 
     from sqlalchemy import func
 
@@ -963,7 +924,7 @@ async def get_document_captions(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     try:
         doc = await document_service.get_document(document_id, workspace_id, db, required_permission="read")
     except DocumentNotFound:
@@ -1009,7 +970,7 @@ async def get_document_captions_vtt(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     try:
         doc = await document_service.get_document(document_id, workspace_id, db, required_permission="read")
     except DocumentNotFound:
@@ -1041,7 +1002,7 @@ async def upload_document_captions(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     try:
         doc = await document_service.get_document(document_id, workspace_id, db, required_permission="write")
     except DocumentNotFound:
@@ -1079,7 +1040,7 @@ async def list_document_versions(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     try:
         versions = await document_service.list_versions(
             document_id, workspace_id, db, limit=limit, offset=offset
@@ -1102,13 +1063,13 @@ async def create_document_version(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: member-level role or above to contribute a new version
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_WRITE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="member")
     try:
         version = await document_service.create_version(
             document_id=document_id,
             workspace_id=workspace_id,
             file=file,
-            user_id=_user_id(current_user),
+            user_id=caller_id(current_user),
             tenant_id=current_user.get("tenant_id"),
             db=db,
         )
@@ -1130,13 +1091,13 @@ async def restore_document_version(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: version restore overwrites the live document, so editor-level and above
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     try:
         doc = await document_service.restore_version(
             document_id=document_id,
             version_number=version_number,
             workspace_id=workspace_id,
-            user_id=_user_id(current_user),
+            user_id=caller_id(current_user),
             tenant_id=current_user.get("tenant_id"),
             db=db,
         )
@@ -1160,7 +1121,7 @@ async def audit_document(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     try:
         audit_res = await document_service.audit_document_quality(document_id, workspace_id, db)
     except DocumentNotFound:
@@ -1180,7 +1141,7 @@ async def compare_document(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     try:
         compare_res = await document_service.compare_document_versions(
             document_id=document_id,
@@ -1212,14 +1173,14 @@ async def share_document(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: granting another workspace access requires editor-level role or above
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     try:
         share = await document_service.share_document(
             document_id=document_id,
             source_workspace_id=workspace_id,
             target_workspace_id=str(dto.target_workspace_id),
             permission=dto.permission,
-            granted_by=_user_id(current_user),
+            granted_by=caller_id(current_user),
             expires_at=dto.expires_at,
             db=db,
         )
@@ -1241,7 +1202,7 @@ async def list_document_shares(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
     try:
         shares = await document_service.list_shares(
             document_id, workspace_id, db, limit=limit, offset=offset
@@ -1265,7 +1226,7 @@ async def revoke_document_share(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: revoking another workspace's access requires editor-level role or above
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_MUTATE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     await document_service.revoke_share(share_id, workspace_id, db)
     return Response(status_code=204)
 
@@ -1282,12 +1243,12 @@ async def sync_document_to_memory(
         raise HTTPException(status_code=401, detail="Not authenticated")
 
     # P0-02: member-level role or above to sync into the memory store
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_WRITE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="member")
     try:
         res = await document_service.sync_document_to_memory(
             document_id=document_id,
             workspace_id=workspace_id,
-            user_id=_user_id(current_user),
+            user_id=caller_id(current_user),
             tenant_id=current_user.get("tenant_id"),
             db=db,
         )
@@ -1322,7 +1283,7 @@ async def process_document(
 
     # P0-02: ingestion writes chunks, embeddings and (via dedup) new versions, so
     # member-level role or above is the floor.
-    await _verify_workspace_access(workspace_id, _user_id(current_user), db, required_roles=_ROLES_WRITE)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="member")
     try:
         # required_permission="write" so a holder of a READ share on this document
         # cannot ingest it — get_document falls back to the share when the document
@@ -1356,7 +1317,7 @@ async def process_document(
         workspace_id=workspace_id,
         filename=filename,
         content=content,
-        user_id=_user_id(current_user),
+        user_id=caller_id(current_user),
     )
 
     if result.get("status") == "success":

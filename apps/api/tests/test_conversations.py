@@ -114,21 +114,25 @@ class TestConversations:
         assert list_b.status_code == 200
         assert list_b.json()["conversations"] == []
 
-    async def test_non_member_of_workspace_gets_404(self, client: AsyncClient):
+    async def test_non_member_of_workspace_gets_403(self, client: AsyncClient):
         headers_owner, ws_owner = await self._auth_and_workspace(client)
         headers_outsider, _ws_outsider = await self._auth_and_workspace(client)
         conv = await self._create(client, headers_owner)
 
         # The outsider authenticates fine and targets the owner's workspace path.
+        # 403, exactly: the workspace id is a path segment, so the middleware
+        # leaves the decision to the route, and the canonical guard reports an
+        # authenticated non-member as a permission denial. This test used to
+        # assert 404 under a different guard -- audit decision D2 chose 403.
         res = await client.get(
             f"/api/v1/workspaces/{ws_owner}/conversations/{conv['id']}", headers=headers_outsider,
         )
-        assert res.status_code == 404
+        assert res.status_code == 403
 
         listed = await client.get(
             f"/api/v1/workspaces/{ws_owner}/conversations", headers=headers_outsider,
         )
-        assert listed.status_code == 404
+        assert listed.status_code == 403
 
     async def test_unauthenticated_is_401(self, client: AsyncClient):
         _, ws_id = await self._auth_and_workspace(client)

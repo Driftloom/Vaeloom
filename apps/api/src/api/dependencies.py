@@ -1,5 +1,5 @@
-from collections.abc import AsyncGenerator
 import uuid
+from collections.abc import AsyncGenerator
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
@@ -162,6 +162,11 @@ def require_workspace_role(role: str = "admin", workspace_param: str = "workspac
     workspace, requires the caller's tenant to own it, and then requires the
     caller to be the owner or to hold at least ``role`` in **that** workspace.
 
+    The decision itself is not made here. It is delegated to
+    ``api.workspace_access.authorize_workspace`` -- the one canonical
+    workspace-access decision -- so this dependency and every workspace-
+    scoped router route answer the same question the same way.
+
     Returns the workspace id as a string. The route re-loads the workspace in
     its own session; no ORM object crosses the dependency boundary.
     """
@@ -171,40 +176,27 @@ def require_workspace_role(role: str = "admin", workspace_param: str = "workspac
         current_user: dict = Depends(get_current_user),
         db: AsyncSession = Depends(_get_db),
     ) -> str:
+        from .workspace_access import authorize_workspace, caller_id
+
         raw_workspace_id = request.path_params.get(workspace_param)
-        try:
-            workspace_id = uuid.UUID(str(raw_workspace_id))
-        except (TypeError, ValueError):
+        tenant_id = getattr(request.state, "tenant_id", None) or current_user.get(
+            "tenant_id"
+        )
+        if tenant_id is None:
+            # Fail closed. Without a tenant there is no boundary to check the
+            # workspace against, so there is nothing to authorize -- and a
+            # caller that cannot name its tenant must not name a workspace
+            # either. This precondition predates the consolidation and is
+            # kept verbatim.
             raise HTTPException(status_code=404, detail="Workspace not found")
 
-        from .models.schema import User, Workspace, WorkspaceUser
-
-        workspace = await db.get(Workspace, workspace_id)
-        if workspace is None:
-            raise HTTPException(status_code=404, detail="Workspace not found")
-
-        tenant_id = getattr(request.state, "tenant_id", None) or current_user.get("tenant_id")
-        owner_tenant = (
-            await db.execute(select(User.tenant_id).where(User.id == workspace.user_id))
-        ).scalar_one_or_none()
-        if tenant_id is None or str(owner_tenant) != str(tenant_id):
-            # 404, not 403: a 403 confirms that a foreign workspace id exists.
-            raise HTTPException(status_code=404, detail="Workspace not found")
-
-        caller_id = current_user.get("sub") or current_user.get("id")
-        if str(workspace.user_id) == str(caller_id):
-            return str(workspace.id)
-
-        stored_role = (
-            await db.execute(
-                select(WorkspaceUser.role).where(
-                    WorkspaceUser.workspace_id == workspace.id,
-                    WorkspaceUser.user_id == uuid.UUID(str(caller_id)),
-                )
-            )
-        ).scalar_one_or_none()
-        if not stored_role or not has_minimum_role(normalize_role(stored_role), role):
-            raise HTTPException(status_code=403, detail=f"Requires workspace role: {role}")
+        workspace = await authorize_workspace(
+            db,
+            raw_workspace_id,
+            caller_id(current_user),
+            minimum_role=role,
+            tenant_id=tenant_id,
+        )
         return str(workspace.id)
 
     return checker

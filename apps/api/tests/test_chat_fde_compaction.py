@@ -62,7 +62,11 @@ class TestChatFDECompaction:
             f"/api/v1/workspaces/{ws_a}/conversations/{conv_a}/compact",
             headers=headers_b,
         )
-        assert res.status_code == 404, "Cross-tenant access must return 404"
+        # 403, exactly. The workspace id is a path segment, so the middleware
+        # leaves the decision to the route. The canonical guard sees a real
+        # workspace and an authenticated non-member: that is a permission
+        # denial (audit decision D2), not a missing resource.
+        assert res.status_code == 403
 
     async def test_get_models_requires_auth(self, client: AsyncClient):
         """Negative control: unauthenticated GET /models returns 401."""

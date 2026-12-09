@@ -289,7 +289,26 @@ class TestInvitationCreation:
         )
         assert denied.status_code == 403
 
-    async def test_foreign_workspace_is_404_not_403(self, client, sent_emails):
+    async def test_foreign_workspace_is_403(self, client, sent_emails):
+        """A foreign workspace cannot be invited into.
+
+        The status is 403, not the 404 this endpoint used to answer. The
+        workspace-access denial family (audit decision D2) is 401
+        unauthenticated, 403 authenticated-but-not-permitted (including
+        cross-tenant), 404 resource-not-found, 503
+        dependency-unavailable. The old ``require_workspace_role``
+        answered 404 for a workspace in another tenant, which also made
+        it indistinguishable from a workspace that does not exist.
+
+        That was deliberate at the time -- a 404 is not a cross-tenant
+        existence oracle -- and D2 trades it for one consistent answer.
+        The trade-off is recorded as F-7 in the audit artifact so it can
+        be revisited deliberately rather than inherited by accident.
+
+        What this test pins is the security property: the invitation is
+        refused, and it is refused for a workspace the caller does not
+        control.
+        """
         alice = await _signup(client, "alice@alpha.test")
         bob = await _signup(client, "bob@beta.test")
         bob_workspace = (await _workspaces(client, bob["access_token"]))[0]
@@ -297,7 +316,7 @@ class TestInvitationCreation:
         res = await _invite(
             client, alice["access_token"], bob_workspace["id"], "x@alpha.test"
         )
-        assert res.status_code == 404
+        assert res.status_code == 403
 
     async def test_owner_role_is_not_invitable(self, client, sent_emails):
         owner = await _signup(client, "owner@acme.test")

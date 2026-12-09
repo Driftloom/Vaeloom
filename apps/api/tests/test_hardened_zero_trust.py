@@ -368,7 +368,7 @@ async def test_memory_lineage_multi_hop_forward_with_cycle_detection():
     mock_db = AsyncMock()
 
     with patch("api.routers.memory.memory_service.get_memory", new_callable=AsyncMock) as mock_get_mem, \
-         patch("api.routers.memory.check_user_workspace_access", new_callable=AsyncMock, return_value=True), \
+         patch("api.routers.memory.authorize_workspace", new_callable=AsyncMock, return_value=True), \
          patch("api.services.provenance_service.ProvenanceService.trace_memory_lineage", new_callable=AsyncMock, side_effect=Exception("no prov")):
         
         mock_get_mem.return_value = m0
@@ -447,7 +447,7 @@ async def test_memory_lineage_logger_defined_on_exception(caplog):
     mock_db.execute.side_effect = RuntimeError("DB connection timeout during lineage walk")
 
     with patch("api.routers.memory.memory_service.get_memory", new_callable=AsyncMock, return_value=m0), \
-         patch("api.routers.memory.check_user_workspace_access", new_callable=AsyncMock, return_value=True), \
+         patch("api.routers.memory.authorize_workspace", new_callable=AsyncMock, return_value=True), \
          patch("api.services.provenance_service.ProvenanceService.trace_memory_lineage", new_callable=AsyncMock, side_effect=Exception("no prov")), \
          caplog.at_level(logging.WARNING):
 

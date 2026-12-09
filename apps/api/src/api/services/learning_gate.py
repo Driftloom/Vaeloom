@@ -194,8 +194,9 @@ async def verify_workspace_tenant(session: Any, workspace_uuid: uuid.UUID, tenan
     (single-user deployments where tenant == user).
     - tenant_id None → (True, "no_tenant_binding"): workspace binding only.
     - workspace row missing or lookup error → (True, "unverified_owner"):
-      cannot verify at this layer; the API boundary (_verify_workspace_access +
-      TenantMiddleware) remains the authoritative ownership gate. Callers log it.
+      cannot verify at this layer; the API boundary
+      (api.workspace_access.authorize_workspace + TenantMiddleware) remains
+      the authoritative ownership gate. Callers log it.
     - proven mismatch → (False, "foreign_workspace"): reject, never persist.
     """
     if not tenant_id:

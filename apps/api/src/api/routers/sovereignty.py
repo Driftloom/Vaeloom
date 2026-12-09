@@ -13,12 +13,10 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
 from ..dependencies import get_current_user
-from ..models.schema import Workspace, WorkspaceUser
 from ..services.crdt_sync_service import (
     CrdtDeltaInput,
     PullSyncResponse,
@@ -30,28 +28,9 @@ from ..services.verifiable_credentials_service import (
     VerificationResult,
     verifiable_credentials_service,
 )
+from ..workspace_access import authorize_workspace
 
 router = APIRouter()
-
-
-async def _verify_workspace_access(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    workspace_id: uuid.UUID,
-) -> bool:
-    """Verifies that the user owns or belongs to the specified workspace."""
-    r1 = await db.execute(
-        select(Workspace.id).where(Workspace.id == workspace_id, Workspace.user_id == user_id)
-    )
-    if r1.scalar_one_or_none() is not None:
-        return True
-    r2 = await db.execute(
-        select(WorkspaceUser.id).where(
-            WorkspaceUser.workspace_id == workspace_id,
-            WorkspaceUser.user_id == user_id,
-        )
-    )
-    return r2.scalar_one_or_none() is not None
 
 
 class IssueCapabilityRequest(BaseModel):
@@ -106,9 +85,7 @@ async def issue_capability_credential(
 ) -> dict[str, Any]:
     """Issues a cryptographically signed W3C Verifiable Credential for a validated skill."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, body.workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, body.workspace_id, user_id)
 
     vc_doc = await verifiable_credentials_service.issue_capability_credential(
         db=db,
@@ -129,9 +106,7 @@ async def issue_audit_credential(
 ) -> dict[str, Any]:
     """Issues a tamper-evident audit credential certifying agent execution safety."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, body.workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, body.workspace_id, user_id)
 
     vc_doc = await verifiable_credentials_service.issue_agent_audit_credential(
         db=db,
@@ -155,9 +130,7 @@ async def list_credentials(
 ) -> dict[str, Any]:
     """Lists verifiable credentials in the user's sovereign workspace."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     credentials = await verifiable_credentials_service.list_credentials(
         db=db,
@@ -191,9 +164,7 @@ async def get_credential(
 ) -> dict[str, Any]:
     """Exports a single verifiable credential as W3C JSON-LD."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     vc_json = await verifiable_credentials_service.get_credential_json(
         db=db,
@@ -227,9 +198,7 @@ async def push_crdt_deltas(
 ) -> PushSyncResponse:
     """Pushes local-first CRDT deltas with deterministic LWW conflict resolution."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, body.workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, body.workspace_id, user_id)
 
     return await crdt_sync_service.push_deltas(
         db=db,
@@ -250,9 +219,7 @@ async def pull_crdt_deltas(
 ) -> PullSyncResponse:
     """Pulls recent CRDT deltas updated since the specified HLC cursor."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     return await crdt_sync_service.pull_deltas(
         db=db,

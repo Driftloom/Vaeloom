@@ -104,13 +104,19 @@ class TestComposioOAuthRoutes:
     async def test_disconnect_route_requires_membership(self, client: AsyncClient):
         ha, ws_a = await self._setup(client)
         hb, _ = await self._setup(client)
-        # Stranger workspace id -> 404 (no enumeration)
+        # A stranger's workspace id -> 403. The old router-local
+        # ``_require_workspace_member`` answered 404 to avoid workspace
+        # enumeration; the canonical workspace-access decision (audit
+        # decision D2) answers 403 for "authenticated but not permitted" and
+        # 404 for "no such resource". The workspace here exists, so the
+        # answer is 403. The trade-off is recorded as F-7 in the audit
+        # artifact.
         r = await client.post(
             "/api/v1/connectors/composio/disconnect",
             json={"app": "slack", "workspace_id": ws_a},
             headers=hb,
         )
-        assert r.status_code == 404
+        assert r.status_code == 403
         # Anonymous -> 401
         r = await client.post(
             "/api/v1/connectors/composio/disconnect", json={"app": "slack", "workspace_id": ws_a}
@@ -148,12 +154,14 @@ class TestComposioOAuthRoutes:
     async def test_refresh_route_requires_membership(self, client: AsyncClient):
         ha, ws_a = await self._setup(client)
         hb, _ = await self._setup(client)
+        # A stranger's workspace id -> 403, for the same reason as the
+        # disconnect route above (see F-7 in the audit artifact).
         r = await client.post(
             "/api/v1/connectors/composio/refresh",
             json={"app": "slack", "workspace_id": ws_a},
             headers=hb,
         )
-        assert r.status_code == 404
+        assert r.status_code == 403
         r = await client.post(
             "/api/v1/connectors/composio/refresh", json={"app": "slack", "workspace_id": ws_a}
         )

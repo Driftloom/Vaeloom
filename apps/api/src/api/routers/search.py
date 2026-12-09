@@ -5,6 +5,7 @@ from ..database import get_db
 from ..dependencies import get_current_user, get_tenant_id, get_workspace_id
 from ..schemas.search import SearchRequest, SearchResponse
 from ..services.search_service import search_service
+from ..workspace_access import authorize_workspace
 
 router = APIRouter()
 
@@ -31,13 +32,7 @@ async def search_all(
 
     user_id = current_user.get("sub") or current_user.get("user_id") or current_user.get("id")
     if effective_workspace_id and user_id:
-        from .memory import check_user_workspace_access
-        has_access = await check_user_workspace_access(db, user_id, effective_workspace_id)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, effective_workspace_id, user_id)
 
     if not effective_workspace_id and not tenant_id:
         return SearchResponse(results=[], total=0, facet_counts={})

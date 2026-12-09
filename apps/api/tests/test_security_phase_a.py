@@ -424,7 +424,14 @@ class TestSecurityPhaseA:
             f"/api/v1/memories/{mem_id}",
             headers={"Authorization": f"Bearer {token_b}", "X-Workspace-ID": ws_b},
         )
-        assert del_res.status_code in (403, 404), f"Expected 403 or 404, got {del_res.status_code}"
+        # 404, exactly. Every signup provisions its own tenant, so user B is
+        # a cross-tenant caller and the memory row is invisible to them --
+        # the lookup 404s before the workspace guard is even reached. A 403
+        # would confirm the id exists in *some* tenant and turn the endpoint
+        # into a cross-tenant existence oracle; the same rule is pinned
+        # exactly in ``test_zt_master_probes.py`` and
+        # ``test_enterprise_memory.py``.
+        assert del_res.status_code == 404, f"Expected 404, got {del_res.status_code}"
 
         # Verify memory still exists
         check_a = await client.get(
@@ -453,7 +460,7 @@ class TestSecurityPhaseA:
             f"/api/v1/memories/{mem_id}",
             headers={"Authorization": f"Bearer {token_b}", "X-Workspace-ID": ws_b},
         )
-        assert get_res.status_code in (403, 404), f"Expected 403 or 404, got {get_res.status_code}"
+        assert get_res.status_code == 404, f"Expected 404, got {get_res.status_code}"
 
         # User B attempts PUT
         put_res = await client.put(
@@ -461,7 +468,7 @@ class TestSecurityPhaseA:
             headers={"Authorization": f"Bearer {token_b}", "X-Workspace-ID": ws_b},
             json={"title": "Hacked Title"},
         )
-        assert put_res.status_code in (403, 404), f"Expected 403 or 404, got {put_res.status_code}"
+        assert put_res.status_code == 404, f"Expected 404, got {put_res.status_code}"
 
     # ── Attack 16: Live Approval Flow and Replay Rejection ─────────────
     async def test_attack_16_live_approval_flow_and_replay_rejection(self, db_session: AsyncSession):

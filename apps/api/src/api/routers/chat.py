@@ -20,37 +20,11 @@ from ..orchestrator.router import UserRequest
 from ..orchestrator.router import handle as orchestrator_handle
 from ..services.memory_service import retrieve_memory_and_vault_context
 from ..services.skill_injection import parse_skill_pin
+from ..workspace_access import authorize_workspace, caller_id
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-
-async def _verify_workspace_access(workspace_id: str, current_user: dict, db: AsyncSession) -> None:
-    """Verify caller owns or is member of workspace — fail-closed (IDOR guard)."""
-    from sqlalchemy import select as _sel
-
-    from ..models.schema import Workspace, WorkspaceUser
-
-    try:
-        from uuid import UUID as _UUID
-
-        ws_uuid = _UUID(str(workspace_id))
-        uid = _UUID(str(current_user.get("sub") or current_user.get("user_id")))
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid ID format")
-    try:
-        r1 = await db.execute(_sel(Workspace).where(Workspace.id == ws_uuid, Workspace.user_id == uid))
-        if r1.scalar_one_or_none():
-            return
-        r2 = await db.execute(_sel(WorkspaceUser).where(WorkspaceUser.workspace_id == ws_uuid, WorkspaceUser.user_id == uid))
-        if r2.scalar_one_or_none():
-            return
-        raise HTTPException(status_code=404, detail="Workspace not found")
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=503, detail="Authorization check failed")
 
 
 class ChatRequest(BaseModel):
@@ -75,7 +49,7 @@ async def send_chat_message(
     if pin_malformed:
         logger.warning("SKILL_PIN malformed pin ignored; message treated as plain text")
     try:
-        await _verify_workspace_access(workspace_id, current_user, db)
+        await authorize_workspace(db, workspace_id, caller_id(current_user))
         bg_context = await retrieve_memory_and_vault_context(workspace_id, residual, db)
     finally:
         # Crucial P0 Fix: Release DB connection immediately before awaiting long-running orchestrator loop

@@ -300,9 +300,14 @@ class TestMemoryHistory:
         User B is in another tenant (every signup provisions its own tenant),
         so the memory is not visible to them at all. The answer is 404, not
         403: a 403 would confirm that the id exists in *some* tenant, which
-        turns the endpoint into a cross-tenant existence oracle. This is the
-        same rule the workspace-scoped routes follow
-        (``require_workspace_role`` answers 404 for a foreign workspace).
+        turns the endpoint into a cross-tenant existence oracle.
+
+        The 404 here comes from the *memory* lookup, which happens before
+        the workspace guard runs: the row is not in the caller's tenant, so
+        it is not found. The workspace guard's own answer for a workspace the
+        caller may not touch is 403 -- the workspace exists, the caller is
+        simply not allowed to see it. That distinction is the audit's
+        decision D2: 404 means "no such resource", 403 means "not for you".
         """
         headers_a = await _signup(client)
         ws_a = await _create_workspace(client, headers_a)

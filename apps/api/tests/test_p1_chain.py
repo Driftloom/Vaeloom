@@ -108,6 +108,13 @@ class TestWholeSystemChain:
               f"v={ck.state_version}")
 
     async def test_foreign_workspace_chat_refused(self, client: AsyncClient):
+        """A caller who is not a member of the workspace is refused.
+
+        The status is 403. The old router-local guard answered 404 for
+        "not a member"; the canonical workspace-access decision (audit
+        decision D2) answers 403 for "authenticated but not permitted" and
+        404 for "no such resource".
+        """
         ha = await client.post("/api/v1/auth/signup",
                                json={"email": "chain-a@test.com", "password": "Test1234!"})
         hb = await client.post("/api/v1/auth/signup",
@@ -118,4 +125,4 @@ class TestWholeSystemChain:
         r = await client.post("/api/v1/agents/chat",
                               json={"message": "hi", "workspaceId": wa},
                               headers={"Authorization": f"Bearer {tb}"})
-        assert r.status_code == 404, r.text
+        assert r.status_code == 403, r.text

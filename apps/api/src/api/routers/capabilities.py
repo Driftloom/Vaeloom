@@ -16,7 +16,7 @@ from ..config import settings
 from ..database import get_db
 from ..dependencies import get_current_user, get_tenant_id, get_workspace_id
 from ..middleware.rate_limit import rate_limit
-from ..models.schema import Plugin, Workspace, WorkspaceCapability, WorkspaceUser
+from ..models.schema import Plugin, WorkspaceCapability
 from ..schemas.capability_draft import (
     CapabilityDraftRequest,
     CapabilityDraftValidationResponse,
@@ -46,6 +46,7 @@ from ..tools.executor import (
     register_dynamic_tool,
     unregister_dynamic_tools,
 )
+from ..workspace_access import authorize_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -180,100 +181,6 @@ def _get_user_id(current_user: dict | None) -> str | None:
     if not current_user:
         return None
     return current_user.get("id") or current_user.get("sub") or None
-
-
-async def _verify_workspace_access(
-    db: AsyncSession, user_id: str | None, workspace_id: str | uuid.UUID | None
-) -> uuid.UUID:
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required",
-        )
-
-    try:
-        uid = uuid.UUID(str(user_id))
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid user identity",
-        )
-
-    if not workspace_id:
-        # Fail closed.
-        #
-        # This used to silently substitute the caller's first workspace by
-        # `created_at`. A client that dropped the `X-Workspace-Id` header then
-        # operated on a workspace it never selected and received a 200 to prove
-        # it worked. A cross-tenant write looks identical from the caller's side
-        # when they own more than one workspace.
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Workspace ID is required (X-Workspace-Id header or parameter)",
-        )
-
-    try:
-        wid = uuid.UUID(str(workspace_id))
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid workspace ID format",
-        )
-
-    # Check ownership or membership
-    r1 = await db.execute(
-        select(Workspace.id).where(Workspace.id == wid, Workspace.user_id == uid)
-    )
-    if r1.scalar_one_or_none() is not None:
-        return wid
-
-    r2 = await db.execute(
-        select(WorkspaceUser.id).where(
-            WorkspaceUser.workspace_id == wid, WorkspaceUser.user_id == uid
-        )
-    )
-    if r2.scalar_one_or_none() is not None:
-        return wid
-
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="User does not have access to this workspace",
-    )
-
-
-async def _require_workspace_owner(
-    db: AsyncSession, user_id: str | None, workspace_id: str | uuid.UUID | None
-) -> uuid.UUID:
-    """Resolve the workspace and require that the caller owns it.
-
-    Ownership, not a role, is the privilege boundary available today.
-    ``services.auth_service._create_jwt`` does not put a ``roles`` claim in the
-    token, so ``dependencies.require_role`` would reject every real user with
-    403 -- the routes it guards today (``admin_console``, ``iam``, ``gdpr``)
-    are enterprise-only and mostly dormant. ``workspaces.user_id`` is real,
-    enforced data, so privileged capability operations gate on it.
-
-    Members keep read access and workspace-scoped configuration writes; the
-    owner alone can destroy a capability or dispatch its code.
-    """
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
-    try:
-        uid = uuid.UUID(str(user_id))
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid user identity",
-        )
-
-    res = await db.execute(
-        select(Workspace.id).where(Workspace.id == wid, Workspace.user_id == uid)
-    )
-    if res.scalar_one_or_none() is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the workspace owner may perform this operation",
-        )
-    return wid
 
 
 def _iso(value) -> str | None:
@@ -1050,7 +957,7 @@ async def validate_capability_draft(
     whether a capability of some name exists in a workspace they cannot see.
     """
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     name = payload.name.strip()
     category = payload.category.strip().lower()
@@ -1167,7 +1074,7 @@ async def list_capabilities(
     sees the returned, possibly truncated rows.
     """
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     query = select(WorkspaceCapability).where(WorkspaceCapability.workspace_id == wid)
     cat_clean = (category or "").strip().lower()
@@ -1333,7 +1240,7 @@ async def create_capability(
 ):
     """Register a new persistent sovereign workspace capability."""
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     category = payload.category.strip().lower()
     if category not in VALID_CATEGORIES:
@@ -1545,7 +1452,7 @@ async def get_capability(
 ):
     """Retrieve details for a single capability."""
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     res = await db.execute(
         select(WorkspaceCapability).where(
@@ -1572,7 +1479,7 @@ async def update_capability(
 ):
     """Update or toggle a capability's enabled state or configuration."""
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     res = await db.execute(
         select(WorkspaceCapability).where(
@@ -1711,7 +1618,7 @@ async def delete_capability(
 ):
     """Delete a custom workspace capability."""
     user_id = _get_user_id(current_user)
-    wid = await _require_workspace_owner(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id, require_ownership=True)).id
 
     res = await db.execute(
         select(WorkspaceCapability).where(
@@ -1802,7 +1709,7 @@ async def test_capability(
     plugins) validate and do not execute, so those never needed the boundary.
     """
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     res = await db.execute(
         select(WorkspaceCapability).where(
@@ -1828,7 +1735,7 @@ async def test_capability(
     # code. Skills, agents and plugins take the validation-only branches below,
     # which execute nothing and stay open to ordinary members.
     if cap.category == "tool":
-        await _require_workspace_owner(db, user_id, workspace_id)
+        await authorize_workspace(db, workspace_id, user_id, require_ownership=True)
 
     # Skill message-probes are dry runs and must not move `usage_count`: a probe
     # that counted would answer "what would happen on a real turn" with a lie.
@@ -2240,7 +2147,7 @@ async def sync_github_skills(
     outbound fetches, so it is not a workspace-member operation.
     """
     user_id = _get_user_id(current_user)
-    await _require_workspace_owner(db, user_id, workspace_id)
+    await authorize_workspace(db, workspace_id, user_id, require_ownership=True)
 
     from ..services.github_skills_sync import sync_skills_from_github
 

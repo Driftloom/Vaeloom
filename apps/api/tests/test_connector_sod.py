@@ -148,7 +148,7 @@ class TestConnectorSeparationOfDuties:
     async def test_insecure_create_needs_admin(
         self, client: AsyncClient, db_session: AsyncSession
     ):
-        from api.routers.connectors import _require_workspace_admin
+        from api.workspace_access import authorize_workspace, caller_id
 
         ha, email_a = await _signup(client, "owner")
         hb, email_b = await _signup(client, "member")
@@ -158,9 +158,19 @@ class TestConnectorSeparationOfDuties:
 
         member_user = {"sub": str(uid_b)}
         with pytest.raises(Exception) as exc:
-            await _require_workspace_admin(cws, member_user, db_session)
+            await authorize_workspace(
+                db_session,
+                cws,
+                caller_id(member_user),
+                minimum_role="admin",
+            )
         assert getattr(exc.value, "status_code", None) == 403
 
         # Owner passes the gate (may create insecure transports)
         owner_id = await _user_id(db_session, email_a)
-        await _require_workspace_admin(cws, {"sub": str(owner_id)}, db_session)
+        await authorize_workspace(
+            db_session,
+            cws,
+            caller_id({"sub": str(owner_id)}),
+            minimum_role="admin",
+        )

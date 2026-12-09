@@ -319,11 +319,33 @@ def get_current_tenant(request: Request):  # type: ignore[no-untyped-def]
 
 
 async def require_workspace_access(workspace_id: str, user_id: str | None = None, db=None):  # type: ignore[no-untyped-def]
-    # Lightweight stub for tests; real enforcement is in workspace_service / RLS.
-    if not workspace_id:
-        from fastapi import HTTPException as _HTTPException
+    """Check that a caller may act on a workspace.
 
-        raise _HTTPException(status_code=400, detail="Workspace context is required")
+    This used to be a stub whose whole body was "if there is a workspace id,
+    return True". Any caller that trusted it got authorization that was
+    never performed -- the function's name promised a check and its return
+    value claimed one had happened.
+
+    It now delegates to the one canonical decision,
+    ``api.workspace_access.authorize_workspace``, so a caller that trusts
+    this shim gets the same answer every workspace-scoped route gives.
+
+    The denial family is that function's: 401 (no usable caller), 403 (the
+    caller is not permitted), 404 (no such workspace), 503 (the store could
+    not be consulted).
+    """
+    from fastapi import HTTPException as _HTTPException
+
+    if not workspace_id:
+        raise _HTTPException(status_code=404, detail="Workspace not found")
+    if db is None:
+        # There is no session to consult, so the check cannot be performed.
+        # A dependency failure is a 503, never a silent pass.
+        raise _HTTPException(status_code=503, detail="Authorization check failed")
+
+    from ..workspace_access import authorize_workspace
+
+    await authorize_workspace(db, workspace_id, user_id)
     return True
 
 

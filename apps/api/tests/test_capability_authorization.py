@@ -18,10 +18,12 @@ gate is discriminating rather than blanket-denying:
    would reject every real user with 403. ``workspaces.user_id`` is real,
    enforced data.
 
-3. ``_verify_workspace_access`` silently substituted the caller's first
-   workspace when ``X-Workspace-Id`` was absent. A caller who owned two
+3. The capabilities router's workspace guard silently substituted the caller's
+   first workspace when ``X-Workspace-Id`` was absent. A caller who owned two
    workspaces and dropped the header wrote to one it never selected and got a
-   200 proving it worked.
+   200 proving it worked. The guard is now
+   ``api.workspace_access.authorize_workspace``, which fails closed: an
+   absent or unusable workspace id is a 404, never a substitute.
 
 Plus: credential-bearing ``config`` keys are redacted on read.
 """
@@ -285,9 +287,16 @@ class TestWorkspaceFailClosed:
 
         # No X-Workspace-Id. This used to fall back to the first workspace by
         # created_at and return 200.
+        #
+        # The status is now 404 rather than the 400 this route used to
+        # answer. The workspace-access denial family (audit decision D2)
+        # has no 400: an absent workspace id names no workspace, so it is
+        # a "not found" rather than a malformed request. The refusal
+        # itself -- no workspace is guessed -- is unchanged and is what
+        # this test pins.
         res = await client.get("/api/v1/capabilities", headers=auth)
-        assert res.status_code == 400
-        assert "Workspace ID is required" in res.json()["detail"]
+        assert res.status_code == 404
+        assert "Workspace not found" in res.json()["detail"]
 
     async def test_second_workspace_is_not_silently_substituted(self, client: AsyncClient):
         token, auth = await _signup(client, "twows")
@@ -306,7 +315,7 @@ class TestWorkspaceFailClosed:
 
         # Dropping the header must not reach the second workspace.
         listed = await client.get("/api/v1/capabilities", headers=auth)
-        assert listed.status_code == 400
+        assert listed.status_code == 404
 
         # And the row must not have landed in the first workspace either.
         first_list = await client.get(

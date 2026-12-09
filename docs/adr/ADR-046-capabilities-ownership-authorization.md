@@ -106,3 +106,34 @@ negative control in the opposite direction:
 - foreign capability id returns 404 without disclosing the name
 - nested, list-valued and header-shaped credential keys all redacted;
   non-secret keys round-trip
+
+## Amendment (2026-12-08) — the workspace guard moved, and its status changed
+
+The ownership boundary this ADR decided is **unchanged**: capability mutations
+still require `workspaces.user_id` ownership, and that is still expressed as
+ownership rather than as a role. What changed is where the check lives and
+what it answers.
+
+**The mechanism.** `routers/capabilities.py` used to carry its own
+`_verify_workspace_access` and `_require_workspace_owner` — two of the
+seventeen router-local copies of the workspace-access predicate that the
+duplicate-code audit found. Both are deleted. The boundary is now
+`api.workspace_access.authorize_workspace(..., require_ownership=True)`, the
+one canonical decision for the whole API. `require_ownership=True` means
+`workspaces.user_id` — the same rule this ADR decided, stated once.
+
+**The status.** "A missing `X-Workspace-Id` returns 400 instead of guessing a
+workspace" still holds in substance, but the status is now **404**, not 400.
+The workspace-access denial family (audit decision D2) is 401 unauthenticated,
+403 authenticated-but-not-permitted, 404 resource-not-found, 503
+dependency-unavailable. There is no 400 in it: an absent workspace id names no
+workspace, so it is a "not found" rather than a malformed request.
+
+The **Consequences** section above therefore needs one correction: a client
+that omits `X-Workspace-Id` now receives 404, not 400. The refusal is
+unchanged — no workspace is guessed, and no outbound fetch is attempted.
+`test_sync_github_without_workspace_header_fails_closed` pins the new status
+and says why.
+
+Nothing else in this ADR is affected: the approval-gate bypass, the wildcard
+scope, the credential redaction, and the owner-before-`try` ordering all stand.

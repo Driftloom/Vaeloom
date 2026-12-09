@@ -30,12 +30,12 @@ from ..models.schema import (
     Memory,
     Relationship,
     VaultSyncConflictHistory,
-    Workspace,
-    WorkspaceUser,
 )
 from ..schemas.knowledge_graph import CreateEdgeRequest, CreateNodeRequest, NodeType
 from ..services.knowledge_graph_service import kg_service
 from ..services.llm_service import llm_service
+from ..services.memory_service import build_memory
+from ..workspace_access import authorize_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -154,34 +154,6 @@ def _parse_markdown_metadata(content: str, default_filename: str) -> tuple[str, 
     summary = f"{title} — {body_excerpt}" if body_excerpt else title
 
     return title, deduped_tags, concepts, summary[:500]
-
-
-
-async def _verify_workspace_access(
-    workspace_id: uuid.UUID,
-    user_id: uuid.UUID,
-    db: AsyncSession,
-) -> Workspace:
-    """Verify current user has owner or member access to the requested workspace."""
-    ws = (await db.execute(select(Workspace).where(Workspace.id == workspace_id))).scalar_one_or_none()
-    if not ws:
-        raise HTTPException(status_code=404, detail="Workspace not found")
-
-    if ws.user_id == user_id:
-        return ws
-
-    member = (
-        await db.execute(
-            select(WorkspaceUser).where(
-                WorkspaceUser.workspace_id == workspace_id,
-                WorkspaceUser.user_id == user_id,
-            )
-        )
-    ).scalar_one_or_none()
-    if not member:
-        raise HTTPException(status_code=403, detail="Access to workspace denied")
-
-    return ws
 
 
 async def _get_or_create_vault_connector(
@@ -311,7 +283,7 @@ async def get_vault_sync_status(
     liveness is derived from a client-reported heartbeat rather than asserted.
     """
     user_id = uuid.UUID(current_user["sub"])
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     connector = await _get_or_create_vault_connector(workspace_id, db)
     vault_meta = connector.config or {}
 
@@ -391,7 +363,7 @@ async def update_vault_config(
 ) -> dict[str, Any]:
     """Update vault sync settings for the workspace."""
     user_id = uuid.UUID(current_user["sub"])
-    await _verify_workspace_access(body.workspace_id, user_id, db)
+    await authorize_workspace(db, body.workspace_id, user_id)
     connector = await _get_or_create_vault_connector(body.workspace_id, db)
 
     cfg = dict(connector.config or {})
@@ -435,7 +407,7 @@ async def trigger_vault_sync(
     running, so the UI showed a sync that never happened.
     """
     user_id = uuid.UUID(current_user["sub"])
-    await _verify_workspace_access(body.workspace_id, user_id, db)
+    await authorize_workspace(db, body.workspace_id, user_id)
     connector = await _get_or_create_vault_connector(body.workspace_id, db)
 
     cfg = dict(connector.config or {})
@@ -501,7 +473,7 @@ async def get_vault_sync_logs(
     honest entry explaining the empty state.
     """
     user_id = uuid.UUID(current_user["sub"])
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     connector = await _get_or_create_vault_connector(workspace_id, db)
     cfg = connector.config or {}
     logs = cfg.get("sync_logs") or []
@@ -547,7 +519,7 @@ async def ingest_vault_notes(
     """
     user_id_raw = current_user.get("sub") or current_user.get("id") or current_user.get("user_id")
     user_id = uuid.UUID(str(user_id_raw)) if user_id_raw else None
-    await _verify_workspace_access(body.workspace_id, user_id, db)
+    await authorize_workspace(db, body.workspace_id, user_id)
 
     tid_raw = tenant_id or current_user.get("tenant_id")
     tenant_uuid = None
@@ -686,17 +658,18 @@ async def ingest_vault_notes(
             existing_mem.updated_at = datetime.now(UTC)
             mem_id = existing_mem.id
         else:
-            new_mem = Memory(
-                id=uuid.uuid4(),
+            new_mem = await build_memory(
+                db,
+                memory_type="note",
                 workspace_id=body.workspace_id,
                 tenant_id=tenant_uuid,
                 user_id=user_id,
+                id=uuid.uuid4(),
                 title=extracted_title,
                 summary=summary,
                 content=note.content,
                 content_hash=content_hash,
                 size=len(content_bytes),
-                type="note",
                 status="active",
                 source_type="vault_note",
                 source_uri=rel_path,
@@ -1010,7 +983,7 @@ async def report_vault_client_state(
     show every machine that syncs this workspace rather than only the last one.
     """
     user_id = uuid.UUID(current_user["sub"])
-    await _verify_workspace_access(body.workspace_id, user_id, db)
+    await authorize_workspace(db, body.workspace_id, user_id)
     connector = await _get_or_create_vault_connector(body.workspace_id, db)
 
     now = datetime.now(UTC)
@@ -1091,7 +1064,7 @@ async def list_vault_conflicts(
     check /status for whether a client has ever checked in.
     """
     user_id = uuid.UUID(current_user["sub"])
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     connector = await _get_or_create_vault_connector(workspace_id, db)
     return connector.config.get("conflicts", []) or []
 
@@ -1112,7 +1085,7 @@ async def list_vault_conflict_history(
     what happened after the queue drained.
     """
     user_id = uuid.UUID(current_user["sub"])
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     connector = await _get_or_create_vault_connector(workspace_id, db)
 
     total_res = await db.execute(
@@ -1177,7 +1150,7 @@ async def resolve_vault_conflict(
     an audit trail.
     """
     user_id = uuid.UUID(current_user["sub"])
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
 
     connector = await _get_or_create_vault_connector(workspace_id, db)
     cfg = dict(connector.config or {})

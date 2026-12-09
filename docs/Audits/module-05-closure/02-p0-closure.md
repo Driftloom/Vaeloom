@@ -50,6 +50,23 @@ Status: **ALL 8 P0 BLOCKERS CLOSED & VERIFIED WITH RUNTIME TESTS**
   (PASSED with 403 Forbidden).
 - **Status:** **CLOSED**
 
+> **Amendment (2026-12-08) — mechanism replaced, vulnerability still closed.**
+> The duplicate-code audit (P0-2) replaced the seventeen router-local workspace
+> guards with one canonical decision,
+> `api.workspace_access.authorize_workspace`. The three permission constants
+> above (`_ROLES_WRITE`, `_ROLES_MUTATE`, `_ROLES_ADMIN`) no longer exist; the
+> same tiers are now expressed as `minimum_role` arguments — `"member"` for the
+> write tier, `"editor"` for the mutate tier, `"admin"` for the admin tier —
+> and the role vocabulary is a hierarchy (`api.roles.has_minimum_role`), so
+> `"lead"` folds onto `"editor"` and satisfies it.
+>
+> The finding this closure recorded stays closed: a viewer still cannot upload,
+> rename, archive, restore or bulk-upload. What changed is where the rule
+> lives, and one consequence of the consolidation: a caller who is not a
+> member of the workspace is now answered **403** ("authenticated but not
+> permitted") where the old guard answered 404 for "not a member". The
+> trade-off is recorded as F-7 in the duplicate-code audit artifact.
+
 ---
 
 ### P0-03: Share Privilege Escalation (Read-only Share Mutating Documents)

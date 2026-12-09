@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..dependencies import get_current_user
 from ..middleware.rate_limit import rate_limit
-from ..models.schema import Workspace, WorkspaceUser
 from ..schemas.resume import (
     CompileResumeRequest,
     CompileTypstRequest,
@@ -31,33 +30,9 @@ from ..services.document_builder import (
 )
 from ..services.resume_service import resume_service
 from ..services.resume_templates import resume_templates
+from ..workspace_access import authorize_workspace
 
 router = APIRouter()
-
-
-async def _verify_workspace_access(workspace_id: str, user_id: str, db: AsyncSession) -> None:
-    """Verify user owns or is a member of this workspace. Raises 404 if not.
-
-    Zero-trust fix (FINAL-01): previously owner-only AND not called on
-    list/master/generate paths, allowing any authenticated user to read
-    foreign workspaces' resumes. Now owner-or-member, consistent with
-    TenantMiddleware admission and memory/agents/chat authorization.
-    """
-    from uuid import UUID as _UUID
-
-    try:
-        wid = _UUID(workspace_id)
-        uid = _UUID(user_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=400, detail="Invalid ID format")
-    result = await db.execute(select(Workspace).where(Workspace.id == wid, Workspace.user_id == uid))
-    if result.scalar_one_or_none() is not None:
-        return
-    member = await db.execute(
-        select(WorkspaceUser).where(WorkspaceUser.workspace_id == wid, WorkspaceUser.user_id == uid)
-    )
-    if member.scalar_one_or_none() is None:
-        raise HTTPException(status_code=404, detail="Workspace not found")
 
 
 @router.get("", response_model=list[ResumeResponse])
@@ -71,7 +46,7 @@ async def list_resumes(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     resumes = await resume_service.list_for_workspace(workspace_id=workspace_id, db=db)
     return [ResumeResponse.model_validate(r) for r in resumes]
 
@@ -85,7 +60,7 @@ async def get_master_resume(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     resume = await resume_service.get_master(workspace_id=workspace_id, db=db)
     if not resume:
         raise HTTPException(status_code=404, detail="Master resume not found")
@@ -105,7 +80,7 @@ async def generate_resume(
     # Zero-trust fix (FINAL-01): generate previously read ANY resume by id.
     # Verify accessor owns or belongs to the base resume's workspace first.
     base = await resume_service.get_by_id(resume_id, None, db=db)
-    await _verify_workspace_access(str(base.workspace_id), user_id, db)
+    await authorize_workspace(db, str(base.workspace_id), user_id)
     resume = await resume_service.generate_variant(resume_id=resume_id, dto=dto, user_id=user_id, db=db)
     return ResumeResponse.model_validate(resume)
 
@@ -135,7 +110,7 @@ async def tailor_resume(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
 
     from ..agents.resume_agent.handler import ResumeAgent
 
@@ -175,7 +150,7 @@ async def compile_resume(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     resume = await resume_service.get_by_id(resume_id, workspace_id, db=db)
 
     try:
@@ -214,7 +189,7 @@ async def compile_cover_letter(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     resume = await resume_service.get_by_id(resume_id, workspace_id, db=db)
 
     try:
@@ -257,7 +232,7 @@ async def list_resume_artifacts(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     artifacts = await resume_service.list_artifacts(resume_id, workspace_id, db=db)
     return [ResumeArtifactResponse.model_validate(a) for a in artifacts]
 
@@ -272,7 +247,7 @@ async def download_artifact(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     artifact = await resume_service.get_artifact(artifact_id, workspace_id, db=db)
 
     import io
@@ -300,7 +275,7 @@ async def compile_cheatsheet(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     resume = await resume_service.get_by_id(resume_id, workspace_id, db=db)
 
     try:
@@ -338,7 +313,7 @@ async def get_resume_source(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     resume = await resume_service.get_by_id(resume_id, workspace_id, db=db)
 
     from ..models.schema import ResumeSource
@@ -378,7 +353,7 @@ async def update_resume_source(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     resume = await resume_service.get_by_id(resume_id, workspace_id, db=db)
 
     from ..models.schema import ResumeSource
@@ -439,7 +414,7 @@ async def compile_typst(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     resume = await resume_service.get_by_id(resume_id, workspace_id, db=db)
 
     typst_source: str | None = dto.typst_source
@@ -515,7 +490,7 @@ async def inline_ai(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id)
     resume = await resume_service.get_by_id(resume_id, workspace_id, db=db)
 
     from ..models.schema import ResumeSource
