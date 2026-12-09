@@ -16,7 +16,6 @@ from ..models.schema import (
     OnboardingState,
     PasswordResetToken,
     User,
-    Workspace,
 )
 from ..schemas.auth import AuthResponse, MfaSetupResponse, PublicUser, SessionItemResponse
 from ..utils.sanitize import sanitize_text
@@ -112,6 +111,7 @@ class AuthService:
         password: str,
         display_name: str | None = None,
         ip_address: str | None = None,
+        invite_token: str | None = None,
         db=None,
     ):
         if not email or "@" not in email:
@@ -127,7 +127,6 @@ class AuthService:
             try:
                 from sqlalchemy import text
                 await db.execute(text("SELECT set_config('app.lookup_email', :email, true)"), {"email": email})
-                await db.execute(text("SELECT set_config('app.lookup_slug', 'default', true)"))
             except Exception:
                 pass
 
@@ -138,47 +137,22 @@ class AuthService:
 
         display_name = sanitize_text(display_name)
         password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
-        # Ensure tenant exists for RLS (audit 2026-08-21 CRITICAL)
-        tenant = None
-        if db is not None:
-            try:
-                from ..models.schema import Tenant
 
-                tenant_result = await db.execute(select(Tenant).where(Tenant.slug == "default"))
-                tenant = tenant_result.scalar_one_or_none()
-                if not tenant:
-                    tenant = Tenant(name="Default", slug="default")
-                    db.add(tenant)
-                    await db.flush()
-            except Exception:
-                tenant = None
-        user = User(
+        # A1: every signup provisions its own tenant. The old shared
+        # ``Tenant.slug == "default"`` lookup is gone; an invitation token is
+        # the only path that joins an existing tenant, and it is consumed in
+        # this transaction.
+        from .tenant_provisioning import tenant_provisioner
+
+        provisioning = await tenant_provisioner.provision_for_signup(
+            db,
             email=email,
             password_hash=password_hash,
-            display_name=display_name or email.split("@")[0],
-            tenant_id=tenant.id if tenant else None,
-            email_verified=False,
-            failed_login_attempts=0,
-            locked_until=None,
-            mfa_enabled=False,
-            consent_version="2026-v1",
-            consent_granted_at=datetime.now(UTC),
+            display_name=display_name,
+            invite_token=invite_token,
         )
-
-        # Set user RLS context for subsequent inserts (workspaces, tokens, states)
-        if db is not None:
-            try:
-                from ..middleware.tenant import set_rls_session_vars
-                await set_rls_session_vars(
-                    db,
-                    tenant_id=str(tenant.id) if tenant else None,
-                    user_id=str(user.id),
-                )
-            except Exception:
-                pass
-
-        db.add(user)
-        await db.flush()
+        user = provisioning.user
+        workspace = provisioning.workspace
 
         # Audit consent in consent_records
         try:
@@ -193,34 +167,37 @@ class AuthService:
         except Exception:
             pass
 
-        # OP-RLS-01: establish RLS context for the remainder of the signup
-        # transaction. Under a least-privilege runtime role, the workspace
-        # INSERT below (WITH CHECK owner) and subsequent reads require GUCs;
-        # pre-auth there is no middleware context, so the freshly minted
-        # identity bootstraps its own (transaction-scoped SET LOCAL).
-        # No-op on SQLite / on failure (fail-closed RLS then applies, and the
-        # pre-existing permissive users/tenants policies keep signup working).
+        # Audit the provisioning decision. A signup that created a personal
+        # tenant and one that accepted an invitation are different events.
         try:
-            from sqlalchemy import text as _text
+            from .audit_service import audit_service
 
-            if getattr(user, "tenant_id", None):
-                await db.execute(
-                    _text("SELECT set_config('app.tenant_id', :v, true)"),
-                    {"v": str(user.tenant_id)},
+            if provisioning.invitation is not None:
+                await audit_service.record_event(
+                    actor_id=str(user.id),
+                    action="workspace.invitation_accepted",
+                    resource="workspace_invitation",
+                    resource_id=str(provisioning.invitation.id),
+                    tenant_id=str(user.tenant_id) if user.tenant_id else None,
+                    metadata={
+                        "workspace_id": str(workspace.id),
+                        "role": provisioning.role,
+                        "via": "signup",
+                    },
+                    db=db,
                 )
-            await db.execute(
-                _text("SELECT set_config('app.user_id', :v, true)"),
-                {"v": str(user.id)},
-            )
+            else:
+                await audit_service.record_event(
+                    actor_id=str(user.id),
+                    action="tenant.provisioned",
+                    resource="tenant",
+                    resource_id=str(user.tenant_id) if user.tenant_id else None,
+                    tenant_id=str(user.tenant_id) if user.tenant_id else None,
+                    metadata={"kind": "personal", "workspace_id": str(workspace.id)},
+                    db=db,
+                )
         except Exception:
             pass
-
-        workspace = Workspace(
-            user_id=user.id,
-            name=f"{display_name or email.split('@')[0]}'s Workspace",
-        )
-        db.add(workspace)
-        await db.flush()
 
         # Generate email verification token
         raw_verification_token = secrets.token_urlsafe(32)
@@ -347,6 +324,13 @@ class AuthService:
 
         if user.status != "ACTIVE":
             raise HTTPException(status_code=403, detail="Account is not active")
+
+        # A4 — a suspended tenant cannot start a new session. This path is
+        # pre-auth, so TenantMiddleware skips it; the check has to be here.
+        if user.tenant_id:
+            from .tenant_status import assert_tenant_active
+
+            await assert_tenant_active(db, user.tenant_id, reason="login")
 
         # Establish authenticated RLS session context for this user and tenant
         if db is not None:
@@ -689,6 +673,15 @@ class AuthService:
         user = user_result.scalar_one_or_none()
         if not user or user.status != "ACTIVE":
             raise HTTPException(status_code=401, detail="User not found or inactive")
+
+        # A4 — a token minted before the suspension cannot be exchanged for a
+        # new one. Checked before the rotation is committed: get_db rolls the
+        # transaction back on the way out, so the presented refresh token stays
+        # usable once the tenant is restored instead of being burned.
+        if user.tenant_id:
+            from .tenant_status import assert_tenant_active
+
+            await assert_tenant_active(db, user.tenant_id, reason="refresh")
 
         access_token, new_refresh_token = await self.issue_token(
             str(user.id),

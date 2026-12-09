@@ -85,14 +85,26 @@ class EmailService:
                 logger.warning("Error dispatching email via SMTP: %s", exc)
 
         # 3. Dev / Mock Fallback
+        #
+        # Outside production the full body is logged, not a 200-character
+        # preview. The preview truncated invitation links mid-token, which
+        # made the local invitation flow impossible to complete: the token was
+        # cut in half, so the accept link could not be followed. In
+        # production this branch means "no email provider is configured", so
+        # the preview stays short there and no live token is written to the
+        # logs.
+        from ..config import settings
+
+        is_production = settings.service_environment.lower() in {"production", "prod"}
+        body_for_log = text_body[:200] if is_production else text_body
         logger.info(
             "DEVELOPMENT EMAIL DISPATCHED (Mock Fallback):\n"
             "  To: %s\n"
             "  Subject: %s\n"
-            "  Body Preview: %s\n",
+            "  Body:\n%s\n",
             to_email,
             subject,
-            text_body[:200],
+            body_for_log,
         )
         return {"success": True, "provider": "mock", "delivered": False, "simulated": True}
 
@@ -139,6 +151,51 @@ class EmailService:
         )
 
         return await self.send_email(to_email, subject, html_body, text_body)
+
+    async def send_workspace_invitation(
+        self,
+        to_email: str,
+        workspace_name: str,
+        inviter_name: str,
+        invite_url: str,
+        role: str = "member",
+        expires_days: int = 7,
+    ) -> dict[str, Any]:
+        """Dispatch a branded workspace invitation email."""
+        subject = f"You're invited to join {workspace_name} on Vaeloom"
+
+        html_body = f"""
+        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 580px; margin: 0 auto; padding: 32px 24px; background: #ffffff; color: #111827; border: 1px solid #e5e7eb; border-radius: 8px;">
+            <div style="margin-bottom: 24px;">
+                <h2 style="margin: 0 0 8px 0; font-size: 20px; font-weight: 600; color: #111827;">Join {workspace_name}</h2>
+                <p style="margin: 0; font-size: 14px; color: #4b5563;">
+                    <strong>{inviter_name}</strong> has invited you to collaborate as a <strong>{role}</strong> in <strong>{workspace_name}</strong> on Vaeloom.
+                </p>
+            </div>
+            <div style="margin: 32px 0;">
+                <a href="{invite_url}" style="display: inline-block; background-color: #2563eb; color: #ffffff; font-size: 14px; font-weight: 500; text-decoration: none; padding: 12px 24px; border-radius: 6px;">
+                    Accept Invitation
+                </a>
+            </div>
+            <div style="font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; padding-top: 16px;">
+                <p style="margin: 0 0 8px 0;">
+                    Or copy and paste this link in your browser:<br/>
+                    <a href="{invite_url}" style="color: #2563eb; word-break: break-all;">{invite_url}</a>
+                </p>
+                <p style="margin: 0;">This invitation will expire in {expires_days} days.</p>
+            </div>
+        </div>
+        """
+
+        text_body = (
+            f"Join {workspace_name} on Vaeloom\n\n"
+            f"{inviter_name} has invited you to collaborate as a {role} in {workspace_name}.\n\n"
+            f"Accept your invitation here:\n{invite_url}\n\n"
+            f"This invitation will expire in {expires_days} days."
+        )
+
+        return await self.send_email(to_email, subject, html_body, text_body)
+
 
     async def send_password_reset_email(
         self,

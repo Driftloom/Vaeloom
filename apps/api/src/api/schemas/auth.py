@@ -185,6 +185,11 @@ class MeResponse(BaseModel):
     tenant_id: uuid.UUID | None = None
     tenant_slug: str | None = None
     tenant_kind: str | None = None
+    #: True when an onboarding enrollment exists and has not been completed.
+    #: Accounts with no enrollment row are grandfathered: the flag stays False
+    #: so existing users are never forced back through first-run setup.
+    onboarding_required: bool = False
+    onboarding_completed: bool = True
 
     model_config = {"from_attributes": True}
 

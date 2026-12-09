@@ -119,13 +119,19 @@ function LoginForm() {
     }
     try {
       const { api } = await import('../../../lib/api');
+      // First-login routing is a server fact, not a client guess: an
+      // unfinished enrollment always wins over the workspace guess.
+      const me = await api.me();
+      if (me.onboardingRequired) {
+        router.push('/onboarding');
+        return;
+      }
       const workspaces = await api.listWorkspaces();
       if (Array.isArray(workspaces) && workspaces.length > 0 && workspaces[0]?.id) {
         router.push(`/workspace/${workspaces[0].id}`);
         return;
       }
-      const me = await api.me();
-      const ws = (me as unknown as { workspaces?: Array<{ id: string }> })?.workspaces;
+      const ws = me?.workspaces;
       if (ws && ws.length > 0 && ws[0]?.id) {
         router.push(`/workspace/${ws[0].id}`);
         return;

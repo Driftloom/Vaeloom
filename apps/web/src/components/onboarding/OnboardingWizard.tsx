@@ -1,9 +1,40 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useToast } from '@/components/shared/Toast';
+import { AUTHORITATIVE_CATALOG } from '@/lib/connectors-catalog';
+
+interface OnboardingStep {
+  id: string;
+  title: string;
+  description: string;
+  required: boolean;
+  weight: number;
+}
+
+interface OnboardingProgress {
+  earnedPct: number;
+  marketReady: boolean;
+  totalWeight: number;
+  completedWeight: number;
+  requiredRemaining: string[];
+  skippedSteps: string[];
+}
+
+interface ResumeScanCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+}
+
+interface ResumeScan {
+  score: number;
+  checks: ResumeScanCheck[];
+  matchedKeywords: string[];
+  wordCount: number;
+}
 
 interface OnboardingState {
   id: string;
@@ -12,88 +43,66 @@ interface OnboardingState {
   currentStep: string;
   completedSteps: string[];
   isCompleted: boolean;
-  stepData: Record<string, any>;
+  stepData: Record<string, unknown>;
+  steps?: OnboardingStep[];
+  progress?: OnboardingProgress;
 }
 
-const STEPS = [
-  { id: 'PROFILE', title: 'Profile', description: 'Tell us a bit about yourself' },
-  { id: 'WORKSPACE', title: 'Workspace', description: 'Configure your primary workspace' },
-  { id: 'RESUME', title: 'Resume & Skills', description: 'Add your professional background' },
+/**
+ * Last-resort copy so the wizard still renders against a backend that predates
+ * the server-owned registry. The server's `steps` array always wins when present.
+ */
+const FALLBACK_STEPS: OnboardingStep[] = [
+  {
+    id: 'PROFILE',
+    title: 'Profile',
+    description: 'Tell us about yourself',
+    required: true,
+    weight: 25,
+  },
+  {
+    id: 'WORKSPACE',
+    title: 'Workspace',
+    description: 'Name your workspace',
+    required: true,
+    weight: 20,
+  },
+  {
+    id: 'RESUME',
+    title: 'Resume & Skills',
+    description: 'Add your background',
+    required: true,
+    weight: 35,
+  },
   {
     id: 'CONNECTORS',
     title: 'Integrations',
-    description: 'Connect external services for autonomous agents',
-  },
-] as const;
-
-const CONNECTOR_OPTIONS = [
-  {
-    id: 'Google Drive / Docs',
-    title: 'Google Drive & Docs',
-    description: 'Import existing resumes, cover letters, and portfolio documents directly.',
-    badge: 'Docs',
-    badgeColor: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
-    icon: (
-      <svg className="w-5 h-5 text-amber-500 shrink-0" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3z" />
-      </svg>
-    ),
-  },
-  {
-    id: 'Gmail',
-    title: 'Gmail & Calendar',
-    description:
-      'Autonomous recruiter communication tracking, interview scheduling, and smart drafts.',
-    badge: 'Email',
-    badgeColor: 'bg-rose-100 text-rose-800 dark:bg-rose-900/30 dark:text-rose-300',
-    icon: (
-      <svg className="w-5 h-5 text-rose-500 shrink-0" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z" />
-      </svg>
-    ),
-  },
-  {
-    id: 'GitHub',
-    title: 'GitHub Repositories',
-    description:
-      'Sync public repositories, code contributions, and technical skill proofs for AI matching.',
-    badge: 'Code',
-    badgeColor: 'bg-surface-200 text-text border border-border',
-    icon: (
-      <svg className="w-5 h-5 text-text shrink-0" viewBox="0 0 24 24" fill="currentColor">
-        <path
-          fillRule="evenodd"
-          clipRule="evenodd"
-          d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
-        />
-      </svg>
-    ),
-  },
-  {
-    id: 'LinkedIn / Resume Import',
-    title: 'LinkedIn & Network Sync',
-    description:
-      'Import full employment timeline, certifications, endorsements, and professional contacts.',
-    badge: 'Network',
-    badgeColor: 'bg-info/15 text-info border border-info/30',
-    icon: (
-      <svg className="w-5 h-5 text-info shrink-0" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 8.76a1.45 1.45 0 1 0 0-2.9 1.45 1.45 0 0 0 0 2.9M5.08 18.5h2.77v-8.37H5.08v8.37z" />
-      </svg>
-    ),
+    description: 'Pick tools to connect',
+    required: false,
+    weight: 20,
   },
 ];
+
+const FALLBACK_PROGRESS: OnboardingProgress = {
+  earnedPct: 0,
+  marketReady: false,
+  totalWeight: 100,
+  completedWeight: 0,
+  requiredRemaining: ['PROFILE', 'WORKSPACE', 'RESUME'],
+  skippedSteps: [],
+};
+
+const PLANNED_CONNECTORS = AUTHORITATIVE_CATALOG.filter((connector) => connector.isTop).slice(0, 4);
 
 export function OnboardingWizard() {
   const router = useRouter();
   const { toast } = useToast();
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [state, setState] = useState<OnboardingState | null>(null);
 
-  // Form states
   const [displayName, setDisplayName] = useState('');
   const [jobTitle, setJobTitle] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
@@ -101,140 +110,191 @@ export function OnboardingWizard() {
   const [connectedTools, setConnectedTools] = useState<string[]>([]);
   const [uploadingResume, setUploadingResume] = useState(false);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [resumeScan, setResumeScan] = useState<ResumeScan | null>(null);
+  const [dragActive, setDragActive] = useState(false);
 
-  const navigateToWorkspace = (workspaceId?: string) => {
-    if (workspaceId) {
-      router.push(`/workspace/${workspaceId}`);
-    } else {
-      router.push('/workspace');
-    }
-  };
+  const steps = useMemo<OnboardingStep[]>(
+    () => (state?.steps && state.steps.length > 0 ? state.steps : FALLBACK_STEPS),
+    [state],
+  );
+  const progress = state?.progress ?? FALLBACK_PROGRESS;
 
-  const handleResumeFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const currentStepIndex = Math.max(
+    0,
+    steps.findIndex((step) => step.id === state?.currentStep),
+  );
+  const activeStep = steps[currentStepIndex] ?? steps[0];
+  const isLastStep = currentStepIndex >= steps.length - 1;
 
-    setUploadingResume(true);
-    const formData = new FormData();
-    formData.append('file', file);
+  const navigateToWorkspace = useCallback(
+    (workspaceId?: string) => {
+      router.push(workspaceId ? `/workspace/${workspaceId}` : '/workspace');
+    },
+    [router],
+  );
 
+  const loadState = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
-      const res = await api.request<{
-        filename: string;
-        extractedSkills: string[];
-        skillsCount: number;
-        state: OnboardingState;
-      }>('/onboarding/resume', {
-        method: 'POST',
-        body: formData,
-      });
-
-      setUploadedFileName(res.filename);
-      if (res.extractedSkills && res.extractedSkills.length > 0) {
-        setSkills((prev) => {
-          const current = prev
-            ? prev
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean)
-            : [];
-          const combined = Array.from(new Set([...current, ...res.extractedSkills]));
-          return combined.join(', ');
-        });
+      const data = await api.request<OnboardingState>('/onboarding');
+      if (data.isCompleted) {
+        navigateToWorkspace(data.workspaceId);
+        return;
       }
-      toast({
-        tone: 'success',
-        title: 'Resume uploaded & analyzed',
-        detail: `Extracted ${res.skillsCount} key skills from ${res.filename}`,
-      });
-    } catch (err: any) {
-      toast({
-        tone: 'error',
-        title: 'Upload failed',
-        detail: err?.message || 'Could not parse resume file',
-      });
+      setState(data);
+
+      const stepData = data.stepData || {};
+      if (typeof stepData['displayName'] === 'string') setDisplayName(stepData['displayName']);
+      if (typeof stepData['jobTitle'] === 'string') setJobTitle(stepData['jobTitle']);
+      if (typeof stepData['skills'] === 'string') setSkills(stepData['skills']);
+      if (Array.isArray(stepData['connectedTools'])) {
+        setConnectedTools(stepData['connectedTools'] as string[]);
+      }
+
+      // The workspace already exists (created at signup). Show its real name so
+      // the rename field edits something rather than asking the user to retype
+      // a default they have never seen. A failed lookup must not block setup.
+      if (typeof stepData['workspaceName'] !== 'string') {
+        const workspaces = await api.listWorkspaces().catch(() => []);
+        const active = workspaces.find((workspace) => workspace.id === data.workspaceId);
+        if (active?.name) setWorkspaceName(active.name);
+      }
+      const resume = stepData['resume'];
+      if (resume && typeof resume === 'object' && 'filename' in resume) {
+        setUploadedFileName(String((resume as { filename?: unknown }).filename ?? ''));
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not load your setup state';
+      setLoadError(message);
     } finally {
-      setUploadingResume(false);
+      setLoading(false);
     }
-  };
+  }, [navigateToWorkspace]);
 
   useEffect(() => {
-    async function loadState() {
+    void loadState();
+  }, [loadState]);
+
+  const uploadResume = useCallback(
+    async (file: File) => {
+      setUploadingResume(true);
       try {
-        const data = await api.request<OnboardingState>('/onboarding');
-        setState(data);
-        if (data.isCompleted) {
-          navigateToWorkspace(data.workspaceId);
-          return;
+        const formData = new FormData();
+        formData.append('file', file);
+
+        const res = await api.request<{
+          filename: string;
+          extractedSkills: string[];
+          skillsCount: number;
+          scan: ResumeScan | null;
+          state: OnboardingState;
+        }>('/onboarding/resume', {
+          method: 'POST',
+          body: formData,
+        });
+
+        setUploadedFileName(res.filename);
+        setResumeScan(res.scan ?? null);
+        if (res.state) setState(res.state);
+
+        if (res.extractedSkills && res.extractedSkills.length > 0) {
+          setSkills((prev) => {
+            const current = prev
+              ? prev
+                  .split(',')
+                  .map((item) => item.trim())
+                  .filter(Boolean)
+              : [];
+            return Array.from(new Set([...current, ...res.extractedSkills])).join(', ');
+          });
         }
 
-        const stepIdx = STEPS.findIndex((s) => s.id === data.currentStep);
-        if (stepIdx >= 0) {
-          setCurrentStepIndex(stepIdx);
-        }
-
-        const sData = data.stepData || {};
-        if (typeof sData['displayName'] === 'string') setDisplayName(sData['displayName']);
-        if (typeof sData['jobTitle'] === 'string') setJobTitle(sData['jobTitle']);
-        if (typeof sData['workspaceName'] === 'string') setWorkspaceName(sData['workspaceName']);
-        if (typeof sData['skills'] === 'string') setSkills(sData['skills']);
-        if (Array.isArray(sData['connectedTools'])) setConnectedTools(sData['connectedTools']);
-      } catch (err: any) {
+        toast({
+          tone: 'success',
+          title: 'Resume analyzed',
+          detail:
+            res.skillsCount > 0
+              ? `Matched ${res.skillsCount} skills from ${res.filename}`
+              : `Read ${res.filename}. Add your skills below to improve matching.`,
+        });
+      } catch (err) {
         toast({
           tone: 'error',
-          title: 'Failed to load onboarding',
-          detail: err?.message || 'Using local defaults',
+          title: 'Upload failed',
+          detail: err instanceof Error ? err.message : 'Could not parse the resume file',
         });
       } finally {
-        setLoading(false);
+        setUploadingResume(false);
       }
-    }
-    loadState();
-  }, [router, toast]);
+    },
+    [toast],
+  );
 
-  const activeStep = STEPS[currentStepIndex] ?? STEPS[0];
+  const handleResumeFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) void uploadResume(file);
+    event.target.value = '';
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragActive(false);
+    const file = event.dataTransfer.files?.[0];
+    if (file) void uploadResume(file);
+  };
+
+  const stepPayload = (): Record<string, unknown> => {
+    switch (activeStep?.id) {
+      case 'PROFILE':
+        return { displayName: displayName.trim(), jobTitle: jobTitle.trim() };
+      case 'WORKSPACE':
+        return { workspaceName: workspaceName.trim() };
+      case 'RESUME':
+        return { skills: skills.trim() };
+      case 'CONNECTORS':
+        return { connectedTools };
+      default:
+        return {};
+    }
+  };
 
   const handleNext = async () => {
+    if (!state || submitting) return;
     setSubmitting(true);
-
-    let stepPayload: Record<string, any> = {};
-    if (activeStep.id === 'PROFILE') {
-      stepPayload = { displayName, jobTitle };
-    } else if (activeStep.id === 'WORKSPACE') {
-      stepPayload = { workspaceName };
-    } else if (activeStep.id === 'RESUME') {
-      stepPayload = { skills };
-    } else if (activeStep.id === 'CONNECTORS') {
-      stepPayload = { connectedTools };
-    }
+    const payload = stepPayload();
 
     try {
-      if (currentStepIndex < STEPS.length - 1) {
-        const nextStep = STEPS[currentStepIndex + 1]?.id ?? 'COMPLETED';
+      if (!isLastStep) {
         const res = await api.request<OnboardingState>('/onboarding/step', {
           method: 'POST',
-          body: JSON.stringify({ step: nextStep, step_data: stepPayload }),
+          body: JSON.stringify({
+            step: steps[currentStepIndex + 1]?.id ?? 'COMPLETED',
+            step_data: payload,
+            skip: false,
+          }),
         });
         setState(res);
-        setCurrentStepIndex(currentStepIndex + 1);
       } else {
-        // Final completion
         const res = await api.request<OnboardingState>('/onboarding/complete', {
           method: 'POST',
-          body: JSON.stringify({ final_data: stepPayload }),
+          body: JSON.stringify({ final_data: payload, skip: false }),
         });
         toast({
           tone: 'success',
-          title: 'Welcome to Vaeloom!',
+          title: 'You are set up',
           detail: 'Your workspace is ready.',
         });
-        navigateToWorkspace(res?.workspaceId || state?.workspaceId);
+        navigateToWorkspace(res?.workspaceId || state.workspaceId);
       }
-    } catch (err: any) {
+    } catch (err) {
+      // The UI must never advance on a failed write: a wizard that walks
+      // forward while the server rejected the step is a broken demo and a
+      // broken product.
       toast({
         tone: 'error',
-        title: 'Step progression failed',
-        detail: err?.message || 'Please try again',
+        title: 'Could not save this step',
+        detail: err instanceof Error ? err.message : 'Please try again',
       });
     } finally {
       setSubmitting(false);
@@ -242,20 +302,38 @@ export function OnboardingWizard() {
   };
 
   const handleSkip = async () => {
-    if (currentStepIndex < STEPS.length - 1) {
-      const nextStep = STEPS[currentStepIndex + 1]?.id ?? 'COMPLETED';
-      try {
+    if (!state || submitting) return;
+    setSubmitting(true);
+
+    try {
+      if (!isLastStep) {
         const res = await api.request<OnboardingState>('/onboarding/step', {
           method: 'POST',
-          body: JSON.stringify({ step: nextStep, step_data: {} }),
+          body: JSON.stringify({
+            step: steps[currentStepIndex + 1]?.id ?? 'COMPLETED',
+            step_data: {},
+            skip: true,
+          }),
         });
         setState(res);
-        setCurrentStepIndex(currentStepIndex + 1);
-      } catch {
-        setCurrentStepIndex(currentStepIndex + 1);
+      } else {
+        // Deferring the optional final step must still close the enrollment,
+        // otherwise the next sign-in routes straight back into onboarding.
+        // `skip` is what keeps the deferral out of the completed set.
+        const res = await api.request<OnboardingState>('/onboarding/complete', {
+          method: 'POST',
+          body: JSON.stringify({ final_data: {}, skip: true }),
+        });
+        navigateToWorkspace(res?.workspaceId || state.workspaceId);
       }
-    } else {
-      navigateToWorkspace(state?.workspaceId);
+    } catch (err) {
+      toast({
+        tone: 'error',
+        title: 'Could not defer this step',
+        detail: err instanceof Error ? err.message : 'Please try again',
+      });
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -267,112 +345,206 @@ export function OnboardingWizard() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-md rounded-2xl border border-border bg-surface p-8 text-center shadow-xs">
+        <h2 className="text-lg font-display font-medium text-text">Setup could not load</h2>
+        <p role="alert" className="mt-2 text-sm text-error">
+          {loadError}
+        </p>
+        <button
+          type="button"
+          onClick={() => void loadState()}
+          className="mt-6 rounded-lg bg-action px-5 py-2 text-sm font-semibold text-action-fg hover:bg-action-hover"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
   const skillList = skills
     ? skills
         .split(',')
-        .map((s) => s.trim())
+        .map((item) => item.trim())
         .filter(Boolean)
     : [];
 
+  const stepTitleById = new Map(steps.map((step) => [step.id, step.title]));
+  const requiredLeft = progress.requiredRemaining
+    .map((id) => stepTitleById.get(id) ?? id)
+    .join(', ');
+
   return (
     <div className="mx-auto max-w-2xl rounded-2xl border border-border bg-surface p-8 shadow-xs">
+      {/* Progress is the server's number. The client only renders it. */}
+      <div className="mb-6">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-medium text-text-muted">Setup progress</span>
+          <span className="font-semibold text-text" aria-live="polite">
+            {progress.earnedPct}%
+          </span>
+        </div>
+        <div
+          className="mt-2 h-2 w-full overflow-hidden rounded-full bg-border"
+          role="progressbar"
+          aria-valuenow={progress.earnedPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Setup progress"
+        >
+          <div
+            className="h-full rounded-full bg-action transition-all duration-300"
+            style={{ width: `${progress.earnedPct}%` }}
+          />
+        </div>
+        {progress.marketReady ? (
+          <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-success/10 px-2 py-0.5 text-2xs font-medium text-success">
+            Market-Ready — every required step is done
+          </p>
+        ) : (
+          <p className="mt-2 text-2xs text-text-muted">
+            Still required: {requiredLeft || 'nothing'}
+          </p>
+        )}
+      </div>
+
       {/* Stepper Header */}
       <div className="mb-8">
         <div className="flex items-center justify-between">
-          {STEPS.map((step, idx) => (
-            <React.Fragment key={step.id}>
-              <div className="flex flex-col items-center">
-                <div
-                  className={`flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold transition-colors ${
-                    idx === currentStepIndex
-                      ? 'bg-action text-action-fg shadow-xs'
-                      : idx < currentStepIndex
-                        ? 'bg-success text-white'
-                        : 'border border-border bg-surface text-text-muted'
-                  }`}
-                >
-                  {idx < currentStepIndex ? '✓' : idx + 1}
+          {steps.map((step, idx) => {
+            const isComplete = state?.completedSteps?.includes(step.id) ?? false;
+            const isSkipped = progress.skippedSteps.includes(step.id);
+            return (
+              <React.Fragment key={step.id}>
+                <div className="flex flex-col items-center">
+                  <div
+                    className={`flex h-9 w-9 items-center justify-center rounded-full text-sm font-semibold transition-colors ${
+                      idx === currentStepIndex
+                        ? 'bg-action text-action-fg shadow-xs'
+                        : isComplete
+                          ? 'bg-success text-white'
+                          : isSkipped
+                            ? 'border border-border bg-surface-hover text-text-muted'
+                            : 'border border-border bg-surface text-text-muted'
+                    }`}
+                  >
+                    {isComplete ? '✓' : isSkipped ? '–' : idx + 1}
+                  </div>
+                  <span className="mt-2 text-xs font-medium text-text-muted">{step.title}</span>
                 </div>
-                <span className="mt-2 text-xs font-medium text-text-muted">{step.title}</span>
-              </div>
-              {idx < STEPS.length - 1 && (
-                <div
-                  className={`h-0.5 flex-1 mx-3 transition-colors ${
-                    idx < currentStepIndex ? 'bg-success' : 'bg-border'
-                  }`}
-                />
-              )}
-            </React.Fragment>
-          ))}
+                {idx < steps.length - 1 && (
+                  <div
+                    className={`mx-3 h-0.5 flex-1 transition-colors ${
+                      isComplete ? 'bg-success' : 'bg-border'
+                    }`}
+                  />
+                )}
+              </React.Fragment>
+            );
+          })}
         </div>
       </div>
 
       {/* Step Content */}
       <div className="mb-8">
-        <h2 className="text-xl font-display font-medium text-text">{activeStep.title}</h2>
-        <p className="mt-1 text-sm text-text-muted">{activeStep.description}</p>
+        <h2 className="text-xl font-display font-medium text-text">{activeStep?.title}</h2>
+        <p className="mt-1 text-sm text-text-muted">{activeStep?.description}</p>
 
         <div className="mt-6 space-y-4">
-          {activeStep.id === 'PROFILE' && (
+          {activeStep?.id === 'PROFILE' && (
             <>
               <div>
-                <label className="block text-sm font-medium text-text">Display Name</label>
+                <label
+                  htmlFor="onboarding-display-name"
+                  className="block text-sm font-medium text-text"
+                >
+                  Display Name
+                </label>
                 <input
+                  id="onboarding-display-name"
                   type="text"
                   value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
+                  onChange={(event) => setDisplayName(event.target.value)}
                   placeholder="e.g. Alex Doe"
+                  maxLength={120}
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:border-action focus:outline-hidden"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-text">
+                <label
+                  htmlFor="onboarding-job-title"
+                  className="block text-sm font-medium text-text"
+                >
                   Target Role / Job Title
                 </label>
                 <input
+                  id="onboarding-job-title"
                   type="text"
                   value={jobTitle}
-                  onChange={(e) => setJobTitle(e.target.value)}
+                  onChange={(event) => setJobTitle(event.target.value)}
                   placeholder="e.g. Staff Software Engineer"
+                  maxLength={160}
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:border-action focus:outline-hidden"
                 />
               </div>
             </>
           )}
 
-          {activeStep.id === 'WORKSPACE' && (
+          {activeStep?.id === 'WORKSPACE' && (
             <div>
-              <label className="block text-sm font-medium text-text">Workspace Name</label>
+              <label
+                htmlFor="onboarding-workspace-name"
+                className="block text-sm font-medium text-text"
+              >
+                Workspace Name
+              </label>
               <input
+                id="onboarding-workspace-name"
                 type="text"
                 value={workspaceName}
-                onChange={(e) => setWorkspaceName(e.target.value)}
+                onChange={(event) => setWorkspaceName(event.target.value)}
                 placeholder="e.g. Engineering & Career"
+                maxLength={120}
                 className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:border-action focus:outline-hidden"
               />
               <p className="mt-2 text-xs text-text-muted">
                 Your workspace isolates your documents, agent workflows, and integration secrets.
+                Leave this blank to keep the name generated at signup.
               </p>
             </div>
           )}
 
-          {activeStep.id === 'RESUME' && (
+          {activeStep?.id === 'RESUME' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-text mb-1">
+                <span className="mb-1 block text-sm font-medium text-text">
                   Upload Resume (Optional)
-                </label>
-                <div className="relative border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-action transition-colors bg-surface">
+                </span>
+                <div
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={handleDrop}
+                  className={`relative rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
+                    dragActive
+                      ? 'border-action bg-action/5'
+                      : 'border-border bg-surface hover:border-action'
+                  }`}
+                >
                   <input
                     type="file"
                     accept=".pdf,.docx,.txt,.md"
                     onChange={handleResumeFileUpload}
                     disabled={uploadingResume}
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+                    aria-label="Upload resume"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
                   />
                   <div className="flex flex-col items-center justify-center space-y-2">
                     <svg
-                      className="w-8 h-8 text-text-muted"
+                      className="h-8 w-8 text-text-muted"
                       fill="none"
                       stroke="currentColor"
                       viewBox="0 0 24 24"
@@ -385,7 +557,7 @@ export function OnboardingWizard() {
                       />
                     </svg>
                     {uploadingResume ? (
-                      <p className="text-sm font-medium text-action animate-pulse">
+                      <p className="animate-pulse text-sm font-medium text-action">
                         Analyzing resume & extracting skills...
                       </p>
                     ) : uploadedFileName ? (
@@ -393,17 +565,17 @@ export function OnboardingWizard() {
                         <p className="text-sm font-medium text-success">
                           ✓ Uploaded: {uploadedFileName}
                         </p>
-                        <p className="text-xs text-text-muted mt-1">
-                          Click or drag another file to replace
+                        <p className="mt-1 text-xs text-text-muted">
+                          Drop another file to replace it
                         </p>
                       </div>
                     ) : (
                       <div>
                         <p className="text-sm font-medium text-text">
-                          Click to upload or drag & drop
+                          Drop a file here, or click to choose
                         </p>
-                        <p className="text-xs text-text-muted mt-1">
-                          PDF, DOCX, TXT, or MD (max 10MB) — AI extracts skills automatically
+                        <p className="mt-1 text-xs text-text-muted">
+                          PDF, DOCX, TXT, or MD (max 10MB) — skills are extracted automatically
                         </p>
                       </div>
                     )}
@@ -411,25 +583,53 @@ export function OnboardingWizard() {
                 </div>
               </div>
 
+              {resumeScan && (
+                <div className="rounded-xl border border-border bg-surface-hover/50 p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-text">
+                      Resume scan
+                    </span>
+                    <span className="text-sm font-semibold text-text">{resumeScan.score}/100</span>
+                  </div>
+                  <ul className="mt-3 space-y-1.5">
+                    {resumeScan.checks.map((check) => (
+                      <li key={check.id} className="flex items-center gap-2 text-xs">
+                        <span className={check.passed ? 'text-success' : 'text-text-muted'}>
+                          {check.passed ? '✓' : '—'}
+                        </span>
+                        <span className={check.passed ? 'text-text' : 'text-text-muted'}>
+                          {check.label}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-2xs text-text-muted">
+                    {resumeScan.wordCount} words · {resumeScan.matchedKeywords.length} skills
+                    matched
+                  </p>
+                </div>
+              )}
+
               <div>
-                <label className="block text-sm font-medium text-text">
+                <label htmlFor="onboarding-skills" className="block text-sm font-medium text-text">
                   Key Skills (comma separated)
                 </label>
                 <textarea
+                  id="onboarding-skills"
                   value={skills}
-                  onChange={(e) => setSkills(e.target.value)}
+                  onChange={(event) => setSkills(event.target.value)}
                   rows={3}
                   placeholder="Python, Next.js, Distributed Systems, Machine Learning..."
                   className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text focus:border-action focus:outline-hidden"
                 />
                 {skillList.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {skillList.map((s) => (
+                    {skillList.map((skill) => (
                       <span
-                        key={s}
-                        className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-action/10 text-action"
+                        key={skill}
+                        className="inline-flex items-center rounded bg-action/10 px-2 py-0.5 text-xs font-medium text-action"
                       >
-                        {s}
+                        {skill}
                       </span>
                     ))}
                   </div>
@@ -438,26 +638,29 @@ export function OnboardingWizard() {
             </div>
           )}
 
-          {activeStep.id === 'CONNECTORS' && (
+          {activeStep?.id === 'CONNECTORS' && (
             <div className="space-y-4">
               <p className="text-xs text-text-muted">
-                Select connectors you plan to link to empower your autonomous agents with real data:
+                Pick the tools you plan to connect. Nothing is authorized from this screen — each
+                connection is opened from Settings when you are ready.
               </p>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {CONNECTOR_OPTIONS.map((item) => {
-                  const isChecked = connectedTools.includes(item.id);
+                {PLANNED_CONNECTORS.map((connector) => {
+                  const isChecked = connectedTools.includes(connector.id);
                   return (
-                    <div
-                      key={item.id}
+                    <button
+                      key={connector.id}
+                      type="button"
+                      aria-pressed={isChecked}
                       onClick={() => {
-                        if (isChecked) {
-                          setConnectedTools(connectedTools.filter((t) => t !== item.id));
-                        } else {
-                          setConnectedTools([...connectedTools, item.id]);
-                        }
+                        setConnectedTools((current) =>
+                          current.includes(connector.id)
+                            ? current.filter((id) => id !== connector.id)
+                            : [...current, connector.id],
+                        );
                       }}
-                      className={`relative flex flex-col justify-between p-4 rounded-xl border cursor-pointer transition-all duration-150 select-none ${
+                      className={`relative flex flex-col justify-between rounded-xl border p-4 text-left transition-all duration-150 ${
                         isChecked
                           ? 'border-action bg-action/5 shadow-xs'
                           : 'border-border bg-surface hover:border-text-muted/40 hover:bg-surface-hover'
@@ -465,45 +668,43 @@ export function OnboardingWizard() {
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            {item.icon}
-                            <span className="text-sm font-semibold text-text">{item.title}</span>
-                          </div>
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => {}} // Handled by container click
-                            className="h-4 w-4 rounded border-border text-action focus:ring-action pointer-events-none mt-0.5"
-                          />
+                          <span className="text-sm font-semibold text-text">{connector.name}</span>
+                          <span
+                            className={`mt-0.5 inline-flex h-4 w-4 items-center justify-center rounded border text-2xs ${
+                              isChecked
+                                ? 'border-action bg-action text-action-fg'
+                                : 'border-border text-transparent'
+                            }`}
+                            aria-hidden
+                          >
+                            ✓
+                          </span>
                         </div>
-                        <p className="mt-2 text-xs text-text-muted line-clamp-2">
-                          {item.description}
+                        <p className="mt-2 line-clamp-2 text-xs text-text-muted">
+                          {connector.description}
                         </p>
                       </div>
                       <div className="mt-3 flex items-center gap-1.5">
-                        <span
-                          className={`inline-block px-1.5 py-0.5 rounded text-2xs font-medium ${item.badgeColor}`}
-                        >
-                          {item.badge}
+                        <span className="inline-block rounded bg-surface-200 px-1.5 py-0.5 text-2xs font-medium text-text-muted">
+                          {connector.category}
                         </span>
                         <span className="text-2xs text-text-muted">
-                          {isChecked ? 'Ready to sync' : 'Available'}
+                          {isChecked ? 'Planned' : 'Optional'}
                         </span>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
 
-              {/* Ready to Launch Summary Card */}
               <div className="mt-6 rounded-xl border border-border/80 bg-surface-hover/50 p-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-text uppercase tracking-wider">
-                    Workspace Launch Preview
+                  <span className="text-xs font-semibold uppercase tracking-wider text-text">
+                    Summary
                   </span>
                   <span className="text-xs text-text-muted">
                     {connectedTools.length}{' '}
-                    {connectedTools.length === 1 ? 'connector' : 'connectors'} selected
+                    {connectedTools.length === 1 ? 'connector' : 'connectors'} planned
                   </span>
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
@@ -536,24 +737,31 @@ export function OnboardingWizard() {
 
       {/* Navigation Controls */}
       <div className="flex items-center justify-between border-t border-border pt-6">
+        {activeStep?.required ? (
+          // A required step is what Market-Ready is defined by. Letting the
+          // user defer it, then closing the enrollment, would strand them one
+          // step short with no way back in - so the honest affordance is to
+          // say it is required rather than offer a skip that cannot be undone.
+          <span className="text-xs text-text-muted">Required to reach Market-Ready</span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void handleSkip()}
+            disabled={submitting}
+            className="text-sm font-medium text-text-muted hover:text-text disabled:opacity-50"
+          >
+            Not now
+          </button>
+        )}
         <button
           type="button"
-          onClick={handleSkip}
-          className="text-sm font-medium text-text-muted hover:text-text"
+          onClick={() => void handleNext()}
+          disabled={
+            submitting || uploadingResume || (activeStep?.id === 'PROFILE' && !displayName.trim())
+          }
+          className="rounded-lg bg-action px-6 py-2 text-sm font-semibold text-action-fg shadow-xs transition-all hover:bg-action-hover disabled:opacity-50"
         >
-          Skip for now
-        </button>
-        <button
-          type="button"
-          onClick={handleNext}
-          disabled={submitting}
-          className="rounded-lg bg-action px-6 py-2 text-sm font-semibold text-action-fg hover:bg-action-hover disabled:opacity-50 shadow-xs transition-all"
-        >
-          {submitting
-            ? 'Saving...'
-            : currentStepIndex === STEPS.length - 1
-              ? 'Complete & Launch'
-              : 'Continue'}
+          {submitting ? 'Saving...' : isLastStep ? 'Complete & Launch' : 'Continue'}
         </button>
       </div>
     </div>

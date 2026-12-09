@@ -5,7 +5,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
@@ -13,7 +13,7 @@ from ..database import get_db
 from ..dependencies import get_current_user
 from ..errors import ApiError
 from ..middleware.rate_limit import rate_limit
-from ..models.schema import AuthSession, Tenant
+from ..models.schema import AuthSession, OnboardingState, Tenant
 from ..schemas.auth import (
     AuthResponse,
     ForgotPasswordRequest,
@@ -285,7 +285,7 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
         if email:
             import uuid as _uuid
 
-            from sqlalchemy import func, select, text
+            from sqlalchemy import func, text
 
             from ..models.schema import Tenant as _Tenant
             from ..models.schema import User as _User
@@ -361,6 +361,23 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
             features = [str(f).strip().lower() for f in (tenant.features or [])]
             enterprise_enabled = plan == "enterprise" or "enterprise" in features
 
+    # First-login routing fact. Computed from the enrollment row the identity
+    # response already needs; no row is created here, so a read cannot enrol
+    # anyone. Accounts predating onboarding have no row and stay grandfathered.
+    onboarding_row = (
+        await db.execute(
+            select(OnboardingState).where(OnboardingState.user_id == user.id)
+        )
+    ).scalar_one_or_none()
+    if onboarding_row is None:
+        # No enrollment row: the account predates onboarding. It is neither
+        # required to onboard nor mid-onboarding, so it reads as complete.
+        onboarding_required = False
+        onboarding_completed = True
+    else:
+        onboarding_required = not onboarding_row.is_completed
+        onboarding_completed = onboarding_row.is_completed
+
     return MeResponse(
         user=user,
         workspaces=workspaces,
@@ -368,6 +385,8 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
         tenant_id=tenant_id,
         tenant_slug=tenant.slug if tenant is not None else None,
         tenant_kind=tenant.kind if tenant is not None else None,
+        onboarding_required=onboarding_required,
+        onboarding_completed=onboarding_completed,
     )
 
 
