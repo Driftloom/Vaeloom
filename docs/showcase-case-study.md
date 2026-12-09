@@ -59,10 +59,13 @@ most systems never notice they got wrong.
 ### 3. An agent result is not trusted until it is checked
 
 The ReAct loop runs under spend, token, quota, and tool ceilings that
-short-circuit immediately. A QA verification gate validates schema, PII,
-harm, and grounding before any result reaches the user. Regression tests
-prove a rejected result never surfaces and that scope gates still deny
-unauthorized tools.
+short-circuit immediately, and its QA gate (schema, PII, harm, grounding)
+blocks rejected output before it reaches the user — regression tests prove
+that path. The supervisor/graph path is deliberately different: after
+three failed QA attempts it returns the output flagged
+`qa_flag="best_effort_after_retries"` with pending approvals attached,
+rather than discarding the user's request. Scope gates deny unauthorized
+tools on every path.
 
 ## Measured state of this tree
 
@@ -77,23 +80,29 @@ unauthorized tools.
 ## Known limits (stated, not hidden)
 
 - **Pre-fix memory rows are not vector-searchable yet.** New writes embed
-  centrally in `build_memory` (best-effort, EEO carve-out); rows written
-  before that change carry no vector until a backfill runs, and are found
-  by keyword/filter search meanwhile. `/api/v1/...` path counts describe
+  centrally in `build_memory` (best-effort, EEO carve-out) and publish to
+  the vector index when the caller supplies an id; rows written before
+  that change carry no vector until a backfill runs, and are found by
+  keyword/filter search meanwhile. Profile updates clear the stored
+  vector when content changes rather than ranking stale text.
+  `/api/v1/...` path counts describe
   the committed OpenAPI contract (enterprise routes enabled); the default
   local process mounts a subset.
 - **No public deployment is included in this repository.** The demo runs
   locally on SQLite with a mock LLM; the PostgreSQL path is proven by
-  `pnpm verify:pg` and CI. Cloud credentials must never live in local
-  `.env` files (`ALLOW_REMOTE_DDL` guards this).
+  `pnpm verify:pg` and CI. Two separate policies, often conflated: cloud
+  credentials must never live in local `.env` files (storage policy), and
+  `ALLOW_REMOTE_DDL` only gates the *migration target* hostname — it
+  checks nothing about what the local files contain.
 - **Twelve scopeless tables** (8 operational, 2 marketplace public-by-design,
   2 global infra) keep service-role policies by documented, accepted risk —
   each has a named call site in the security doc above. The six
   tenant-bearing tables that shared the pattern were closed by migrations
   0075–0078.
 - **SAML 2.0 SSO is wired** (metadata/login/callback endpoints, signature
-  verification, replay rejection) but answers 503 until an IdP is
-  configured. Accessibility is targeted at WCAG 2.1 AA; an AAA claim
+  verification, replay rejection). Until an IdP is configured, metadata
+  still serves SP XML while login/callback answer 503. Accessibility is
+  targeted at WCAG 2.1 AA; an AAA claim
   would fail on current muted-text tokens and is not made.
 
 ## Where to go next

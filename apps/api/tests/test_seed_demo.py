@@ -152,9 +152,11 @@ def test_seed_creates_a_tenant_scoped_account_that_can_log_in(tmp_path):
         ).fetchall()
         pack_types = _career_pack_types()
         for row in memories:
-            assert row["status"] == "READY", (
-                "the memory list defaults to READY/active rows; a PROCESSING "
-                "seed row would be invisible in the UI"
+            assert row["status"] == "active", (
+                "seeded memories must be 'active': the list defaults admit "
+                "READY/active, but memory search (vector + keyword) filters "
+                "active/superseded only -- a READY seed row is list-visible "
+                "yet search-invisible"
             )
             assert row["type"] in pack_types, (
                 f"{row['type']!r} is not a legal career-pack type; the memory "

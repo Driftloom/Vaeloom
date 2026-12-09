@@ -18,7 +18,7 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { createConnection } from "node:net";
 import path from "node:path";
 import process from "node:process";
@@ -41,37 +41,78 @@ const doctorOnly = args.has("--doctor");
  * exits non-zero before seeding or starting anything.
  */
 function commandOnPath(name) {
-  const probe = process.platform === "win32" ? `${name}.exe` : name;
+  // Probe the bare name: `where` resolves PATHEXT (.cmd shims like pnpm do
+  // not have a .exe), while the child_process spawns below already select
+  // the platform-correct shim/executable.
   const where = spawnSync(
     process.platform === "win32" ? "where" : "which",
-    [probe],
+    [name],
     { encoding: "utf8" },
   );
   return where.status === 0;
 }
 
-function doctor() {
+/**
+ * Playwright's Chromium is only needed for PDF resume compilation; the rest
+ * of the demo works without it, so its absence is a warning with the fix,
+ * never a preflight failure. Browsers live in PLAYWRIGHT_BROWSERS_PATH or
+ * the per-OS cache dir (`playwright install` defaults).
+ */
+function playwrightChromiumPresent() {
+  const candidates = [];
+  if (process.env.PLAYWRIGHT_BROWSERS_PATH) {
+    candidates.push(process.env.PLAYWRIGHT_BROWSERS_PATH);
+  } else if (process.platform === "win32") {
+    if (process.env.LOCALAPPDATA) {
+      candidates.push(path.join(process.env.LOCALAPPDATA, "ms-playwright"));
+    }
+  } else if (process.platform === "darwin") {
+    candidates.push(path.join(process.env.HOME ?? "", "Library", "Caches", "ms-playwright"));
+  } else {
+    candidates.push(path.join(process.env.HOME ?? "", ".cache", "ms-playwright"));
+  }
+  return candidates.some((dir) => {
+    try {
+      return readdirSync(dir).some((entry) => entry.startsWith("chromium"));
+    } catch {
+      return false;
+    }
+  });
+}
+
+function doctor(startApi, startWeb) {
   const problems = [];
+  const warnings = [];
   const nodeMajor = Number(process.versions.node.split(".")[0]);
   if (nodeMajor < 20) {
     problems.push(
       `Node ${process.versions.node} is too old — install Node 20+ (https://nodejs.org) and retry.`,
     );
   }
-  if (!commandOnPath("uv")) {
+  // uv only gates API-backed modes: --web-only against an existing API must
+  // not fail here. pnpm gates web startup unconditionally (start() spawns it
+  // by name) -- installed node_modules do not substitute for the binary.
+  if (startApi && !commandOnPath("uv")) {
     problems.push(
       "uv not found — install it: https://docs.astral.sh/uv/getting-started/installation/ (Windows: `powershell -c \"irm https://astral.sh/uv/install.ps1 | iex\"`).",
     );
   }
-  if (!commandOnPath("pnpm") && !existsSync(path.join(ROOT, "node_modules"))) {
+  if (startWeb && !commandOnPath("pnpm")) {
     problems.push(
-      "pnpm not found and node_modules is missing — install pnpm (`corepack enable`) then run `pnpm install`.",
+      "pnpm not found — install it (`corepack enable`) then run `pnpm install`.",
     );
-  } else if (!existsSync(path.join(ROOT, "node_modules", ".pnpm"))) {
+  }
+  if (startWeb && !existsSync(path.join(ROOT, "node_modules", ".pnpm"))) {
     problems.push(
       "node_modules looks incomplete — run `pnpm install` from the repo root.",
     );
   }
+  if (startApi && !playwrightChromiumPresent()) {
+    warnings.push(
+      "Playwright Chromium not found — PDF resume export will fail with 503 until you run `uv run --project apps/api playwright install chromium` (everything else works without it).",
+    );
+  }
+  for (const w of warnings) console.warn(`  ! ${w}`);
   if (problems.length > 0) {
     console.error("\nDemo preflight failed:");
     for (const p of problems) console.error(`  - ${p}`);
@@ -234,7 +275,9 @@ async function waitFor(url, label, timeoutMs = 90_000) {
 }
 
 async function main() {
-  doctor();
+  const startApi = !webOnly;
+  const startWeb = !apiOnly;
+  doctor(startApi, startWeb);
   if (doctorOnly) return;
 
   if (reset && existsSync(DEMO_DB)) {
@@ -243,9 +286,6 @@ async function main() {
   }
 
   if (!noSeed && !webOnly) runSeed();
-
-  const startApi = !webOnly;
-  const startWeb = !apiOnly;
 
   if (startApi && !(await isPortFree(API_PORT))) {
     console.error(
@@ -278,10 +318,18 @@ async function main() {
   }
 
   if (startWeb) {
-    const webEnv =
-      API_PORT === 8000
+    // NEXT_PUBLIC_DEMO_* exists only because this launcher already prints
+    // the same credentials to the terminal; it lets the login page show the
+    // demo account and hide SSO buttons that can only fail here
+    // (SSO_PROVIDERS="{}" above). Never set these in a real deployment.
+    const webEnv = {
+      NEXT_PUBLIC_DEMO_MODE: "true",
+      NEXT_PUBLIC_DEMO_EMAIL: process.env.DEMO_EMAIL ?? "demo@vaeloom.app",
+      NEXT_PUBLIC_DEMO_PASSWORD: process.env.DEMO_PASSWORD ?? "demo1234",
+      ...(API_PORT === 8000
         ? {}
-        : { NEXT_PUBLIC_API_URL: `http://127.0.0.1:${API_PORT}` };
+        : { NEXT_PUBLIC_API_URL: `http://127.0.0.1:${API_PORT}` }),
+    };
     start(
       "web",
       "pnpm",

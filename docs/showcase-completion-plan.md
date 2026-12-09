@@ -297,7 +297,7 @@ read replicas · multi-region — each needs a named trigger (see TODOS)
 
 | # | Mode | Severity | Mitigation |
 | --- | --- | --- | --- |
-| FM-4 | PgBouncer session mode silently drops GUCs → zero rows / wrong-tenant reads | Critical | No PgBouncer for showcase; if adopted: transaction mode + GUC-survival test |
+| FM-4 | PgBouncer pooling mismatch: transaction-local GUCs reset at transaction end under any mode, while session mode leaks session-level `SET` state across clients on a reused connection; transaction mode also breaks prepared statements | Critical | No PgBouncer for showcase; if adopted: transaction mode + GUC-survival test proving no cross-client leakage |
 | FM-5 | Read replica serves stale row to write-then-read flows (supersede, invite, approval) | Critical | No replicas; consistency routing + lag-injection test required first |
 | FM-6 | Semantic cache key omits tenant/workspace → cross-tenant PII answer | Critical | No semantic cache in showcase scope |
 | FM-7 | New public route missing from CSRF/auth allowlists → 403, or blanket skip exempts future endpoints | High | Parity test before any new route; never blanket-skip (AGENTS.md) |
