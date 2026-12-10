@@ -1,0 +1,44 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: \.(png|jpg|jpeg|gif|pdf|mp4|webm|svg)$
+      - id: end-of-file-fixer
+        exclude: \.(png|jpg|jpeg|gif|pdf|mp4|webm|svg)$
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-json
+        exclude: ^apps/web/tsconfig\.json$
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.9.4
+    hooks:
+      - id: ruff
+        files: ^(apps/api|packages|scripts)/.*\.py$
+        args: [--fix]
+
+  - repo: local
+    hooks:
+      - id: check-doc-links
+        name: Check maintained Markdown links
+        entry: uv run --project apps/api python scripts/check_doc_links.py
+        language: system
+        pass_filenames: false
+        files: ^(README\.md|docs/.*\.md|scripts/doc_link_baseline\.txt)$
+
+      - id: check-design-tokens
+        name: Verify UI design tokens parity
+        entry: uv run --project apps/api python scripts/gen_tokens.py --check
+        language: system
+        pass_filenames: false
+        files: ^(apps/web/src/styles/globals\.css|packages/ui-kit/src/tokens/.*\.json)$
+
+      - id: check-sdk-types
+        name: Verify OpenAPI TypeScript SDK parity
+        entry: pnpm check:sdk-types
+        language: system
+        pass_filenames: false
+        files: ^(specs/api/openapi\.yaml|packages/shared-types/.*)$

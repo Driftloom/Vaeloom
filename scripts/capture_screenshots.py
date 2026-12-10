@@ -10,13 +10,15 @@ and one mobile-viewport dashboard. Every shot is best-effort: failures
 print and the run continues, so a missing route never blocks the rest.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-BASE = "http://localhost:3000"
+BASE = os.environ.get("VAELOOM_DEMO_WEB_URL", "http://localhost:3000").rstrip("/")
+API_BASE = os.environ.get("VAELOOM_DEMO_API_URL", "http://127.0.0.1:8000").rstrip("/")
 OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "docs/screenshots")
 OUT.mkdir(parents=True, exist_ok=True)
 EMAIL = "demo@vaeloom.app"
@@ -40,14 +42,14 @@ def discover_workspace() -> str:
     import httpx
 
     r = httpx.post(
-        "http://127.0.0.1:8000/api/v1/auth/login",
+        f"{API_BASE}/api/v1/auth/login",
         json={"email": EMAIL, "password": PASSWORD},
         timeout=30,
     )
     r.raise_for_status()
     token = r.json()["access_token"]
     w = httpx.get(
-        "http://127.0.0.1:8000/api/v1/workspaces",
+        f"{API_BASE}/api/v1/workspaces",
         headers={"Authorization": f"Bearer {token}"},
         timeout=30,
     )
@@ -59,12 +61,14 @@ def discover_workspace() -> str:
 
 
 def login(page) -> str:
-    page.goto(BASE + "/login", timeout=60_000)
+    page.goto(BASE + "/login", wait_until="domcontentloaded", timeout=60_000)
+    page.wait_for_selector("form[data-hydrated='true']", state="attached", timeout=30_000)
     page.wait_for_selector("input[type='email']", timeout=30_000)
+    page.wait_for_timeout(300)
     page.fill("input[type='email']", EMAIL)
     page.fill("input[type='password']", PASSWORD)
     page.get_by_role("button", name=re.compile("sign in", re.I)).first.click()
-    page.wait_for_url(lambda u: "/login" not in u, timeout=60_000)
+    page.wait_for_url(lambda u: "/login" not in str(u), timeout=60_000)
     page.wait_for_timeout(4000)
     m = re.search(r"/workspace/([^/?#]+)", page.url)
     if m:

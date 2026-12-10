@@ -16,9 +16,10 @@ demo running locally.
 [![CI frontend](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-frontend.yml/badge.svg)](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-frontend.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**See it work:** [44-second demo](docs/screenshots/demo.gif) ·
-`pnpm install && pnpm demo` (all local, seeded) ·
-[case study](docs/showcase-case-study.md) — problem, hard problems, limits
+**See it work:** [61-second walkthrough video](docs/screenshots/demo.mp4)
+([inline GIF](docs/screenshots/demo.gif)) · `pnpm install && pnpm demo` (all
+local, seeded) · [case study](docs/showcase-case-study.md) — problem, hard
+problems, limits
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
@@ -61,7 +62,7 @@ demo running locally.
   </tr>
 </table>
 
-![Demo walkthrough — landing, sign-in, dashboard, memory, resume, applications](docs/screenshots/demo.gif)
+![Demo walkthrough — landing, sign-in, dashboard, documents, memory & graph, hybrid search, resume, applications, chat & approvals, developer mode](docs/screenshots/demo.gif)
 
 ## Local demo
 

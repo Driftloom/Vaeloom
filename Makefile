@@ -1,133 +1,121 @@
-.PHONY: help dev build test lint typecheck clean setup docker-up docker-down \
-        docker-build db-migrate db-studio db-seed format format-check hooks-install \
-        services-dev services-lint services-typecheck services-test \
-        dev-worker
+.PHONY: help dev dev-web dev-be dev-worker demo demo-reset doctor \
+        build test test-api test-api-serial test-api-cov test-e2e \
+        lint typecheck format format-check hooks-install clean setup \
+        docker-up docker-down docker-build docker-up-core docker-up-service docker-logs \
+        gen-openapi gen-sdk-types check-sdk-types check-docs verify-arch \
+        verify-migrations verify-pg
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
 	  awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 # Development
-dev: dev-web ## Start dev server (alias for dev-web; bare `pnpm dev` is disabled, see package.json)
+dev: dev-web ## Start web dev server (bare `pnpm dev` is disabled)
 
-dev-web: ## Start frontend only (fast, no Nx orchestration)
+dev-web: ## Start frontend only (Next.js App Router on :3000)
 	cd apps/web && pnpm next dev -p 3000
 
-dev-be: ## Start API only (hot reload)
-	cd apps/api && uv run uvicorn api.main:app --reload --port 8000
+dev-be: ## Start FastAPI modular monolith only (:8000, --no-server-header)
+	cd apps/api && uv run uvicorn api.main:app --reload --port 8000 --no-server-header
 
-dev-worker: ## Start the durable queue worker (schedules + events)
+dev-worker: ## Start the transactional outbox & durable queue worker
 	uv run --project apps/api python -m api.workers.queue_worker
 
-install-fast: ## Install deps without hoisting (faster)
+demo: ## Launch zero-config seeded local demo (web :3000 + api :8000)
+	pnpm demo
+
+demo-reset: ## Reset local SQLite demo.db and launch seeded demo
+	pnpm demo --reset
+
+doctor: ## Verify local Node, pnpm, uv, Python, and Playwright toolchain
+	pnpm demo --doctor
+
+install-fast: ## Install deps without frozen lockfile check
 	pnpm install --no-frozen-lockfile
 
-build: ## Build all packages
+build: ## Build all monorepo apps and packages
 	pnpm build
 
-test: ## Run all tests
+test: ## Run monorepo frontend/package Jest suites
 	pnpm test
 
-test-api: ## Run API tests (uv + xdist, parallel by default)
+test-api: ## Run FastAPI pytest suite (uv + xdist)
 	cd apps/api && uv run python -m pytest -q
 
-test-api-serial: ## Run API tests serially (debug, no xdist)
+test-api-serial: ## Run FastAPI pytest suite serially (debug, no xdist)
 	cd apps/api && uv run python -m pytest -q -o addopts=""
 
-test-api-cov: ## Run API tests with coverage
+test-api-cov: ## Run FastAPI pytest suite with coverage report
 	cd apps/api && uv run python -m pytest --cov=api --cov-report=term -q
 
-lint: ## Lint all packages
+test-e2e: ## Run Playwright E2E + axe-core accessibility suite
+	pnpm test:e2e
+
+lint: ## Lint all JavaScript/TypeScript packages
 	pnpm lint
 
-typecheck: ## TypeScript type checking
+typecheck: ## TypeScript type checking across monorepo
 	pnpm typecheck
 
-gen-openapi: ## Regenerate committed OpenAPI specs for backend and docs
+format: ## Format code and docs with Prettier
+	pnpm format
+
+format-check: ## Verify Prettier formatting
+	pnpm format:check
+
+hooks-install: ## Install Husky + pre-commit git hooks
+	pnpm prepare
+
+# Codegen & Verification
+gen-openapi: ## Regenerate OpenAPI schemas (specs/api and docs/backend)
 	uv run --project apps/api python scripts/gen_openapi.py
 
-# Setup
-setup: ## One-click developer setup
+gen-sdk-types: ## Regenerate TypeScript SDK types from OpenAPI schema
+	pnpm gen:sdk-types
+
+check-sdk-types: ## Verify generated TypeScript SDK types match OpenAPI
+	pnpm check:sdk-types
+
+check-docs: ## Verify relative Markdown links cleanly
+	uv run --project apps/api python scripts/check_doc_links.py
+
+verify-arch: ## Verify architectural tier boundaries and agent isolation
+	uv run --project apps/api python scripts/verify_architecture.py
+
+verify-migrations: ## Run Alembic upgrade/downgrade chain on PostgreSQL
+	pnpm verify:migrations
+
+verify-pg: ## Verify PostgreSQL 16 + pgvector migrations & FORCE RLS (0077/0078)
+	pnpm verify:pg
+
+# Setup & Cleanup
+setup: ## Initial local setup (install deps, build packages, copy .env)
 	pnpm install
 	pnpm build
 	cp -n .env.example .env || true
 
-# Cleanup
-clean: ## Remove all build artifacts and node_modules
+clean: ## Remove build artifacts and caches
 	pnpm clean
 	find . -name "node_modules" -type d -prune -exec rm -rf {} + 2>/dev/null || true
 	find . -name "dist" -type d -prune -exec rm -rf {} + 2>/dev/null || true
 	find . -name ".next" -type d -prune -exec rm -rf {} + 2>/dev/null || true
 	find . -name "__pycache__" -type d -prune -exec rm -rf {} + 2>/dev/null || true
-	find . -name ".pnpm-store" -type d -prune -exec rm -rf {} + 2>/dev/null || true
 
-# Docker (all services)
+# Docker
 docker-up: ## Start all services with Docker Compose
 	docker compose up -d
 
-docker-down: ## Stop all services
+docker-down: ## Stop all Docker Compose services
 	docker compose down
 
 docker-build: ## Build all Docker images
 	docker compose build
 
-docker-up-core: ## Start only core infrastructure (postgres + redis)
+docker-up-core: ## Start core infrastructure (postgres + redis)
 	docker compose up -d postgres redis
 
-# Docker (single service)
-docker-up-service: ## Start a specific service: make docker-up-service S=memory-store
+docker-up-service: ## Start a single service: make docker-up-service S=<service>
 	docker compose up -d $(S)
 
-docker-logs: ## Tail logs for a service: make docker-logs S=memory-store
+docker-logs: ## Tail logs for a service: make docker-logs S=<service>
 	docker compose logs -f $(S)
-
-# Database
-db-migrate: ## Run Prisma migrations
-	pnpm --filter @vaeloom/api exec prisma migrate dev
-
-db-studio: ## Open Prisma Studio
-	pnpm --filter @vaeloom/api exec prisma studio
-
-db-seed: ## Seed database
-	pnpm --filter @vaeloom/api exec prisma db seed
-
-db-reset: ## Reset database (all data lost)
-	pnpm --filter @vaeloom/api exec prisma migrate reset --force
-
-# Quality
-format: ## Format code with Prettier
-	pnpm format
-
-format-check: ## Check formatting
-	pnpm format:check
-
-# Git hooks
-hooks-install: ## Install Git hooks
-	git config core.hooksPath .husky
-	pnpm exec husky install
-
-# Microservices (bulk commands)
-services-dev: ## Start all microservices in dev mode (runs each in background)
-	pnpm --filter @vaeloom/memory-store --filter @vaeloom/auth-service \
-	  --filter @vaeloom/knowledge-graph --filter @vaeloom/event-bus \
-	  --filter @vaeloom/search-service --filter @vaeloom/agent-engine \
-	  --filter @vaeloom/analytics-service --filter @vaeloom/audit-service \
-	  --filter @vaeloom/billing-service --filter @vaeloom/connector-service \
-	  --filter @vaeloom/document-ingestion --filter @vaeloom/iam-service \
-	  --filter @vaeloom/integration-service --filter @vaeloom/job-scheduler \
-	  --filter @vaeloom/notification-service --filter @vaeloom/plugin-service \
-	  --filter @vaeloom/rbac-service --filter @vaeloom/recommendation-service \
-	  dev &
-
-services-lint: ## Lint all microservices
-	pnpm -r --filter @vaeloom/*-service lint
-
-services-typecheck: ## Typecheck all microservices
-	pnpm -r --filter @vaeloom/*-service typecheck
-
-services-test: ## Test all microservices
-	pnpm -r --filter @vaeloom/*-service test
-
-# Integrations
-integration-test: ## Run integration tests (requires postgres + redis)
-	pnpm --filter @vaeloom/api test:e2e

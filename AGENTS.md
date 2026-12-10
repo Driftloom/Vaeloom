@@ -552,6 +552,7 @@ archive/
   integrations-legacy-ts/  legacy TS packages: calendar, email, github, google-drive, notion, slack (ADR-048)
   connectors-legacy-ts/    legacy TS packages: graphql, rest (ADR-048)
   connectors-mcp-ts/       legacy TS MCP connector under mcp/ (ADR-036/048)
+  agents/                  27 archived root agent scaffold stubs (active agents/career-agent kept at root)
   skills/                  legacy skill transpiler root (claude/codex/qwen mirrors, compiler/, transpiler.py)
 sdk/
   typescript/           Public TypeScript client SDK (@vaeloom/sdk)

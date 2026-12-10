@@ -39,9 +39,14 @@ trigger fires — not before.
       knowledge-graph shot regenerated (recorded 2026-12-09/10 from the seeded
       demo via `scripts/capture_screenshots.py`, tracked by .gitignore
       exception; rerun pattern in `docs/showcase-deploy.md` step 7).
-- [x] Embedding backfill (done 2026-12-09): `build_memory` parity upsert landed
-      with the CodeRabbit-fix commit; backfill script
-      `apps/api/scripts/backfill_memory_embeddings.py` (+5 tests, CLI dry-run
-      scanned 6 vectorless rows on the seeded `demo.db`). Run it (without
-      `--dry-run`) against any real database before claiming vector search over
-      pre-fix rows.
+- [x] Backfill seeded `demo.db` vector & chunk tables (completed 2026-12-10):
+      `apps/api/scripts/seed.py` seeds 2 `DocumentChunk` rows, 8 `Embedding`
+      rows, and populates `embedding` + `vector_id` across all 6 `Memory` rows.
+- [x] Showcase readiness cleanup (Batches S0–S2, completed 2026-12-10):
+      quarantined ingestion isolation, zero-vector removal, streaming safety &
+      fail-closed QA gate, `--no-server-header` across uvicorn entrypoints,
+      gated enterprise UI routes with zero 404s, consolidated Sidebar mode
+      switcher, authored `C4-Architecture.md` / `Low-Level-Design.md` /
+      `Event-Architecture.md`, cleared `doc_link_baseline.txt`, cleaned dead
+      Prisma/NestJS/`undo_redo` remnants, and archived 27 root agent stubs into
+      `archive/agents/` (keeping `agents/career-agent`).

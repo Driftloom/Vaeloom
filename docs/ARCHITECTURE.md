@@ -21,7 +21,7 @@ overview (6-layer MVP + 8-layer Enterprise overlay).
 | [High Level Design](architecture/High-Level-Design.md)                                                                                   | Component breakdown                    |
 | [Low Level Design](architecture/Low-Level-Design.md)                                                                                     | Detailed specifications                |
 | [Data Flow](architecture/Data-Flow.md)                                                                                                   | Data flow across services              |
-| [Event Architecture](architecture/Event-Architecture.md) / [Event Flow](architecture/Event-Flow.md)                                      | Event-driven design (BullMQ, Temporal) |
+| [Event Architecture](architecture/Event-Architecture.md) / [Event Flow](architecture/Event-Flow.md)                                      | Transactional outbox (`ADR-045`) and SSE streams |
 | [Caching](architecture/Caching.md), [Queue](architecture/Queue.md), [Search](architecture/Search.md), [Storage](architecture/Storage.md) | Cross-cutting infrastructure           |
 | [Scalability](architecture/Scalability.md), [Performance](architecture/Performance.md)                                                   | Scaling strategy, targets              |
 | [Infrastructure](architecture/Infrastructure.md), [Disaster Recovery](architecture/Disaster-Recovery.md)                                 | Infra overview, DR plan                |
@@ -55,7 +55,7 @@ graph LR
   C4--> SVC["Service Architecture"]
   SVC--> ENT["Enterprise Architecture"]
   ENT--> TEN["Multi-Tenancy (RLS 44 tables)"]
-  SYS--> ADR["ADRs (001-044)"]
+  SYS--> ADR["ADRs (001-048)"]
 ```
 
 New here? Read [System Design](architecture/System-Design.md), then the

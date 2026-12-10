@@ -31,9 +31,9 @@ anything is sent.
 Run it locally: `pnpm install && pnpm demo`, then sign in at
 `http://localhost:3000/login` with `demo@vaeloom.app / demo1234`.
 `pnpm demo --doctor` checks the toolchain first and prints the exact fix
-for anything missing. Measured 2026-12-09: `pnpm demo --reset` was
-login-ready in 20.3s with dependencies installed (warm); a first clone
-adds install time. Screenshots and the demo GIF in
+for anything missing. Measured 2026-12-10: `pnpm demo --reset` was
+login-ready in 102.8s with dependencies installed (launch → ready banner);
+a first clone adds install time. Screenshots and the demo GIF in
 [README](../README.md) were recorded from this seeded demo.
 
 ## Three hard problems (the part worth reading)
