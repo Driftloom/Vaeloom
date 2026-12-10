@@ -11,7 +11,7 @@ from sqlalchemy import func
 
 from api.orchestrator.base import BaseAgent, MemoryScopes, Tool
 
-from ...services.memory_service import build_memory
+from ...services.memory_service import build_memory, publish_memory_vector
 from .extraction import ExtractedFacts, extract
 from .merge import MergeResult, merge_check
 
@@ -170,12 +170,16 @@ class MemoryAgentHandler(BaseAgent):
                     memory_type = _MEMORY_TYPE_MAP.get(
                         entity.entity_type.lower(), "document"
                     )
+                    # status "active", not the ingestion vocabulary "READY":
+                    # memory search only admits active/superseded, so a READY
+                    # row here would be published to the vector index yet
+                    # filtered out of results (consuming top_k slots).
                     memory = await build_memory(
                         db,
                         memory_type=memory_type,
                         workspace_id=uuid.UUID(workspace_id),
                         domain=entity.entity_type,
-                        status="READY",
+                        status="active",
                         title=entity.name,
                         summary=f"Entity: {entity.entity_type}",
                         content=f"Aliases: {', '.join(entity.aliases)}" if entity.aliases else None,
@@ -186,6 +190,11 @@ class MemoryAgentHandler(BaseAgent):
                         tags=[entity.entity_type] + (entity.aliases or []),
                     )
                     db.add(memory)
+                    # Flush mints the id this row was built without; publish
+                    # post-flush so primary vector search can see it (the
+                    # builder pre-publishes only when the caller supplies id=).
+                    await db.flush()
+                    await publish_memory_vector(db, memory)
                     persisted_count += 1
 
                 await db.commit()

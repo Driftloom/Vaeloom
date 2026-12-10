@@ -179,6 +179,52 @@ async def _best_effort_embedding(
         return None
 
 
+async def publish_memory_vector(db: AsyncSession, memory: Memory) -> bool:
+    """Publish one memory's vector to the index primary search reads.
+
+    The ``memories.embedding`` column alone is only reached by the cosine
+    fallback, which runs solely when the vector store returns nothing --
+    so a column-only row is invisible whenever any other indexed memory
+    hits. Callers that know the row id before INSERT (``build_memory`` with
+    an explicit ``id=``) publish pre-flush in the caller's transaction;
+    callers whose id is minted at INSERT (memory-agent handler, temporal
+    activities) call this after their flush. Metadata mirrors
+    ``create_memory``'s upsert exactly. Best-effort: returns ``False`` and
+    logs at debug on any store failure, never raising into the caller.
+    """
+    if not getattr(memory, "embedding", None) or getattr(memory, "id", None) is None:
+        return False
+    try:
+        from ..infrastructure.vector_store import VectorRecord, get_vector_store
+
+        # Savepoint: on PostgreSQL a failed INSERT aborts the whole
+        # transaction, and catching the exception does not un-abort it --
+        # without begin_nested, an index outage would discard the caller's
+        # memory/entity writes too, not just skip indexing. The savepoint
+        # rolls back only the upsert; the caller's transaction survives.
+        async with db.begin_nested():
+            await get_vector_store().upsert(
+                [
+                    VectorRecord(
+                        id=str(memory.id),
+                        vector=memory.embedding,
+                        metadata={
+                            "source_type": "memory",
+                            "source_id": str(memory.id),
+                            "workspace_id": str(memory.workspace_id) if memory.workspace_id else "",
+                            "tenant_id": str(memory.tenant_id) if memory.tenant_id else "",
+                            "title": memory.title or "",
+                        },
+                    )
+                ],
+                session=db,
+            )
+        return True
+    except Exception as exc:
+        logger.debug("Vector store upsert bypassed or failed: %s", type(exc).__name__)
+        return False
+
+
 async def build_memory(
     db: AsyncSession,
     *,
@@ -255,35 +301,7 @@ async def build_memory(
         fields["embedding"] = await _best_effort_embedding(
             db, memory_type, fields, resolved_user, resolved_workspace
         )
-    # Publish to the index primary search actually reads. The column alone
-    # is only reached by the cosine fallback, which runs solely when the
-    # vector store returns nothing -- so a column-only row is invisible
-    # whenever any other indexed memory hits. Mirrors create_memory's
-    # upsert metadata exactly; needs a caller-supplied id (the builder
-    # cannot know an id the column default will mint at INSERT).
-    if fields.get("embedding") and fields.get("id") is not None:
-        try:
-            from ..infrastructure.vector_store import VectorRecord, get_vector_store
-
-            await get_vector_store().upsert(
-                [
-                    VectorRecord(
-                        id=str(fields["id"]),
-                        vector=fields["embedding"],
-                        metadata={
-                            "source_type": "memory",
-                            "source_id": str(fields["id"]),
-                            "workspace_id": str(resolved_workspace) if resolved_workspace else "",
-                            "tenant_id": str(resolved_tenant) if resolved_tenant else "",
-                            "title": fields.get("title") or "",
-                        },
-                    )
-                ],
-                session=db,
-            )
-        except Exception as exc:
-            logger.debug("Vector store upsert bypassed or failed: %s", type(exc).__name__)
-    return Memory(
+    memory = Memory(
         type=memory_type,
         tenant_id=resolved_tenant,
         user_id=resolved_user,
@@ -295,6 +313,12 @@ async def build_memory(
         type_pack_version=match.version,
         **fields,
     )
+    # Publish pre-flush when the caller supplied the id (the builder cannot
+    # know an id the column default will mint at INSERT -- those callers
+    # publish post-flush via publish_memory_vector themselves).
+    if fields.get("id") is not None:
+        await publish_memory_vector(db, memory)
+    return memory
 
 
 # The status vocabulary the system itself writes (``active`` from create,

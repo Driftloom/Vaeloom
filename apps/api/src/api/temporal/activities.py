@@ -365,14 +365,16 @@ async def write_memory(inp: WriteMemoryInput) -> dict[str, Any]:
                         # here without it would carry no pack provenance at all.
                         # `tool` and `language` became pack members in migration
                         # 0080; the other eight kinds were already members.
-                        from ..services.memory_service import build_memory
+                        from ..services.memory_service import build_memory, publish_memory_vector
 
                         c_hash = _hl.sha256((name + str(etype)).encode()).hexdigest()
                         mem = await build_memory(
                             db,
                             memory_type=str(etype).lower()[:50] if str(etype).lower() in ("skill","person","organization","event","preference","career","education","project","tool","language") else "document",
                             domain=str(etype)[:100],
-                            status="READY",
+                            # "active", not ingestion "READY": memory search
+                            # only admits active/superseded (see handler note).
+                            status="active",
                             title=name[:500],
                             summary=f"Entity: {etype}",
                             content=f"Aliases: {', '.join(ent.get('aliases', []))}" if isinstance(ent, dict) and ent.get("aliases") else None,
@@ -385,6 +387,10 @@ async def write_memory(inp: WriteMemoryInput) -> dict[str, Any]:
                         )
                         db.add(mem)
                         await db.flush()
+                        # Id was minted at INSERT above; publish post-flush so
+                        # primary vector search can see this row (the builder
+                        # can only pre-publish when the caller supplies id=).
+                        await publish_memory_vector(db, mem)
                     except Exception as me:
                         logger.debug("write_memory Memory create skip %s: %s", name, me)
                     created += 1
