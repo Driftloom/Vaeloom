@@ -98,6 +98,7 @@ async def backfill_memory_embeddings(
 
     updated = 0
     skipped = 0
+    unpublished = 0
     for row in rows:
         if dry_run:
             continue
@@ -113,15 +114,18 @@ async def backfill_memory_embeddings(
             continue
         row.embedding = embedding
         # Parity with build_memory: publish to the index primary search
-        # reads. The helper never raises. If the publish fails, clear the
-        # column and count skipped -- otherwise this run commits a
-        # column-only row that later runs (which filter embedding IS NULL)
-        # will never select again, stranding it outside the index forever.
+        # reads. The helper never raises. If the publish fails, KEEP the
+        # column and count ``unpublished``: the row is still searchable via
+        # the cosine fallback over the column (the only path on SQLite,
+        # where the PG/Qdrant stores cannot write), and clearing it would
+        # strand it vectorless again. The trade-off is recorded honestly:
+        # later runs filter embedding IS NULL, so a column-only row needs
+        # a dedicated parity pass (embedding NOT NULL + absent from the
+        # index) to publish -- tracked in TODOS.md, not claimed here.
         from api.services.memory_service import publish_memory_vector
 
         if not await publish_memory_vector(db, row):
-            row.embedding = None
-            skipped += 1
+            unpublished += 1
             continue
         updated += 1
         if updated % batch_size == 0:
@@ -131,7 +135,12 @@ async def backfill_memory_embeddings(
             await _apply_scope()
     if not dry_run:
         await db.commit()
-    return {"scanned": len(rows), "updated": updated, "skipped": skipped}
+    return {
+        "scanned": len(rows),
+        "updated": updated,
+        "skipped": skipped,
+        "unpublished": unpublished,
+    }
 
 
 async def _main_async(
@@ -201,7 +210,7 @@ async def _main_async(
     verb = "would update" if dry_run else "updated"
     print(
         f"scanned={stats['scanned']} {verb}={stats['updated']} "
-        f"skipped_no_vector={stats['skipped']}"
+        f"skipped_no_vector={stats['skipped']} unpublished={stats.get('unpublished', 0)}"
     )
 
 

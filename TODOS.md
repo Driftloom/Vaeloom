@@ -39,7 +39,12 @@ trigger fires — not before.
       `docs/showcase-deploy.md` step 7.
 - [x] Embedding backfill (done 2026-12-09): `build_memory` parity upsert landed
       with the CodeRabbit-fix commit; backfill script
-      `apps/api/scripts/backfill_memory_embeddings.py` (+5 tests, CLI dry-run
-      scanned 6 vectorless rows on the seeded `demo.db`). Run it (without
-      `--dry-run`) against any real database before claiming vector search over
-      pre-fix rows.
+      `apps/api/scripts/backfill_memory_embeddings.py` (+7 tests). Executed
+      against the seeded `demo.db` 2026-12-10: 6 rows embedded (column kept;
+      index publish reports `unpublished` on SQLite where the PG store cannot
+      write — those rows remain searchable via the cosine fallback).
+- [ ] Embedding parity pass for column-only rows: publish rows with
+      `embedding NOT NULL` but absent from the `embeddings` index (the
+      backfill's `unpublished` set on PostgreSQL/Qdrant). Trigger: first
+      PostgreSQL deployment where primary vector search must rank pre-fix rows
+      alongside indexed ones; SQLite deployments do not need it.

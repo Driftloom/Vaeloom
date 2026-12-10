@@ -92,7 +92,7 @@ async def test_backfill_embeds_vectorless_rows(db_session, provider_calls, fake_
 
     stats = await backfill_mod.backfill_memory_embeddings(db_session)
 
-    assert stats == {"scanned": 1, "updated": 1, "skipped": 0}
+    assert stats == {"scanned": 1, "updated": 1, "skipped": 0, "unpublished": 0}
     assert provider_calls == ["body that needs a vector"]
     refreshed = await db_session.get(Memory, seeded.id)
     assert refreshed.embedding == [0.3] * 1536
@@ -105,7 +105,7 @@ async def test_backfill_dry_run_writes_nothing(db_session, provider_calls, fake_
 
     stats = await backfill_mod.backfill_memory_embeddings(db_session, dry_run=True)
 
-    assert stats == {"scanned": 1, "updated": 0, "skipped": 0}
+    assert stats == {"scanned": 1, "updated": 0, "skipped": 0, "unpublished": 0}
     assert provider_calls == []
     refreshed = await db_session.get(Memory, seeded.id)
     assert refreshed.embedding is None
@@ -133,7 +133,7 @@ async def test_backfill_skips_embedded_and_superseded(db_session, provider_calls
 
     stats = await backfill_mod.backfill_memory_embeddings(db_session)
 
-    assert stats == {"scanned": 0, "updated": 0, "skipped": 0}
+    assert stats == {"scanned": 0, "updated": 0, "skipped": 0, "unpublished": 0}
     assert provider_calls == ["has a vector"]
 
 
@@ -147,7 +147,7 @@ async def test_backfill_counts_provider_failures_as_skipped(db_session, monkeypa
 
     stats = await backfill_mod.backfill_memory_embeddings(db_session)
 
-    assert stats == {"scanned": 1, "updated": 0, "skipped": 1}
+    assert stats == {"scanned": 1, "updated": 0, "skipped": 1, "unpublished": 0}
     refreshed = await db_session.get(Memory, seeded.id)
     assert refreshed.embedding is None
 
@@ -164,16 +164,17 @@ async def test_backfill_skips_deleted_and_archived_rows(
 
     stats = await backfill_mod.backfill_memory_embeddings(db_session, dry_run=True)
 
-    assert stats == {"scanned": 0, "updated": 0, "skipped": 0}
+    assert stats == {"scanned": 0, "updated": 0, "skipped": 0, "unpublished": 0}
     assert provider_calls == []
 
 
-async def test_backfill_publish_failure_leaves_row_retryable(
+async def test_backfill_publish_failure_keeps_column_counts_unpublished(
     db_session, provider_calls, monkeypatch
 ):
-    # Index outage during publish: the column must be cleared and the row
-    # counted skipped, or every later run (embedding IS NULL filter) would
-    # skip it forever -- column-only and invisible to primary search.
+    # Index outage during publish (e.g. PG store against SQLite, where it
+    # cannot write): the column must be KEPT -- it is searchable via the
+    # cosine fallback, and clearing it would strand the row vectorless.
+    # The row counts as unpublished, never as a false success.
     seeded = await _seed_vectorless(db_session)
 
     async def failing_publish(db, memory):
@@ -185,9 +186,9 @@ async def test_backfill_publish_failure_leaves_row_retryable(
 
     stats = await backfill_mod.backfill_memory_embeddings(db_session)
 
-    assert stats == {"scanned": 1, "updated": 0, "skipped": 1}
+    assert stats == {"scanned": 1, "updated": 0, "skipped": 0, "unpublished": 1}
     refreshed = await db_session.get(Memory, seeded.id)
-    assert refreshed.embedding is None
+    assert refreshed.embedding == [0.3] * 1536
 
 
 async def test_backfill_local_guard(db_session):
