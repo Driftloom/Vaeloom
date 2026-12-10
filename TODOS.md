@@ -42,6 +42,17 @@ trigger fires — not before.
 - [x] Backfill seeded `demo.db` vector & chunk tables (completed 2026-12-10):
       `apps/api/scripts/seed.py` seeds 2 `DocumentChunk` rows, 8 `Embedding`
       rows, and populates `embedding` + `vector_id` across all 6 `Memory` rows.
+- [x] Embedding backfill (done 2026-12-09): `build_memory` parity upsert landed
+      with the CodeRabbit-fix commit; backfill script
+      `apps/api/scripts/backfill_memory_embeddings.py` (+7 tests). Executed
+      against the seeded `demo.db` 2026-12-10: 6 rows embedded (column kept;
+      index publish reports `unpublished` on SQLite where the PG store cannot
+      write — those rows remain searchable via the cosine fallback).
+- [ ] Embedding parity pass for column-only rows: publish rows with
+      `embedding NOT NULL` but absent from the `embeddings` index (the
+      backfill's `unpublished` set on PostgreSQL/Qdrant). Trigger: first
+      PostgreSQL deployment where primary vector search must rank pre-fix rows
+      alongside indexed ones; SQLite deployments do not need it.
 - [x] Showcase readiness cleanup (Batches S0–S2, completed 2026-12-10):
       quarantined ingestion isolation, zero-vector removal, streaming safety &
       fail-closed QA gate, `--no-server-header` across uvicorn entrypoints,
