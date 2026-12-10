@@ -21,9 +21,9 @@ const hits = await client.searchMemories({ query: 'Q4', top_k: 5 });
 const page = await client.listAgents({ page: 1, page_size: 20 });
 ```
 
-Point at local dev with
-`new VaeloomClient({ baseUrl: 'http://localhost:8000', apiKey: ... })` (default
-is `https://api.vaeloom.dev`).
+The default `baseUrl` is `http://localhost:8000` (local API; no hosted API
+deployment is included in this repository). Override it with
+`new VaeloomClient({ baseUrl: 'https://your-deployment', apiKey: ... })`.
 
 ### Casing
 

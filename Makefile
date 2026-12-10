@@ -14,7 +14,7 @@ dev-web: ## Start frontend only (fast, no Nx orchestration)
 	cd apps/web && pnpm next dev -p 3000
 
 dev-be: ## Start API only (hot reload)
-	cd apps/api && uvicorn api.main:app --reload --port 8000
+	cd apps/api && uv run uvicorn api.main:app --reload --port 8000
 
 dev-worker: ## Start the durable queue worker (schedules + events)
 	uv run --project apps/api python -m api.workers.queue_worker
@@ -29,13 +29,13 @@ test: ## Run all tests
 	pnpm test
 
 test-api: ## Run API tests (uv + xdist, parallel by default)
-	cd apps/api && uv run --project apps/api python -m pytest -q
+	cd apps/api && uv run python -m pytest -q
 
 test-api-serial: ## Run API tests serially (debug, no xdist)
-	cd apps/api && uv run --project apps/api python -m pytest -q -o addopts=""
+	cd apps/api && uv run python -m pytest -q -o addopts=""
 
 test-api-cov: ## Run API tests with coverage
-	cd apps/api && uv run --project apps/api python -m pytest --cov=api --cov-report=term -q
+	cd apps/api && uv run python -m pytest --cov=api --cov-report=term -q
 
 lint: ## Lint all packages
 	pnpm lint

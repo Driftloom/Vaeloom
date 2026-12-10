@@ -212,7 +212,8 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     breadcrumbTitle: 'Global Search',
     primaryAction: 'Execute Search',
     mobilePattern: 'single-column',
-    description: 'Semantic vector retrieval across documents, memories, jobs, and tasks.',
+    description:
+      'Keyword search across documents, memories, jobs, and tasks. (Vector+RRF hybrid retrieval lives in memory search, not this global page.)',
   },
   {
     id: 'files',
@@ -334,6 +335,18 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     dataMode: 'preview',
     breadcrumbTitle: 'Email Intelligence',
     description: 'Autonomous recruiter email scanning, thread triage, and timeline extraction.',
+  },
+  // Existed as a page but was absent from the manifest: no sidebar entry,
+  // no breadcrumb, no command-palette result (orphaned route).
+  {
+    id: 'notifications',
+    subpath: 'notifications',
+    label: 'Notifications',
+    section: 'Operations',
+    dataMode: 'live',
+    breadcrumbTitle: 'Notifications',
+    mobilePattern: 'single-column',
+    description: 'Notification history, delivery status, templates, and subscription webhooks.',
   },
 
   // ── Trust & Rights ────────────────────────────────────────────────────
@@ -597,7 +610,7 @@ export function getNavigationGroups(
       },
       {
         label: 'Operations',
-        links: buildLinks(['tasks', 'history', 'email'], workspaceId),
+        links: buildLinks(['tasks', 'history', 'email', 'notifications'], workspaceId),
       },
       {
         label: 'Trust & Rights',

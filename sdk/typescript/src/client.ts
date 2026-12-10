@@ -48,7 +48,7 @@ export class VaeloomClient {
     this.config = {
       apiKey: config.apiKey || '',
       accessToken: config.accessToken || '',
-      baseUrl: config.baseUrl || 'https://api.vaeloom.dev',
+      baseUrl: config.baseUrl || 'http://localhost:8000',
       tenantId: config.tenantId || '',
     };
 

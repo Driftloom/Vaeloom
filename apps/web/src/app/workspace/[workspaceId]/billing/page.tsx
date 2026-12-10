@@ -199,6 +199,12 @@ export default function BillingPage() {
             if (hasLiveInvoices) {
               try {
                 const dl = await billingApi.downloadInvoice(inv.id);
+                if (dl.note) {
+                  // PDF generation is a stub server-side; say so instead of
+                  // opening the JSON response as if it were a downloaded PDF.
+                  toast({ tone: 'info', title: 'Invoice PDF not available yet', detail: dl.note });
+                  return;
+                }
                 window.open(
                   dl.download_url || `/api/v1/billing/invoices/${inv.id}/download`,
                   '_blank',

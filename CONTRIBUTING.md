@@ -22,21 +22,23 @@ from everyone. By participating in this project, you agree to abide by our
 
 - **Node.js** >= 20.0.0 (use the version pinned in `.nvmrc`)
 - **pnpm** >= 9.0.0
-- **Docker** & **Docker Compose** — required for local services (PostgreSQL,
-  Redis, etc.)
+- **Docker** & **Docker Compose** — optional. Only the full local stack
+  (`docker compose up`) needs them; the seeded demo (`pnpm demo`) runs on SQLite
+  with a mock LLM and needs no Docker, Redis, or provider keys.
 - **Python** >= 3.12 — required for the Python backend (FastAPI). Use
   [`uv`](https://docs.astral.sh/uv/) to manage the venv and run tests — never
   bare `pip`/`venv`/`python` (repo pins 3.12 via `uv python pin 3.12`; `.venv`
   is `uv`-managed).
-- **Nx CLI** — installed via pnpm (`pnpm add -g nx` or use `pnpm nx`)
+- **Nx** — workspace task runner, invoked through pnpm scripts (`pnpm dev:web`
+  etc.); no global install needed.
 
 ## Development Setup
 
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/vaeloom/vaeloom.git
-   cd vaeloom
+   git clone https://github.com/Driftloom/Vaeloom.git
+   cd Vaeloom
    ```
 
 2. **Install dependencies**
@@ -52,55 +54,60 @@ from everyone. By participating in this project, you agree to abide by our
    # Edit .env with your local configuration
    ```
 
-   > WARNING: Pydantic does **not** read `.env` (`model_config` lacks
-   > `env_file`). For local API runs and tests, export vars in your shell using
-   > the **double-underscore** name `DATABASE__URL` (single-underscore
-   > `DATABASE_URL` is accepted as a convenience alias in `config.py`, but
-   > prefer `DATABASE__URL`):
+   > WARNING: `config.py` calls `load_dotenv()` **at import time** for the root
+   > `.env` and `apps/api/.env`, so `.env` values _are_ visible to settings.
+   > Shell exports win only when exported before launch. Use the
+   > **double-underscore** nested names (`DATABASE__URL`, not `DATABASE_URL`)
+   > and remember `VAELOOM_TARGET_URL` in `.env` can redirect migrations — see
+   > `AGENTS.md` §1 before running anything against a non-local database:
    >
    > ```powershell
    > $env:DATABASE__URL="sqlite+aiosqlite:///./dev.db"
+   > $env:VAELOOM_TARGET_URL="sqlite+aiosqlite:///./dev.db"
    > ```
    >
-   > `JWT_SECRET` must be **32+ characters** — `validate_settings()` fails fast
-   > on the default/placeholder secret. Generate one with
-   > `openssl rand -hex 32`.
+   > `JWT_SECRET` and `ENCRYPTION_KEY` must be **32+ characters** —
+   > `validate_settings()` fails fast on short values. Generate fresh ones per
+   > machine; never reuse values from a committed `.env`.
 
-4. **Start infrastructure services**
+4. **Run the seeded demo (fastest path — no Docker, no API keys)**
+
+   ```bash
+   pnpm demo            # seeds demo.db, starts API :8000 + web :3000
+   pnpm demo --doctor   # preflight only: Node/uv/pnpm + per-tool fixes
+   ```
+
+   Sign in at <http://localhost:3000/login> with `demo@vaeloom.app` / `demo1234`
+   (the login page shows these in demo mode). PDF export additionally needs
+   Playwright Chromium: `uv run --project apps/api playwright install chromium`.
+
+5. **Or run the development servers manually** (two terminals)
+
+   ```bash
+   pnpm dev:be    # API via uvicorn :8000 (env exports per README "Manual setup")
+   pnpm dev:web   # Frontend :3000
+   ```
+
+   > WARNING: NEVER run bare `pnpm dev` — it is disabled at the root (fail-fast
+   > redirect). Frontend only via `pnpm dev:web`; API only via `pnpm dev:be`.
+
+6. **Optional: full local stack with Docker** (Postgres, Redis, MinIO, Temporal,
+   Grafana — 17 services, heavy)
 
    ```bash
    docker compose up -d
    ```
 
-5. **Build all packages**
-
-   ```bash
-   pnpm build
-   ```
-
-6. **Run the development environment**
-
-   ```bash
-   pnpm dev:web
-   ```
-
-   > WARNING: NEVER run bare `pnpm dev` — it is disabled at the root (fail-fast
-   > redirect). Frontend only via `pnpm dev:web` (or `make dev-web`, fastest);
-   > API only via `pnpm dev:be`.
-
-7. **Verify the setup**
-
-   ```bash
-   pnpm test
-   pnpm lint
-   ```
+7. **Verify the setup** — run the scoped suites for what you touched (see
+   [Testing Requirements](#testing-requirements) below; the full backend suite
+   is a long serial run, not a smoke test).
 
 ## Project Structure
 
 ```
 vaeloom/
 ├── apps/                   # Application entrypoints
-│   ├── backend/            # FastAPI Python backend (agents, memory, auth, API)
+│   ├── api/                # FastAPI Python backend (agents, memory, auth, API)
 │   └── web/                # Web application (Next.js 15)
 ├── packages/               # Shared libraries
 │   ├── shared-types/       # TypeScript type definitions
@@ -114,15 +121,14 @@ vaeloom/
 │   └── service-auth/       # Service-to-service auth
 ├── sdk/                    # Client SDKs
 │   ├── typescript/         # TypeScript SDK
-│   ├── python/             # Python SDK
-│   └── rest-api/           # REST API specification (OpenAPI)
+│   └── python/             # Python SDK
+├── specs/api/openapi.yaml  # Generated OpenAPI contract (regenerate, never hand-edit)
 ├── infra/                  # Infrastructure
 │   ├── kubernetes/         # K8s manifests
 │   ├── terraform/          # Terraform modules
 │   ├── docker/             # Dockerfiles
 │   └── scripts/            # Utility scripts
-├── connectors/             # Third-party connector adapters (REST, GraphQL, MCP)
-├── integrations/           # Integration packages (calendar, email, github, google-drive, notion, slack)
+├── archive/                # Legacy TS integrations/connectors (ADR-048; superseded by apps/api connectors)
 ├── plugins/                # Official plugins (sentiment, summarizer, translator, word-count, tag-generator)
 ├── .github/                # GitHub Actions and templates
 └── docs/                   # Documentation
@@ -211,7 +217,8 @@ fix(auth): handle token refresh race condition
 
 ## Pull Request Process
 
-1. **Fork the repository** and create a feature branch from `main`.
+1. **Fork the repository** and create a feature branch from `master` (the
+   default branch; most CI workflows trigger on `master` only).
 
 2. **Branch naming convention:**
 
@@ -265,7 +272,7 @@ fix(auth): handle token refresh race condition
 
    - All checks must pass (CI, lint, test, typecheck)
    - At least one code owner approval required
-   - No merge conflicts with `main`
+   - No merge conflicts with `master`
    - Squash merge preferred — the commit message should match the PR title
 
 ## Testing Requirements
@@ -280,16 +287,17 @@ fix(auth): handle token refresh race condition
 Run tests:
 
 ```bash
-# Backend tests (uv-managed venv + Python 3.12 — never bare pip/venv/python).
-# Full suite hangs/crashes under default xdist, so use serial (-o addopts="",
-# ~8-10min, reliable). Fast parallel (-n auto --dist loadfile, ~2-3min) needs 32GB.
-cd apps/api && uv run --project apps/api python -m pytest -q -o addopts=""
+# Backend tests: scoped per file/area while iterating (serial is reliable;
+# the full serial suite takes hours -- run it in CI, not as a smoke test).
+# Inside apps/api omit --project (it is relative to the cwd).
+cd apps/api && uv run python -m pytest tests/<path> -q -o addopts=""
 
 # Frontend tests
-cd apps/web && pnpm test
+cd apps/web && npx jest            # or pnpm --filter @vaeloom/web test
+cd apps/web && npx tsc --noEmit    # typecheck
 
-# All tests
-pnpm test
+# Never trust a full-suite pass/fail count under -n 4 on Windows (xdist
+# crash truncates the run) -- see AGENTS.md "Backend testing".
 ```
 
 ## Documentation Requirements
@@ -309,7 +317,7 @@ pnpm test
 4. **Reviewers** provide feedback within 2 business days.
 5. **Author** addresses feedback and updates the PR.
 6. **Approval** — at least one code owner must approve.
-7. **Merge** — a maintainer performs a squash merge to `main`.
+7. **Merge** — a maintainer performs a squash merge to `master`.
 
 ### Review Guidelines for Reviewers
 

@@ -26,17 +26,19 @@ trigger fires — not before.
 
 ## Showcase slice still open
 
-- [ ] Single-region deploy per `docs/showcase-deploy.md`: managed Postgres +
-      API + web, seeded demo account (S-8; needs owner's cloud accounts/secrets
-      — runbook is done, execution is the human step)
-- [x] Timed `pnpm demo` (measured 2026-12-09): `--reset` login-ready in 20.3s
-      warm (deps installed) on the dev machine; README/case-study claim updated
-      with that scope. First-clone install time unmeasured.
+- [ ] Single-region deploy per `docs/showcase-deploy.md` (S-8): both Docker
+      images build and smoke-verify locally (web serves `/login` 200; API
+      imports clean, alembic config resolves) and prod compose validates — what
+      remains is only the credential-gated execution: provision managed
+      Postgres, set deploy-env secrets, migrate, seed, publish URL.
+- [x] Timed `pnpm demo` (measured 2026-12-10): `--reset` (fresh seeded DB, deps
+      preinstalled) login-ready in 102.8s on the dev machine (launch → ready
+      banner); README claim updated with that protocol. First-clone install time
+      unmeasured.
 - [x] Screenshots for chat, jobs, search, onboarding, and mobile viewports;
-      knowledge-graph shot regenerated (all recorded 2026-12-09 from the seeded
-      demo). Capture tooling stays local per the repo ignore rule (`.gitignore`:
-      `scripts/capture_*.py`); rerun pattern is documented in
-      `docs/showcase-deploy.md` step 7.
+      knowledge-graph shot regenerated (recorded 2026-12-09/10 from the seeded
+      demo via `scripts/capture_screenshots.py`, tracked by .gitignore
+      exception; rerun pattern in `docs/showcase-deploy.md` step 7).
 - [x] Embedding backfill (done 2026-12-09): `build_memory` parity upsert landed
       with the CodeRabbit-fix commit; backfill script
       `apps/api/scripts/backfill_memory_embeddings.py` (+5 tests, CLI dry-run

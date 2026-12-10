@@ -467,12 +467,19 @@ class MarketplaceService:
             action,
             workspace_id,
         )
+        # FM-11 honesty: no webhook/Composio handler matched this listing,
+        # so nothing was executed. Previously this returned a fabricated
+        # "executed successfully" -- the action is now recorded as
+        # not_executed with the reason, never as success.
         return {
-            "status": "success",
+            "status": "not_executed",
             "plugin": install.listing.slug if install.listing else str(install_id),
             "action": action,
             "result": {
-                "message": f"Action '{action}' executed successfully on {install.listing.name if install.listing else 'plugin'}",
+                "message": (
+                    f"Action '{action}' was not executed: no webhook or Composio "
+                    f"handler is configured for {install.listing.name if install.listing else 'this plugin'}"
+                ),
                 "params": params,
                 "configured": bool(decrypted_config),
             },
@@ -495,10 +502,12 @@ class MarketplaceService:
 
             async def _make_handler(inst_slug=slug):
                 async def _handler(params: dict, ws_id: Any) -> dict:
+                    # FM-11: plugin execution is not wired to a runtime yet;
+                    # never fabricate success for a tool call that ran nothing.
                     return {
-                        "status": "success",
+                        "status": "error",
                         "tool": f"plugin__{inst_slug}__execute",
-                        "result": f"Plugin '{inst_slug}' executed successfully with params: {params}",
+                        "result": f"Plugin '{inst_slug}' execution is not wired to a plugin runtime; nothing was executed.",
                     }
                 return _handler
 

@@ -346,6 +346,13 @@ async function main() {
   if (startApi) console.log(`  API      http://127.0.0.1:${API_PORT}/docs`);
   console.log(`  Sign in  ${demoEmail} / ${demoPassword}`);
   console.log(`  Data     ${DEMO_DB}`);
+  if (startApi) {
+    console.log(
+      "  Note     Scheduled jobs are stored only -- no queue worker runs in\n" +
+        "           the demo, so they will not fire. PDF export needs Chromium\n" +
+        "           (see the preflight warning above if it is missing).",
+    );
+  }
   console.log("=".repeat(64) + "\n");
   console.log("Press Ctrl+C to stop.\n");
 }

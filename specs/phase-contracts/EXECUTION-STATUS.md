@@ -1,5 +1,13 @@
 # Vaeloom — 66 Phase Prompts: Execution Status
 
+> **Superseded (2026-12-09): historical gate paperwork.** The
+> "ALL 66 PHASES COMPLETE" claim and its counts below date to 2026-09-30
+> and predate later remediation and feature commits (its path counts are
+> superseded by the committed OpenAPI contract: 352 paths / 439 operations
+> in `specs/api/openapi.yaml`). Treat this file as history, not current
+> proof. Current state: `README.md`, `docs/showcase-case-study.md`,
+> `docs/showcase-completion-plan.md`.
+
 > **Role:** Live status overlay for the source-of-truth prompt package. This
 > file tracks which of the 66 prompts have been executed, where the evidence
 > lives, and what is next. **Last updated:** 2026-09-30 — **ALL 66 PHASES

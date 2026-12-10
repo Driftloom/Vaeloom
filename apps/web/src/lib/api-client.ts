@@ -3412,10 +3412,17 @@ export const billingApi = {
   invoices(): Promise<InvoiceResponse[]> {
     return apiClient.get<InvoiceResponse[]>('/billing/invoices');
   },
-  downloadInvoice(invoiceId: string): Promise<{ invoice_id: string; download_url: string }> {
-    return apiClient.get<{ invoice_id: string; download_url: string }>(
-      `/billing/invoices/${invoiceId}/download`,
-    );
+  downloadInvoice(invoiceId: string): Promise<{
+    invoice_id: string;
+    download_url: string;
+    amount?: number;
+    currency?: string;
+    status?: string;
+    // Present while PDF generation is a stub (see routers/billing.py):
+    // callers must surface it instead of pretending a PDF was delivered.
+    note?: string;
+  }> {
+    return apiClient.get(`/billing/invoices/${invoiceId}/download`);
   },
 };
 

@@ -1,5 +1,11 @@
 # Internationalization
 
+> **Implementation status (2026-12-09): PLANNED, NOT IMPLEMENTED.** No i18n
+> library, locale files, or RTL support exist in code today (no
+> `next-i18next`/`next-intl` dependency; `<html lang="en">` is hardcoded).
+> The strategy below is a proposal, not a description of the shipped
+> frontend. Entry trigger: proven user demand (see `TODOS.md`).
+
 > **Purpose:** Define the i18n strategy, locale management, and translation workflow for Vaeloom
 > **Status:** ✅ Upgraded to enterprise quality
 > **Version:** 2.0

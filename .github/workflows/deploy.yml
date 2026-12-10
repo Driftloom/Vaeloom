@@ -5,15 +5,23 @@ name: Deploy
 # `push: branches: [main]` trigger could never fire.
 # It is intentionally NOT re-pointed to `master` yet: this pipeline has
 # unresolved blockers that would make an unattended deploy unsafe --
-#   1. `build-and-push` has no `needs:` (untested code would be built),
-#   2. 19 of 23 k8s Deployments reference images that are never built,
-#      so `kubectl wait` cannot succeed,
-#   3. the API Deployment is unstartable (port 4000 vs 8000, and
-#      `validate_settings()` fails against its own manifest env),
-#   4. no post-deploy smoke test; the load-test "gate" is an `echo`,
-#   5. rollback is a bare `kubectl rollout undo` with no re-verification.
-# Re-enable unattended deploy only after WAVE 8 (ENTERPRISE-PRODUCTION-
-# READINESS-PLAN.md) closes items W8.5-W8.15.
+#   1. Secrets are provisioned out-of-band and must exist first:
+#      `vaeloom-db-secret` (DATABASE_URL) and `vaeloom-app-secret`
+#      (JWT_SECRET, ENCRYPTION_KEY) (the queue-worker has no HTTP port by
+#      design; its probes are exec-based),
+#   2. `terraform-plan` runs without `-var-file` and presumes a
+#      pre-created remote-state bucket (infra/terraform/provider.tf) that
+#      nothing in this repo bootstraps,
+#   3. rollback is a bare `kubectl rollout undo` with no re-verification.
+# Fixed since the earlier draft of this note: `build-and-push` now
+# `needs: [terraform-plan]`; the kustomization applies
+# only web/api/queue-worker/temporal (the other 19 manifests under
+# infra/kubernetes/base/apps/ are target-state contracts, preserved but
+# not applied), the API listens on 8000 with JWT_SECRET/ENCRYPTION_KEY
+# wired from `vaeloom-app-secret`, and the k6 load-test gate below boots
+# the real stack and asserts on results (it is no longer an `echo`).
+# For the one-off showcase deployment, prefer docs/showcase-deploy.md
+# (single-region containers + managed Postgres) over this pipeline.
 on:
   workflow_dispatch:
     inputs:
@@ -56,6 +64,7 @@ jobs:
 
   build-and-push:
     name: Build & Push
+    needs: [terraform-plan]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

@@ -49,8 +49,14 @@ spec:
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: vaeloom-db-secret
+                  name: vaeloom-app-secret
                   key: JWT_SECRET
+                  optional: true
+            - name: ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: vaeloom-app-secret
+                  key: ENCRYPTION_KEY
                   optional: true
           resources:
             requests:
