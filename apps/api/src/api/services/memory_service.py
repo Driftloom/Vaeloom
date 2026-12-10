@@ -197,22 +197,28 @@ async def publish_memory_vector(db: AsyncSession, memory: Memory) -> bool:
     try:
         from ..infrastructure.vector_store import VectorRecord, get_vector_store
 
-        await get_vector_store().upsert(
-            [
-                VectorRecord(
-                    id=str(memory.id),
-                    vector=memory.embedding,
-                    metadata={
-                        "source_type": "memory",
-                        "source_id": str(memory.id),
-                        "workspace_id": str(memory.workspace_id) if memory.workspace_id else "",
-                        "tenant_id": str(memory.tenant_id) if memory.tenant_id else "",
-                        "title": memory.title or "",
-                    },
-                )
-            ],
-            session=db,
-        )
+        # Savepoint: on PostgreSQL a failed INSERT aborts the whole
+        # transaction, and catching the exception does not un-abort it --
+        # without begin_nested, an index outage would discard the caller's
+        # memory/entity writes too, not just skip indexing. The savepoint
+        # rolls back only the upsert; the caller's transaction survives.
+        async with db.begin_nested():
+            await get_vector_store().upsert(
+                [
+                    VectorRecord(
+                        id=str(memory.id),
+                        vector=memory.embedding,
+                        metadata={
+                            "source_type": "memory",
+                            "source_id": str(memory.id),
+                            "workspace_id": str(memory.workspace_id) if memory.workspace_id else "",
+                            "tenant_id": str(memory.tenant_id) if memory.tenant_id else "",
+                            "title": memory.title or "",
+                        },
+                    )
+                ],
+                session=db,
+            )
         return True
     except Exception as exc:
         logger.debug("Vector store upsert bypassed or failed: %s", type(exc).__name__)

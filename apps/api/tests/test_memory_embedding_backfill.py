@@ -152,6 +152,44 @@ async def test_backfill_counts_provider_failures_as_skipped(db_session, monkeypa
     assert refreshed.embedding is None
 
 
+async def test_backfill_skips_deleted_and_archived_rows(
+    db_session, provider_calls, fake_vector_store
+):
+    # Deleted rows: text must not be re-sent to the provider, and the
+    # republished vector would steal top_k slots from live rows in search.
+    from datetime import UTC, datetime
+
+    await _seed_vectorless(db_session, status="deleted", title="Deleted", deleted_at=datetime.now(UTC))
+    await _seed_vectorless(db_session, status="archived", title="Archived")
+
+    stats = await backfill_mod.backfill_memory_embeddings(db_session, dry_run=True)
+
+    assert stats == {"scanned": 0, "updated": 0, "skipped": 0}
+    assert provider_calls == []
+
+
+async def test_backfill_publish_failure_leaves_row_retryable(
+    db_session, provider_calls, monkeypatch
+):
+    # Index outage during publish: the column must be cleared and the row
+    # counted skipped, or every later run (embedding IS NULL filter) would
+    # skip it forever -- column-only and invisible to primary search.
+    seeded = await _seed_vectorless(db_session)
+
+    async def failing_publish(db, memory):
+        return False
+
+    monkeypatch.setattr(
+        "api.services.memory_service.publish_memory_vector", failing_publish
+    )
+
+    stats = await backfill_mod.backfill_memory_embeddings(db_session)
+
+    assert stats == {"scanned": 1, "updated": 0, "skipped": 1}
+    refreshed = await db_session.get(Memory, seeded.id)
+    assert refreshed.embedding is None
+
+
 async def test_backfill_local_guard(db_session):
     assert backfill_mod._is_local_database("sqlite+aiosqlite:///./dev.db") is True
     assert backfill_mod._is_local_database("postgresql+asyncpg://u:p@localhost:5432/db") is True

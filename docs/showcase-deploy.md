@@ -37,7 +37,14 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
 
    Run it from `apps/api/` (where `alembic.ini` lives), not the repo root.
 4. **Build & start** the two images behind the platform's TLS terminator.
-   Build in CI like this repo does (both `Docker Build` checks pass there).
+   Build locally (or in your own registry pipeline) — the repo's CI `Docker
+   Build` checks are verification only (`push: false`, no artifact to pull):
+
+   ```bash
+   docker build -f apps/api/Dockerfile -t vaeloom-api apps/api
+   docker build -f apps/web/Dockerfile -t vaeloom-web .
+   ```
+
    A local build can fail for network reasons unrelated to the Dockerfiles
    — verified 2026-12-09: `apt-get` in the runner stage gets 403 from
    `deb.debian.org` on the dev network, while the builder stage compiles
@@ -61,7 +68,18 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
    both the memory list and memory search admit.
 7. **Smoke the hero journey** — login → dashboard populated → memory
    search returns the seeded rows → applications kanban loads → resume
-   page renders. Regenerate `docs/screenshots/` from this deployment.
+   page renders.
+   **Screenshot capture procedure** (reproducible; the repo deliberately
+   gitignores `scripts/capture_*.py`, so the pattern lives here): with the
+   demo running (`pnpm demo` locally, or this deployment), drive headless
+   Chromium (Playwright) at 1440×900, sign in as
+   `demo@vaeloom.app` / `demo1234`, and capture
+   `docs/screenshots/<slug>.png` for: landing (`/`), dashboard
+   (`/workspace/<id>`), chat, agents, memory, resume, jobs, applications,
+   search (all under `/workspace/<id>/…` — discover the id from the
+   post-login URL or `GET /api/v1/workspaces`), onboarding (`/onboarding`),
+   knowledge-graph (Memory page → click the "Knowledge Graph" tab), plus
+   one 390×844 mobile pass of onboarding/dashboard.
 8. **Proof link** — put the URL at the top of `README.md` next to the
    case-study link; remove the local-only caveat once live.
 

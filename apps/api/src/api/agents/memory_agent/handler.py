@@ -170,12 +170,16 @@ class MemoryAgentHandler(BaseAgent):
                     memory_type = _MEMORY_TYPE_MAP.get(
                         entity.entity_type.lower(), "document"
                     )
+                    # status "active", not the ingestion vocabulary "READY":
+                    # memory search only admits active/superseded, so a READY
+                    # row here would be published to the vector index yet
+                    # filtered out of results (consuming top_k slots).
                     memory = await build_memory(
                         db,
                         memory_type=memory_type,
                         workspace_id=uuid.UUID(workspace_id),
                         domain=entity.entity_type,
-                        status="READY",
+                        status="active",
                         title=entity.name,
                         summary=f"Entity: {entity.entity_type}",
                         content=f"Aliases: {', '.join(entity.aliases)}" if entity.aliases else None,

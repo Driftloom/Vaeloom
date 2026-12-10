@@ -372,7 +372,9 @@ async def write_memory(inp: WriteMemoryInput) -> dict[str, Any]:
                             db,
                             memory_type=str(etype).lower()[:50] if str(etype).lower() in ("skill","person","organization","event","preference","career","education","project","tool","language") else "document",
                             domain=str(etype)[:100],
-                            status="READY",
+                            # "active", not ingestion "READY": memory search
+                            # only admits active/superseded (see handler note).
+                            status="active",
                             title=name[:500],
                             summary=f"Entity: {etype}",
                             content=f"Aliases: {', '.join(ent.get('aliases', []))}" if isinstance(ent, dict) and ent.get("aliases") else None,

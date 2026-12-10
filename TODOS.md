@@ -4,25 +4,25 @@ Items deferred by the showcase-completion autoplan review
 ([plan](docs/showcase-completion-plan.md)). Each item enters scope only when its
 trigger fires — not before.
 
-| Item                                                 | Trigger to start                                                                                              |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Multi-region K8s + Istio + SPIFFE/SPIRE              | Funded team with on-call rotation                                                                             |
-| SCIM 2.0 provisioning server                         | Named enterprise customer requiring Okta/Azure AD provisioning                                                |
-| BYOK (AWS/GCP KMS, Vault)                            | Regulated customer + key-escrow restore drill proven                                                          |
-| Kafka/Debezium/Merkle audit stream                   | Second real event consumer exists (Postgres outbox is enough until then)                                      |
-| Temporal durable workflows/sagas                     | One execution model chosen first (queue worker vs Trigger vs Temporal)                                        |
-| PgBouncer                                            | Real-PG benchmark + transaction-mode GUC-survival test                                                        |
-| Read replicas                                        | Lag SLO + consistency routing + lag-injection test                                                            |
-| Semantic prompt cache                                | Measured hit-rate need + tenant/workspace/user/model/pack key design review                                   |
-| 10 ATS/HRIS connectors                               | 1–2 connectors proven end-to-end (auth → sync → webhook → error path)                                         |
-| Background-check vendors (Checkr/HireRight/Sterling) | Paying customer with FCRA workflow owner                                                                      |
-| Stripe/Metronome metered billing                     | First paying workspace                                                                                        |
-| i18n (8 locales) + RTL, PWA/OPFS offline             | Proven user demand; mobile analytics justify it                                                               |
-| WCAG 2.1 AAA program                                 | Retokenize muted/dim/action/pills to ≥7:1 and audit (currently ≈6.1:1)                                        |
-| RLAIF/RLHF/DSPy prompt optimization                  | Human-approved prompt changes only; eval gate per change                                                      |
-| Mutation testing                                     | Changed-modules, sampled — never full-suite by default                                                        |
-| Real code-executor isolation (gVisor/container)      | Code execution needed beyond local dev; `CODE_EXECUTION_ENABLED` only in a disposable/isolated env until then |
-| 12 enterprise talent agents (blueprint Module 12)    | Named enterprise customer + per-agent golden eval set; none exist in code today (0/12)                        |
+| Item                                                 | Trigger to start                                                                                                                                                                                     |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Multi-region K8s + Istio + SPIFFE/SPIRE              | Funded team with on-call rotation                                                                                                                                                                    |
+| SCIM 2.0 provisioning server                         | Named enterprise customer requiring Okta/Azure AD provisioning                                                                                                                                       |
+| BYOK (AWS/GCP KMS, Vault)                            | Regulated customer + key-escrow restore drill proven                                                                                                                                                 |
+| Kafka/Debezium/Merkle audit stream                   | Second real event consumer exists (Postgres outbox is enough until then)                                                                                                                             |
+| Temporal durable workflows/sagas                     | One execution model chosen first (queue worker vs Trigger vs Temporal)                                                                                                                               |
+| PgBouncer                                            | Real-PG benchmark + transaction-mode GUC-survival test                                                                                                                                               |
+| Read replicas                                        | Lag SLO + consistency routing + lag-injection test                                                                                                                                                   |
+| Semantic prompt cache                                | Measured hit-rate need + tenant/workspace/user/model/pack key design review                                                                                                                          |
+| 10 ATS/HRIS connectors                               | 1–2 connectors proven end-to-end (auth → sync → webhook → error path)                                                                                                                                |
+| Background-check vendors (Checkr/HireRight/Sterling) | Paying customer with FCRA workflow owner                                                                                                                                                             |
+| Stripe/Metronome metered billing                     | First paying workspace                                                                                                                                                                               |
+| i18n (8 locales) + RTL, PWA/OPFS offline             | Proven user demand; mobile analytics justify it                                                                                                                                                      |
+| WCAG 2.1 AAA program                                 | Retokenize muted/dim/action/pills to ≥7:1 and audit (currently ≈6.1:1)                                                                                                                               |
+| RLAIF/RLHF/DSPy prompt optimization                  | Human-approved prompt changes only; eval gate per change                                                                                                                                             |
+| Mutation testing                                     | Changed-modules, sampled — never full-suite by default                                                                                                                                               |
+| Real code-executor isolation (gVisor/container)      | Code execution needed beyond local dev; until then the host-subprocess executor (permission + approval checks only, no OS isolation) must stay unavailable outside a disposable/isolated environment |
+| 12 enterprise talent agents (blueprint Module 12)    | Named enterprise customer + per-agent golden eval set; none exist in code today (0/12)                                                                                                               |
 
 ## Showcase slice still open
 
