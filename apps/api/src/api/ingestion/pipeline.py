@@ -274,10 +274,13 @@ async def _persist_chunks_with_embeddings(
 
     For each TextChunk:
       1. Compute content_hash + token count
-      2. Generate embedding via llm_service (best-effort, zeros on failure for testability)
-      3. Insert Embedding row (source_type=document_chunk)
-      4. Insert DocumentChunk row linking embedding_id
-      5. Optionally insert Memory row for chunk-level retrieval parity
+      2. Generate embedding via llm_service for clean chunks (skip quarantined chunks;
+         keep emb=None on failure instead of synthesizing zero vectors)
+      3. Insert Embedding row only when a real non-quarantined vector exists
+      4. Insert DocumentChunk row linking embedding_id (or None if unembedded/quarantined)
+      5. Insert Memory row (`status="active"`) only for non-quarantined chunks so
+         clean uploaded documents are retrievable by MemoryService search while
+         quarantined injections stay isolated in DocumentChunk alone
     All within a single transaction; per-chunk errors are isolated so one bad chunk
     doesn't nuke the batch.
     """
@@ -307,8 +310,9 @@ async def _persist_chunks_with_embeddings(
         except Exception as e:
             logger.debug("Could not read indexed chunk positions: %s", e)
 
-    # Pre-generate embeddings outside DB transaction to avoid holding transaction open on LLM calls
-    # WS06: quarantined chunks (prompt injection flagged) get zero-vector so they cannot poison ranking via embedding similarity
+    # Pre-generate embeddings outside DB transaction to avoid holding transaction open on LLM calls.
+    # WS06: quarantined chunks are never embedded or promoted to active Memory rows;
+    # embedding failures stay None (never [0.0] * 1536) to avoid pgvector cosine NaN/noise.
     chunk_embeddings: list[list[float] | None] = []
     for ch in chunks:
         if ch.index in existing_indices:
@@ -316,14 +320,14 @@ async def _persist_chunks_with_embeddings(
             continue
         emb = None
         if (ch.metadata or {}).get("quarantined"):
-            logger.info(f"WS06 quarantine: skipping embedding for chunk {ch.index} (zero vector)")
-            emb = [0.0] * 1536
+            logger.info(f"WS06 quarantine: skipping embedding and active memory indexing for chunk {ch.index}")
+            emb = None
         elif ch.content and ch.content.strip():
             try:
                 emb = await llm_service.generate_embedding(ch.content)
             except Exception as e:
-                logger.debug("Embedding generation failed for chunk %s, using zero vector fallback: %s", ch.index, e)
-                emb = [0.0] * 1536
+                logger.debug("Embedding generation failed for chunk %s; keeping unembedded: %s", ch.index, e)
+                emb = None
         else:
             emb = None
         chunk_embeddings.append(emb)
@@ -334,17 +338,18 @@ async def _persist_chunks_with_embeddings(
                 for idx, ch in enumerate(chunks):
                     if ch.index in existing_indices:
                         continue
-                    emb_vec = chunk_embeddings[idx] if idx < len(chunk_embeddings) else None
+                    is_quarantined = bool((ch.metadata or {}).get("quarantined"))
+                    emb_vec = None if is_quarantined else (chunk_embeddings[idx] if idx < len(chunk_embeddings) else None)
                     token_count = max(1, len(ch.content) // 4) if ch.content else 0
                     content_hash = _hashlib.sha256(ch.content.encode("utf-8")).hexdigest() if ch.content else None
 
                     embedding_id = None
-                    if emb_vec is not None:
+                    if not is_quarantined and emb_vec is not None:
                         try:
                             emb_row = Embedding(
                                 workspace_id=uuid.UUID(workspace_id),
                                 source_type="document_chunk",
-                                source_id=uuid.uuid4(),  # placeholder; will be updated to chunk id after chunk insert if needed
+                                source_id=uuid.uuid4(),  # placeholder; updated to chunk id after chunk insert
                                 vector=emb_vec,
                                 model_version=getattr(llm_service, "embedding_model", "gemini-embedding-2"),
                                 dimensions=len(emb_vec),
@@ -353,7 +358,6 @@ async def _persist_chunks_with_embeddings(
                             session.add(emb_row)
                             await session.flush()
                             embedding_id = emb_row.id
-                            # Correct source_id to chunk linkage after we know chunk id
                         except Exception as e:
                             logger.warning("Embedding insert failed for chunk %s: %s", ch.index, e)
 
@@ -369,7 +373,11 @@ async def _persist_chunks_with_embeddings(
                             token_count=token_count,
                             embedding_id=embedding_id,
                             content_hash=content_hash[:64] if content_hash else None,
-                            metadata_={"filename_hint": ch.metadata, "char_count": len(ch.content)},
+                            metadata_={
+                                "filename_hint": ch.metadata,
+                                "char_count": len(ch.content),
+                                "quarantined": is_quarantined,
+                            },
                         )
                         session.add(chunk_row)
                         await session.flush()
@@ -384,22 +392,20 @@ async def _persist_chunks_with_embeddings(
                         logger.warning("DocumentChunk insert failed for index %s: %s", ch.index, e)
                         continue
 
-                    # Optional: create Memory row for chunk-level hybrid retrieval parity (non-blocking)
-                    # This keeps memory_service search and retrieval.py vector_search both useful
+                    if is_quarantined:
+                        continue
+
+                    # Persist clean chunk Memory with status="active" so MemoryService hybrid search indexes it
                     try:
-                        # `build_memory`, not the constructor: migration 0068 dropped
-                        # the CHECK constraint on `memories.type`, so the domain-pack
-                        # registry is the only guard on the column, and a row built
-                        # here without it would carry no pack provenance at all.
-                        # `document_chunk` is a pack member (migration 0080).
-                        from api.services.memory_service import build_memory
+                        from api.services.memory_service import build_memory, publish_memory_vector
 
                         mem = await build_memory(
                             session,
+                            id=uuid.uuid4(),
                             memory_type="document_chunk",
                             workspace_id=uuid.UUID(workspace_id),
                             domain="document",
-                            status="READY",
+                            status="active",
                             title=f"Chunk {ch.index} of {document_id[:8]}",
                             summary=ch.content[:200] if ch.content else "",
                             content=ch.content,
@@ -419,6 +425,8 @@ async def _persist_chunks_with_embeddings(
                             source_label=f"{ch.index}:{ch.start_offset}-{ch.end_offset}",
                         )
                         session.add(mem)
+                        await session.flush()
+                        await publish_memory_vector(session, mem)
                     except Exception as e:
                         logger.debug("Chunk Memory insert skipped for %s: %s", ch.index, e)
 

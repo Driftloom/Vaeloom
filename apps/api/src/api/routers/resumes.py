@@ -430,9 +430,9 @@ async def compile_typst(
 
             typst_source = to_typst(resume.content or {}, template_slug=dto.template_slug)
 
-    # For MVP, compile via HTML pipeline (Typst WASM would run on frontend).
-    # We render the Typst source as HTML fallback, then Playwright PDF — so it always works without tectonic binary.
-    # In prod with tectonic installed, latex_compiler would be used for .tex paths.
+    # Compile via paired HTML twin templates through Playwright Chromium when
+    # native `typst` CLI is absent so PDF downloads work reliably in every env.
+    # Raw `typst_source` edits remain stored in ResumeSource and previewable in editor.
     try:
         if dto.template_slug in {"jakes-resume", "deedy-resume", "moderncv-classic", "awesome-cv", "harvard-cv"}:
             # Typst twin → render via resume_templates typst → wrap as HTML for Playwright fallback

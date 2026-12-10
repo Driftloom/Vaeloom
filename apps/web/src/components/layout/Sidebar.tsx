@@ -145,7 +145,7 @@ function SidebarNavLink({ link, current, collapsed }: SidebarNavLinkProps) {
             {link.dataMode === 'preview' && (
               <span
                 aria-hidden="true"
-                className="ml-auto text-[9px] font-mono uppercase tracking-wider px-1 py-0.2 rounded bg-warning/10 text-warning border border-warning/20"
+                className="ml-auto text-2xs font-mono uppercase tracking-wider px-1 py-0.2 rounded bg-warning/10 text-warning border border-warning/20"
               >
                 preview
               </span>
@@ -302,26 +302,25 @@ export function Sidebar({
           )}
         </div>
 
-        {/* App Mode Switcher (User Workspace / Admin Console / Developer Studio) */}
+        {/* App Mode Switcher (User Workspace / Developer Studio [+ Admin when Enterprise enabled]) */}
         {!isCol ? (
           <div className="px-2.5 pt-2.5 pb-2 border-b border-border-subtle bg-surface-100/60 shrink-0">
             <div className="flex items-center justify-between mb-1.5 px-0.5">
-              <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted font-semibold">
+              <span className="text-2xs font-mono uppercase tracking-wider text-text-muted font-semibold">
                 Mode
               </span>
-              <span className="text-[10px] font-medium text-primary px-1.5 py-0.5 rounded bg-primary/10 border border-primary/20">
+              <span className="text-2xs font-medium text-primary px-1.5 py-0.5 rounded bg-primary/10 border border-primary/20">
                 {currentModeMeta.shortLabel}
               </span>
             </div>
             <div
-              role="tablist"
+              role="group"
               aria-label="Application Mode Switcher"
-              className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-surface-200 border border-border-subtle"
+              className={`grid ${enterpriseEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-1 p-0.5 rounded-lg bg-surface-200 border border-border-subtle`}
             >
               <button
                 type="button"
-                role="tab"
-                aria-selected={effectiveMode === 'workspace'}
+                aria-pressed={effectiveMode === 'workspace'}
                 onClick={() => handleModeChange('workspace')}
                 className={`flex items-center justify-center gap-1.5 py-1.5 px-1 rounded-md text-2xs font-medium transition-all ${
                   effectiveMode === 'workspace'
@@ -333,25 +332,25 @@ export function Sidebar({
                 <BrainIcon size={12} className="shrink-0" />
                 <span>User</span>
               </button>
+              {enterpriseEnabled && (
+                <button
+                  type="button"
+                  aria-pressed={effectiveMode === 'admin'}
+                  onClick={() => handleModeChange('admin')}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 px-1 rounded-md text-2xs font-medium transition-all ${
+                    effectiveMode === 'admin'
+                      ? 'bg-surface text-text shadow-xs font-semibold border border-border-subtle'
+                      : 'text-text-secondary hover:text-text hover:bg-surface-300/60'
+                  }`}
+                  title="Admin Console — tenant governance, billing, security"
+                >
+                  <BuildingIcon size={12} className="shrink-0" />
+                  <span>Admin</span>
+                </button>
+              )}
               <button
                 type="button"
-                role="tab"
-                aria-selected={effectiveMode === 'admin'}
-                onClick={() => handleModeChange('admin')}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-1 rounded-md text-2xs font-medium transition-all ${
-                  effectiveMode === 'admin'
-                    ? 'bg-surface text-text shadow-xs font-semibold border border-border-subtle'
-                    : 'text-text-secondary hover:text-text hover:bg-surface-300/60'
-                }`}
-                title="Admin Console — tenant governance, billing, security"
-              >
-                <BuildingIcon size={12} className="shrink-0" />
-                <span>Admin</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={effectiveMode === 'developer'}
+                aria-pressed={effectiveMode === 'developer'}
                 onClick={() => handleModeChange('developer')}
                 className={`flex items-center justify-center gap-1.5 py-1.5 px-1 rounded-md text-2xs font-medium transition-all ${
                   effectiveMode === 'developer'
@@ -369,7 +368,11 @@ export function Sidebar({
           <div className="flex flex-col items-center py-2 border-b border-border-subtle gap-1 shrink-0">
             <button
               type="button"
-              onClick={cycleMode}
+              onClick={() =>
+                enterpriseEnabled
+                  ? cycleMode()
+                  : handleModeChange(effectiveMode === 'workspace' ? 'developer' : 'workspace')
+              }
               title={`Active Mode: ${currentModeMeta.label} (Click to switch)`}
               aria-label={`Active Mode: ${currentModeMeta.label}. Click to switch mode.`}
               className="w-8 h-8 rounded-lg flex items-center justify-center bg-surface-200 text-text hover:bg-surface-300 transition-colors border border-border-subtle shadow-xs"
@@ -378,7 +381,7 @@ export function Sidebar({
               {effectiveMode === 'admin' && <BuildingIcon size={14} />}
               {effectiveMode === 'developer' && <TerminalIcon size={14} />}
             </button>
-            <span className="text-[8px] font-mono uppercase text-text-muted">
+            <span className="text-2xs font-mono uppercase text-text-muted">
               {effectiveMode === 'workspace' ? 'User' : effectiveMode === 'admin' ? 'Adm' : 'Dev'}
             </span>
           </div>

@@ -193,6 +193,27 @@ test.describe('route rendering gate', () => {
     await expect(main.getByRole('heading', { level: 1 })).toHaveText('Capabilities');
     await expect(sectionHeading(page, /Connectors Studio/)).toHaveCount(1);
   });
+
+  test('enterprise-gated and developer routes return zero HTTP 404 responses', async ({ page }) => {
+    test.setTimeout(180_000);
+    const failed404s: string[] = [];
+    page.on('response', (res) => {
+      if (res.status() === 404) {
+        failed404s.push(`${res.request().method()} ${res.url()}`);
+      }
+    });
+
+    const wsId = await login(page);
+    for (const seg of ['/admin', '/billing', '/feature-flags', '/developer', '/council']) {
+      await gotoWorkspace(page, wsId, seg);
+      await page.waitForLoadState('networkidle');
+      const main = page.locator('main#main-content');
+      await expect(main).toBeVisible({ timeout: 30_000 });
+      await expect(main).not.toContainText(/404.*not found/i);
+    }
+
+    expect(failed404s, `Unexpected HTTP 404 responses: ${failed404s.join(', ')}`).toEqual([]);
+  });
 });
 
 test.describe('a11y — real pages, both themes', () => {

@@ -208,7 +208,7 @@ jobs:
           # `settings.service_environment == "local"`), which logs every query
           # and inflates the very latency numbers this gate exists to measure.
           cd apps/api
-          nohup uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000 \
+          nohup uv run python -m uvicorn api.main:app --host 127.0.0.1 --port 8000 --no-server-header \
             > "$RUNNER_TEMP/api.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/api.pid"
 

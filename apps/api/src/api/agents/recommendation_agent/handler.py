@@ -188,46 +188,20 @@ class RecommendationAgent(BaseAgent):
         **kwargs: Any,
     ) -> dict[str, Any]:
         logger.info("RecommendationAgent handling message: %s", message[:80])
-        recommendations = {
-            "high_match_roles": [
-                {"title": "Staff Platform Engineer", "company": "Vercel", "match_score": 0.94, "affinity_factor": "Next.js & Edge Runtime mastery"},
-                {"title": "Principal Distributed Systems Architect", "company": "Datadog", "match_score": 0.91, "affinity_factor": "High-throughput telemetry & Go/Rust skills"},
-            ],
-            "executive_mentors": [
-                {"name": "VP of Engineering at Stripe", "focus": "Org scaling and executive presence"},
-                {"name": "Staff Infrastructure Fellow at Google", "focus": "Distributed consensus & reliable storage systems"},
-            ],
-            "curated_engineering_articles": [
-                {"title": "Designing Data-Intensive Applications: Consensus Patterns", "type": "Deep Dive", "read_time": "15 min"},
-                {"title": "Zero-Trust Service Meshes at Multi-Region Scale", "type": "Architecture Case Study", "read_time": "20 min"},
-            ],
-        }
-
-        proposals = [
-            {
-                "action": "bookmark_high_match_roles",
-                "title": "Bookmark 2 Top High-Affinity Roles (94% & 91% fit)",
-                "detail": "Adds roles to primary application pipeline with custom alerts.",
-                "requires_approval": False,
-            }
-        ]
-
-        return {
-            "agent_name": "recommendation",
-            "action": "suggest",
-            "confidence": 0.95,
-            "result": {
-                "summary": "AI Intelligence recommendations synthesized: 2 top-tier roles, 2 executive mentors, and 2 architecture deep-dives.",
-                "details": recommendations,
-                "proposals": proposals,
-                "questions": [
-                    "Would you like me to draft an introductory cold outreach message to either executive mentor?",
-                    "Should I trigger ATS tailoring for the Staff Platform Engineer role at Vercel?",
-                ],
-                "action_chips": [
-                    "🤝 Intro Outreach to Mentor",
-                    "📄 Tailor Resume for Top Role",
-                    "💼 Save Roles to Pipeline",
-                ],
-            },
-        }
+        msg_lower = message.lower()
+        profile = getattr(context, "profile", None) if context else None
+        if profile is None and isinstance(context, dict):
+            profile = context.get("profile")
+        preferences = getattr(context, "preferences", None) if context else None
+        if preferences is None and isinstance(context, dict):
+            preferences = context.get("preferences")
+        if any(kw in msg_lower for kw in ("connection", "network", "mentor")):
+            if not isinstance(profile, dict):
+                return await self.fallback()
+            return await self.suggest_connections(profile=profile)
+        if any(kw in msg_lower for kw in ("content", "article", "curate")):
+            interests = (profile.get("skills") if isinstance(profile, dict) else None) or [message[:60] or "career"]
+            return await self.curate_content(interests=list(interests))
+        if not isinstance(profile, dict) or not profile.get("skills"):
+            return await self.fallback()
+        return await self.match_jobs(profile=profile, preferences=preferences)

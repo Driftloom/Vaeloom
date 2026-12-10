@@ -34,4 +34,4 @@ COPY alembic.ini .
 ENV PYTHONPATH=/app
 ENV SERVICE_ENVIRONMENT=production
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && uvicorn api.main:app --workers 4 --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn api.main:app --workers 4 --host 0.0.0.0 --port 8000 --no-server-header"]

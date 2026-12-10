@@ -139,7 +139,7 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     subpath: 'council',
     label: 'Agent Council',
     section: 'Assist',
-    dataMode: 'live',
+    dataMode: 'preview',
     breadcrumbTitle: 'Agent Council',
     description: 'Multi-agent consensus arbitration, confidence scoring, and quorum adjudications.',
   },
@@ -642,21 +642,33 @@ export function getNavigationGroups(
   }
 
   if (portalMode === 'developer') {
-    return [
+    const groups: NavigationGroup[] = [
       {
         label: 'AI Systems',
-        links: buildLinks(['cognition', 'council', 'capabilities', 'tasks'], workspaceId),
+        links: buildLinks(['cognition', 'capabilities', 'tasks'], workspaceId),
       },
       {
         label: 'Integrations & MCP',
         links: buildLinks(['connectors', 'marketplace', 'schedule'], workspaceId),
       },
       {
+        label: 'Labs & Previews',
+        links: buildLinks(['council'], workspaceId),
+      },
+    ];
+    if (enableEnterprise) {
+      groups.push({
         label: 'Developer Platform',
         enterprise: true,
         links: buildLinks(['developer', 'vault'], workspaceId),
-      },
-    ];
+      });
+    } else {
+      groups.push({
+        label: 'Security & Credentials',
+        links: buildLinks(['vault'], workspaceId),
+      });
+    }
+    return groups;
   }
 
   // Fallback: all sections (for legacy or unfiltered view)

@@ -219,9 +219,9 @@ class JobSearchAgent(BaseAgent):
                 if isinstance(s, str) else s
                 for s in user_skills
             ]
-            match_res = opportunity_matcher.calculate_match(job, user_skills=skills_payload)
-            if match_res.matched_skills or match_res.missing_skills:
-                return round(match_res.match_score, 2), match_res.why_you
+            match_res = opportunity_matcher.calculate_match(job, user_capabilities=skills_payload)
+            if match_res.matching_skills or match_res.missing_skills:
+                return round(match_res.match_score, 2), match_res.why_you_headline
         except Exception as exc:
             logger.debug("PIOS opportunity matcher fallback: %s", exc)
 

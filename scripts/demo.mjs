@@ -313,6 +313,7 @@ async function main() {
       "127.0.0.1",
       "--port",
       String(API_PORT),
+      "--no-server-header",
     ]);
     if (!(await waitFor(`http://127.0.0.1:${API_PORT}/health`, "API"))) shutdown(1);
   }

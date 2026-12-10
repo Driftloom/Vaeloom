@@ -104,19 +104,23 @@ export default function BillingPage() {
     data: subscriptionData,
     error: subError,
     isLoading: subLoading,
-  } = useSWR('billing-subscription', () => billingApi.subscription(), {
+  } = useSWR(enterpriseEnabled ? 'billing-subscription' : null, () => billingApi.subscription(), {
     revalidateOnFocus: false,
   });
   const {
     data: usageRecords,
     error: usageError,
     isLoading: usageLoading,
-  } = useSWR('billing-usage', () => billingApi.usage(), { revalidateOnFocus: false });
+  } = useSWR(enterpriseEnabled ? 'billing-usage' : null, () => billingApi.usage(), {
+    revalidateOnFocus: false,
+  });
   const {
     data: invoicesData,
     error: invoicesError,
     isLoading: invoicesLoading,
-  } = useSWR('billing-invoices', () => billingApi.invoices(), { revalidateOnFocus: false });
+  } = useSWR(enterpriseEnabled ? 'billing-invoices' : null, () => billingApi.invoices(), {
+    revalidateOnFocus: false,
+  });
 
   // Map live subscription -> selectedPlan (backend wins when present)
   useEffect(() => {

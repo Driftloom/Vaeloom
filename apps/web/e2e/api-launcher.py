@@ -450,7 +450,7 @@ def main() -> None:
     # (INTERNAL_API_URL, or NEXT_PUBLIC_API_URL in apps/web/.env.local).
     port = int(os.environ.get("VAELOOM_E2E_API_PORT", "8000"))
     host = os.environ.get("VAELOOM_E2E_API_HOST", "127.0.0.1")
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run(app, host=host, port=port, server_header=False)
 
 
 if __name__ == "__main__":
