@@ -41,10 +41,10 @@ trigger fires — not before.
       with the CodeRabbit-fix commit; backfill script
       `apps/api/scripts/backfill_memory_embeddings.py` (+7 tests). Executed
       against the seeded `demo.db` 2026-12-10: 6 rows embedded (column kept;
-      index publish reports `unpublished` on SQLite where the PG store
-      cannot write — those rows remain searchable via the cosine fallback).
+      index publish reports `unpublished` on SQLite where the PG store cannot
+      write — those rows remain searchable via the cosine fallback).
 - [ ] Embedding parity pass for column-only rows: publish rows with
       `embedding NOT NULL` but absent from the `embeddings` index (the
       backfill's `unpublished` set on PostgreSQL/Qdrant). Trigger: first
-      PostgreSQL deployment where primary vector search must rank pre-fix
-      rows alongside indexed ones; SQLite deployments do not need it.
+      PostgreSQL deployment where primary vector search must rank pre-fix rows
+      alongside indexed ones; SQLite deployments do not need it.
