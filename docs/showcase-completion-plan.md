@@ -362,7 +362,10 @@ full suite, SBOM-as-security-theatre without a patch SLA.
   EEO carve-out); vault-sync passes its vector explicitly. Tests:
   `test_build_memory_embedding.py` (5) + parity suite (63 passed with it).
   Remaining: backfill job for pre-fix rows + `embeddings`-table parity
-  (see TODOS.md).
+  (see TODOS.md). **Update 2026-12-09:** parity upsert landed in
+  `build_memory` and the backfill script shipped
+  (`apps/api/scripts/backfill_memory_embeddings.py`, 5 tests; CLI dry-run
+  against the seeded `demo.db` scanned 6 vectorless rows, wrote nothing).
 - [x] **S-6 Scoped verification (partial, measured)** — `test_workspace_access_parity.py`:
   43 passed (125s, serial, sqlite env per AGENTS.md). Doctor + syntax check
   pass. Markdownlint clean on all touched docs. Full-suite and typecheck
@@ -396,3 +399,72 @@ sampled).
 | DX | POLISH mode; TTHW unproven, target <60s to proof / <5 min local |
 | Eng | Reject as scoped; slice = S-1…S-8; FM-4/5/6 critical if deferred items built naively |
 | Voices | Codex unavailable (all phases); Claude subagents 12 CEO + 10 design + 9 DX + 23 eng findings |
+
+## Implementation delta — approved plan A executed (2026-12-09)
+
+Second autoplan pass over the full 52-module blueprint (4 parallel audit
+agents; CEO → Design → DX → Eng; gate approved as-is by the owner), then
+implemented locally on `showcase-completion`. Measured verification this
+session (serial, scoped; no full-suite claim):
+
+- **Sprint 0 (FM-9/FM-10):** approval `decide()` fails closed with 403 on
+  HMAC mismatch or stripped tag (`services/approval.py`); tamper tests
+  fail-before/pass-after. `execute_code_sandbox` gated off by default
+  (`CODE_EXECUTION_ENABLED=false`, timeout clamped to 30s when enabled);
+  tool description regenerated. Suites: approval + recheck + tool registry
+  23 passed.
+- **Sprint 1:** demo doctor warns (not fails) when Playwright Chromium is
+  missing; login page shows the seeded demo account and hides dead SSO
+  buttons in demo mode (signup likewise); SAML copy claim removed from
+  login. Global search provenance corrected to keyword-only at the service
+  layer (the HTTP response model strips provenance/lineage, so no client
+  ever saw the false stamp). Fake-success removed: notifications stay
+  `pending` (no provider dispatch in `send()`), marketplace actions return
+  `not_executed`, billing UI surfaces the invoice-stub note. Suites:
+  search/notifications/marketplace 48+13 passed; web typecheck clean.
+- **Sprint 2:** CONTRIBUTING/CODEOWNERS/`.env.example`/Makefile/SDK
+  defaults/Setup.md/token docs corrected to measured current state;
+  i18n doc bannered PLANNED-NOT-IMPLEMENTED; EXECUTION-STATUS bannered
+  superseded; `deploy.yml` header rewritten to current blockers; K8s API
+  deployment wires `JWT_SECRET`/`ENCRYPTION_KEY` from `vaeloom-app-secret`;
+  dead `sonar-project.properties` removed (no workflow ran it).
+- **Sprint 3:** r15 reconciled (fixture was right; golden suite 2 passed,
+  stale AGENTS.md gap removed); embedding backfill script + tests (above);
+  `notifications` route added to the route manifest (+nav, jest 5 passed);
+  `testing/accessibility` no longer false-green (correct public routes,
+  load failures and login redirects are critical, workspace routes only
+  with `A11Y_WORKSPACE_ID`).
+- **Still open at that point:** S-8 live deploy (owner cloud accounts);
+  cold `pnpm demo` timing; screenshots. All three were then completed
+  except the credential-gated deploy execution — see addendum below.
+
+## Addendum — remaining items completed (2026-12-10)
+
+- **Cold timing measured:** `pnpm demo --reset` (fresh seeded DB, deps
+  preinstalled) launch to ready banner = **102.8s**; README/TODOS claim
+  updated with that exact protocol (supersedes the earlier 20.3s figure,
+  whose protocol was unstated).
+- **Screenshots complete:** chat, jobs, search, onboarding, landing,
+  mobile-onboarding captured from the seeded demo and visually verified;
+  knowledge-graph regenerated (real graph tab).
+  `scripts/capture_screenshots.py` is tracked via a `.gitignore`
+  exception (seeded-demo credentials only).
+- **Docker images actually build and run:** `apps/web/Dockerfile` fixed
+  (monorepo standalone `CMD`/`static`/`public` paths — was
+  `node server.js` at the wrong root); built locally and smoked
+  (`/login` 200, static chunk 200). `apps/api/Dockerfile` fixed twice:
+  `alembic.ini` copied into the image (CMD previously died with
+  "No 'script_location' key") and apt switched to HTTPS sources;
+  `email-validator` moved from the dev extra to main dependencies
+  (`schemas/auth.py` imports it at runtime — the image was unimportable
+  without it; `uv.lock` updated). Rebuilt image verified:
+  `from api.main import app` OK (48 routes), `alembic current` resolves
+  config and fails only on the absent database connection, as expected
+  without Postgres. Stale `infra/docker/{api,web,ai-service}.Dockerfile`
+  deleted (CI/compose use `apps/*/Dockerfile`).
+- **Deploy pipeline:** `build-and-push` now `needs: [terraform-plan]`;
+  header blockers rewritten to current truth; prod compose validates
+  (`docker compose config` exit 0 with template env).
+- **Still genuinely open:** only the credential-gated S-8 execution
+  itself (provision managed Postgres, set deploy-env secrets, migrate,
+  seed, publish the URL). No live URL is claimed anywhere until then.

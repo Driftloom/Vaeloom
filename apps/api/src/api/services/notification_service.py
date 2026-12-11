@@ -43,13 +43,13 @@ class NotificationService:
         db.add(notification)
         await db.flush()
 
-        try:
-            if dto.channel.value == "email" or dto.channel.value == "slack" or dto.channel.value == "push":
-                notification.status = "sent"
-            notification.updated_at = datetime.now(UTC)
-        except Exception:
-            notification.status = "failed"
-            notification.updated_at = datetime.now(UTC)
+        # FM-11 honesty: this service dispatches nothing to email/Slack/push
+        # providers -- it only records the row and fans out to webhook
+        # subscribers below. Marking those channels "sent" claimed a
+        # delivery that never happened. The row stays "pending" until a
+        # real dispatch path exists; transactional mail lives in
+        # email_service (explicit simulated/delivered flags).
+        notification.updated_at = datetime.now(UTC)
 
         await db.flush()
         await db.refresh(notification)

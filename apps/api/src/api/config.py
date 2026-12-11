@@ -225,6 +225,10 @@ class Settings(BaseSettings):
     # quota-limited per workspace (sliding hour window).
     browser_tools_enabled: bool = True
     scrape_quota_per_hour: int = 20
+    # execute_code_sandbox runs a host subprocess behind a substring
+    # blacklist -- it is NOT an OS/container sandbox (FM-10). Default OFF;
+    # enable only where the API process itself is disposable/isolated.
+    code_execution_enabled: bool = False
 
     # ── Temporal durable execution (ADR-038) ──────────────────────────
     temporal_enabled: bool = False

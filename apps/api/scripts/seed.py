@@ -143,6 +143,22 @@ def _stable_id(workspace_id: uuid.UUID | str, key: str) -> uuid.UUID:
     return uuid.uuid5(uuid.UUID(str(workspace_id)), key)
 
 
+def _deterministic_demo_embedding(seed_text: str, dim: int = 1536) -> list[float]:
+    """Deterministic normalized 1536-dim vector for offline seeded retrieval."""
+    vals: list[float] = []
+    counter = 0
+    while len(vals) < dim:
+        digest = hashlib.sha256(f"{seed_text}:{counter}".encode()).digest()
+        for idx in range(0, len(digest), 4):
+            if len(vals) >= dim:
+                break
+            word = int.from_bytes(digest[idx : idx + 4], "big", signed=False)
+            vals.append((word / 0xFFFFFFFF) * 2.0 - 1.0)
+        counter += 1
+    norm = sum(v * v for v in vals) ** 0.5 or 1.0
+    return [round(v / norm, 6) for v in vals]
+
+
 async def _ensure_identity(db: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
     """Find or create the demo user, its tenant, workspace and owner membership.
 
@@ -400,8 +416,60 @@ async def seed() -> None:
         # `memories`, not `memory_records`. ORM inserts (not raw SQL) so the
         # ARRAY/JSON shims and EncryptedString handle both dialects, and
         # db.merge() keeps a re-run an update rather than a duplicate.
-        from api.models.schema import Agent, Memory, Resume
+        from api.models.schema import Agent, DocumentChunk, Embedding, Memory, Resume
         from api.services.memory_type_packs import CAREER_PACK_VERSION
+
+        # ─── Document Chunks & Linked Embeddings for /uploads/resume-v1.pdf ───
+        doc_version_id = _stable_id(workspace_id, "document-version:resume-v1")
+        demo_chunks = [
+            (
+                0,
+                0,
+                114,
+                "Demo User - Software Engineer in San Francisco, CA. 3 years experience with TypeScript, Python, PostgreSQL, Docker, AWS.",
+            ),
+            (
+                1,
+                115,
+                252,
+                "TechCorp Inc. (2023-06 - Present): Led monolith-to-microservices migration, reduced API latency by 40%, mentored 2 junior engineers.",
+            ),
+        ]
+        for chunk_idx, start_off, end_off, chunk_text in demo_chunks:
+            chunk_id = _stable_id(workspace_id, f"document-chunk:resume-v1:{chunk_idx}")
+            chunk_emb_id = _stable_id(workspace_id, f"embedding:chunk:resume-v1:{chunk_idx}")
+            chunk_vec = _deterministic_demo_embedding(chunk_text)
+            await db.merge(
+                Embedding(
+                    id=chunk_emb_id,
+                    workspace_id=workspace_id,
+                    source_type="document_chunk",
+                    source_id=chunk_id,
+                    vector=chunk_vec,
+                    model_version="demo-deterministic-1536",
+                    dimensions=1536,
+                    source_table="document_chunks",
+                )
+            )
+            await db.flush()
+            await db.merge(
+                DocumentChunk(
+                    id=chunk_id,
+                    workspace_id=workspace_id,
+                    document_id=doc_id,
+                    document_version_id=doc_version_id,
+                    chunk_index=chunk_idx,
+                    content=chunk_text,
+                    start_offset=start_off,
+                    end_offset=end_off,
+                    token_count=max(1, len(chunk_text) // 4),
+                    embedding_id=chunk_emb_id,
+                    content_hash=hashlib.sha256(chunk_text.encode()).hexdigest(),
+                    metadata_={"source": "demo_seed", "filename": "/uploads/resume-v1.pdf"},
+                )
+            )
+        await db.flush()
+        print(f"  Created document chunks + embeddings: {len(demo_chunks)}")
 
         memories = [
             (
@@ -457,9 +525,23 @@ async def seed() -> None:
         ]
 
         for mem_type, title, summary, content, tags in memories:
+            mem_id = _stable_id(workspace_id, f"ui-memory:{mem_type}")
+            mem_vec = _deterministic_demo_embedding(f"{title}\n{content}")
+            await db.merge(
+                Embedding(
+                    id=_stable_id(workspace_id, f"embedding:memory:{mem_type}"),
+                    workspace_id=workspace_id,
+                    source_type="memory",
+                    source_id=mem_id,
+                    vector=mem_vec,
+                    model_version="demo-deterministic-1536",
+                    dimensions=1536,
+                    source_table="memories",
+                )
+            )
             await db.merge(
                 Memory(
-                    id=_stable_id(workspace_id, f"ui-memory:{mem_type}"),
+                    id=mem_id,
                     type=mem_type,
                     domain="career",
                     # "active", not the ingestion vocabulary "READY": memory
@@ -472,6 +554,8 @@ async def seed() -> None:
                     content=content,
                     content_hash=hashlib.sha256(content.encode()).hexdigest(),
                     size=len(content),
+                    embedding=mem_vec,
+                    vector_id=str(mem_id),
                     metadata_={"source": "demo_seed"},
                     tags=tags,
                     tenant_id=tenant_id,

@@ -3168,6 +3168,27 @@ async def _execute_execute_code_sandbox(params: dict[str, Any], workspace_id: st
     for pat in blocked:
         if pat in code:
             return {"status": "error", "tool": "execute_code_sandbox", "result": f"Blocked pattern '{pat}' — sandboxed execution forbids system access"}
+    # FM-10: below this line is a host subprocess behind the substring
+    # blacklist above, not an OS/container sandbox (patterns are bypassable
+    # by casing/spacing/importlib variants). Default OFF; the explicit
+    # CODE_EXECUTION_ENABLED opt-in is the only path to execution, and the
+    # caller-supplied timeout is clamped so it cannot hang the worker.
+    from api.config import settings as _code_settings
+
+    if not _code_settings.code_execution_enabled:
+        return {
+            "status": "error",
+            "tool": "execute_code_sandbox",
+            "result": (
+                "Code execution is disabled (CODE_EXECUTION_ENABLED=false): "
+                "this tool runs a bounded host subprocess, not an OS sandbox. "
+                "Enable only in an isolated environment."
+            ),
+        }
+    try:
+        timeout = min(max(int(timeout), 1), 30)
+    except (TypeError, ValueError):
+        timeout = 5
     try:
         import os
         import subprocess

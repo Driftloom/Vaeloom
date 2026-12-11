@@ -1,30 +1,29 @@
 # Event Flow
 
-> **Purpose:** Document how events flow through Vaeloom's event-driven
-> architecture — from emission through processing, routing, dead-letter
-> handling, and replay **Status:** 🆕 New **Owner:** Architecture Team
-> **Version:** 1.0 **Last Updated:** 2026-07-16 **Dependencies:**
-> [`Event-Architecture.md`](./Event-Architecture.md), [`Queue.md`](./Queue.md),
-> [`Data-Flow.md`](./Data-Flow.md),
-> [`../Backend/Event-Catalog.md`](../Backend/Event-Catalog.md),
-> [`../Backend/Workers.md`](../Backend/Workers.md) **Implementation Status:** 📋
-> Spec Only
+> **Purpose:** Document how events flow through Vaeloom's transactional
+> outbox, asynchronous workers, and SSE streams **Status:** ✅ Active **Owner:**
+> Architecture Team **Version:** 1.1 **Last Updated:** 2026-12-10
+> **Dependencies:** [`Event-Architecture.md`](./Event-Architecture.md),
+> [`Queue.md`](./Queue.md), [`Data-Flow.md`](./Data-Flow.md),
+> [`../../specs/architecture/Event-Catalog.md`](../../specs/architecture/Event-Catalog.md),
+> [`../backend/Workers.md`](../backend/Workers.md) **Implementation Status:** ✅
+> Outbox Ledger (`services/outbox.py`) + Queue Worker
 
 ## Overview
 
-Vaeloom uses an event-driven architecture to decouple services and enable
-asynchronous processing. When a user uploads a document, an event is emitted;
-the ingestion pipeline picks it up, parses it, extracts entities, generates
-embeddings, and stores results — each step emitting its own events so other
-services can react independently. This document traces how events flow
-end-to-end for key scenarios, defines the event bus topology, and specifies
-dead-letter handling, replay, and schema evolution.
+Vaeloom records domain side-effect events transactionally alongside database
+writes using `outbox_events` (`ADR-045`, `apps/api/src/api/services/outbox.py`).
+When a user uploads a document, `apps/api/src/api/ingestion/pipeline.py` parses
+the document, screens chunks for prompt-injection quarantine, generates real
+embeddings when configured (leaving `emb=None` otherwise), and writes chunks,
+embeddings, and memories in the workspace scope. Interactive agent execution
+streams over Server-Sent Events (`POST /api/v1/agents/chat/stream`), while
+scheduled and background work is dispatched by `api.workers.queue_worker`.
 
-This complements [`Event-Architecture.md`](./Event-Architecture.md) (which
-covers the event bus types and schema design) and
-[`../Backend/Event-Catalog.md`](../Backend/Event-Catalog.md) (which catalogs
-every event). This doc is about _flow_ — how events move through the system in
-practice.
+This complements [`Event-Architecture.md`](./Event-Architecture.md) (outbox
+state machine and streaming contracts) and
+[`../../specs/architecture/Event-Catalog.md`](../../specs/architecture/Event-Catalog.md)
+(event catalog). This doc focuses on end-to-end event movement.
 
 ## Goals
 
@@ -39,16 +38,15 @@ practice.
 
 ### In Scope
 
-- Event bus topology (Redis Streams as the transport)
-- Event flow for document ingestion, agent execution, memory updates
-- Dead-letter queue handling
-- Event replay for recovery
-- Event schema versioning
+- Transactional Outbox ledger (`outbox_events` in PostgreSQL / SQLite) + optional worker relay
+- Event flow for document ingestion, agent execution, and memory updates
+- Failed outbox state tracking (`status='failed'`) and idempotent replay (`outbox_events.id`)
+- SSE streaming for interactive agent turns
 
 ### Out of Scope
 
 - Event catalog (see
- [`../Backend/Event-Catalog.md`](../Backend/Event-Catalog.md))
+ [`../../specs/architecture/Event-Catalog.md`](../../specs/architecture/Event-Catalog.md))
 - Event schema design (see [`Event-Architecture.md`](./Event-Architecture.md))
 
 ## Architecture
@@ -60,37 +58,36 @@ graph TD
  classDef consumer fill:#fff3e0,stroke:#e65100,color:#000,stroke-width:1.5px
  classDef dlq fill:#ffcccc,stroke:#cc0000,color:#000,stroke-width:1px
 
- subgraph Producers["Event Producers"]
- API["API Service<br/>(user actions, CRUD)"]:::producer
- AI["AI Service<br/>(agent runs, memory writes)"]:::producer
- WORKER["Workers<br/>(cron jobs, batch ops)"]:::producer
+ subgraph Producers["Producers (Single DB Transaction)"]
+ API["apps/api Routers & Services<br/>(domain writes + record_outbox_event)"]:::producer
+ AI["Orchestrator & Agents<br/>(runs, approvals, memory writes)"]:::producer
+ WORKER["api.workers.queue_worker<br/>(schedules, background jobs)"]:::producer
  end
 
- subgraph Bus["Event Bus (Redis Streams)"]
- STREAM["Stream: vaeloom.events<br/>Consumer groups per topic"]:::bus
+ subgraph Bus["Transactional Outbox Ledger (ADR-045)"]
+ STREAM["Table: outbox_events<br/>pending -> claimed -> published / failed"]:::bus
  end
 
- subgraph Consumers["Event Consumers"]
- INGEST["Ingestion Pipeline<br/>(parse, extract, embed)"]:::consumer
- MEMORY["Memory Service<br/>(graph write, vector upsert)"]:::consumer
- NOTIF["Notification Worker<br/>(email, in-app)"]:::consumer
- SEARCH["Search Indexer<br/>(SQL ILIKE upsert)"]:::consumer
- AUDIT["Audit Logger<br/>(immutable store)"]:::consumer
- ANALYTICS["Analytics Pipeline<br/>(warehouse write)"]:::consumer
+ subgraph Consumers["Downstream Handlers & Consumers"]
+ INGEST["Ingestion Pipeline<br/>(parse, quarantine check, embed)"]:::consumer
+ MEMORY["Memory & KG Service<br/>(relational KG nodes + pgvector)"]:::consumer
+ NOTIF["Notification Dispatcher<br/>(in-app & alerts)"]:::consumer
+ SEARCH["Hybrid RRF Search<br/>(vector cosine + lexical)"]:::consumer
+ AUDIT["Audit Logger<br/>(agent_actions / document_actions)"]:::consumer
  end
 
- subgraph DLQ["Dead Letter Queue"]
- DLQ_STREAM["Stream: vaeloom.dlq<br/>Failed events for inspection"]:::dlq
+ subgraph DLQ["Failure Inspection"]
+ DLQ_STREAM["outbox_events WHERE status='failed'<br/>last_error bounded to 2000 chars"]:::dlq
  end
 
- Producers-->|"emit"| STREAM
- STREAM-->|"route by topic"| Consumers
- Consumers-->|"processing failure"| DLQ_STREAM
+ Producers-->|"record_outbox_event"| STREAM
+ STREAM-->|"publish_due_events"| Consumers
+ Consumers-->|"unhandled error"| DLQ_STREAM
 ```
 
-> **Diagram:** Event bus topology. Producers emit events to a single Redis
-> Stream. Consumer groups subscribe to topics. Processing failures route to a
-> dead-letter stream for inspection and replay.
+> **Diagram:** Transactional Outbox flow. Domain writes and outbox entries commit
+> in one database transaction; the relay claims `pending` rows and dispatches
+> idempotently, recording bounded error summaries on failure.
 
 ## Event Flow: Document Ingestion
 
@@ -123,8 +120,8 @@ sequenceDiagram
  EMBED->>STREAM: emit document.embedded { id, chunks[], vectors[] }
 
  STREAM->>MEMORY: consume document.embedded
- MEMORY->>MEMORY: Upsert knowledge graph (Apache AGE provisioned, currently unused) + vector store (pgvector)
- MEMORY->>STREAM: emit document.indexed { id, graph_nodes, vectors }
+ MEMORY->>MEMORY: Upsert relational Knowledge Graph (nodes/edges) + vector store (pgvector)
+ STREAM->>AUDIT: record indexed state
 
  STREAM->>SEARCH: consume document.indexed
  SEARCH->>SEARCH: Upsert search index
@@ -180,7 +177,7 @@ graph TD
  classDef event fill:#e3f2fd,stroke:#1565c0,color:#000,stroke-width:2px
  classDef action fill:#e8f5e9,stroke:#2e7d32,color:#000,stroke-width:1.5px
 
- E1["memory.created<br/>(source: document, agent, user)"]:::event-->|"upsert graph node"| A1["Knowledge Graph<br/>(Apache AGE -- provisioned, unused)"]:::action
+ E1["memory.created<br/>(source: document, agent, user)"]:::event-->|"upsert graph node"| A1["Relational Knowledge Graph<br/>(nodes & edges in PostgreSQL)"]:::action
  E1-->|"upsert vector"| A2["Vector Store<br/>(pgvector)"]:::action
 
  A2-->|"vector stored"| E2["memory.vector_stored"]:::event-->|"rerank"| A3["RAG Index<br/>(refresh ranking)"]:::action
@@ -275,9 +272,9 @@ evolution rules:
 
 ## Related Documents
 
-- [`Event-Architecture.md`](./Event-Architecture.md) — event bus design
+- [`Event-Architecture.md`](./Event-Architecture.md) — transactional outbox and streaming design
 - [`Data-Flow.md`](./Data-Flow.md) — data flow through the system
-- [`../Backend/Event-Catalog.md`](../Backend/Event-Catalog.md) — full event
+- [`../../specs/architecture/Event-Catalog.md`](../../specs/architecture/Event-Catalog.md) — event
  catalog
-- [`../Backend/Workers.md`](../Backend/Workers.md) — worker processes
-- [`../Backend/Queue.md`](../Backend/Queue.md) — queue architecture
+- [`../backend/Workers.md`](../backend/Workers.md) — worker processes
+- [`./Queue.md`](./Queue.md) — queue architecture

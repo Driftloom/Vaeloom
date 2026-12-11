@@ -104,19 +104,23 @@ export default function BillingPage() {
     data: subscriptionData,
     error: subError,
     isLoading: subLoading,
-  } = useSWR('billing-subscription', () => billingApi.subscription(), {
+  } = useSWR(enterpriseEnabled ? 'billing-subscription' : null, () => billingApi.subscription(), {
     revalidateOnFocus: false,
   });
   const {
     data: usageRecords,
     error: usageError,
     isLoading: usageLoading,
-  } = useSWR('billing-usage', () => billingApi.usage(), { revalidateOnFocus: false });
+  } = useSWR(enterpriseEnabled ? 'billing-usage' : null, () => billingApi.usage(), {
+    revalidateOnFocus: false,
+  });
   const {
     data: invoicesData,
     error: invoicesError,
     isLoading: invoicesLoading,
-  } = useSWR('billing-invoices', () => billingApi.invoices(), { revalidateOnFocus: false });
+  } = useSWR(enterpriseEnabled ? 'billing-invoices' : null, () => billingApi.invoices(), {
+    revalidateOnFocus: false,
+  });
 
   // Map live subscription -> selectedPlan (backend wins when present)
   useEffect(() => {
@@ -199,6 +203,12 @@ export default function BillingPage() {
             if (hasLiveInvoices) {
               try {
                 const dl = await billingApi.downloadInvoice(inv.id);
+                if (dl.note) {
+                  // PDF generation is a stub server-side; say so instead of
+                  // opening the JSON response as if it were a downloaded PDF.
+                  toast({ tone: 'info', title: 'Invoice PDF not available yet', detail: dl.note });
+                  return;
+                }
                 window.open(
                   dl.download_url || `/api/v1/billing/invoices/${inv.id}/download`,
                   '_blank',

@@ -5,8 +5,8 @@
   "scripts": {
     "dev": "echo \"Use pnpm dev:web (frontend) or pnpm dev:be (API) - bare pnpm dev is disabled\" && exit 1",
     "dev:web": "nx run @vaeloom/web:dev",
-    "dev:be": "uv run --project apps/api uvicorn api.main:app --reload --port 8000",
-    "dev:api": "uv run --project apps/api uvicorn api.main:app --reload --port 8000",
+    "dev:be": "uv run --project apps/api uvicorn api.main:app --reload --port 8000 --no-server-header",
+    "dev:api": "uv run --project apps/api uvicorn api.main:app --reload --port 8000 --no-server-header",
     "demo": "node scripts/demo.mjs",
     "build": "nx run-many --target=build --parallel",
     "build:web": "nx run @vaeloom/web:build",

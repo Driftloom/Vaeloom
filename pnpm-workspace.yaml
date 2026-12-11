@@ -7,8 +7,9 @@ packages:
   - 'scripts/*'
   - 'testing/*'
 
-# pnpm 11 reads overrides here; CI's pinned pnpm 9.12.0 reads pnpm.overrides
-# in the root package.json instead. Keep both lists identical.
+# pnpm 11 reads overrides here; CI and Docker pin pnpm 9.12.0 (which reads
+# pnpm.overrides in the root package.json). Keep both lists identical until
+# Dockerfiles, CI, and local node_modules upgrade together to pnpm 10/11+.
 overrides:
   body-parser: 1.20.9
   dompurify: 3.5.0

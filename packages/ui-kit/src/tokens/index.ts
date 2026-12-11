@@ -27,12 +27,10 @@
  *                                  NOT drift-checked, so nothing here implies
  *                                  an implementation that does not exist.
  *
- * Currently 39 of 57 names per theme are runtime-derived. The 18
- * design-record-only names are the 15 AI semantic colours
- * (proposed/processing/verified/needs-review/blocked), `--color-bg-scrim`
- * (globals.css `--overlay` carries no alpha) and `--color-text-inverse`.
- * Those are real gaps in globals.css, tracked in
- * `docs/frontend/design-tokens-audit.md`.
+ * Currently 55 of 57 names per theme are runtime-derived (verified by
+ * `python scripts/gen_tokens.py --check`). The 2 design-record-only names
+ * are `--color-bg-scrim` (globals.css `--overlay` carries no alpha) and
+ * `--color-text-inverse`. The AI semantic colours are runtime-derived.
  */
 import component from './component.json';
 import primitives from './primitives.json';

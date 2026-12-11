@@ -198,14 +198,17 @@ pnpm dev:web   # Nx → @vaeloom/web only, 2-5s startup
 ## Verify Everything Works
 
 ```bash
-# Run the verification script
-./scripts/verify-setup.sh
+# Preflight (Node/uv/pnpm present, deps installed, exact fix per failure;
+# warns when Playwright Chromium is missing for PDF export)
+node scripts/demo.mjs --doctor
 
-# Or verify manually:
-echo "1. Frontend: $(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000)"
-echo "2. Backend: $(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/v1/health)"
-echo "3. DB: $(docker compose exec postgres pg_isready -U Vaeloom -d Vaeloom_db)"
-echo "4. Redis: $(docker compose exec redis redis-cli ping)"
+# Or verify manually against the demo (`pnpm demo`: SQLite + mock LLM):
+echo "1. Frontend: $(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/login)"
+echo "2. Backend:  $(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/health)"
+
+# Docker-stack deployments only (not the demo):
+#   docker compose exec postgres pg_isready
+#   docker compose exec redis redis-cli ping
 ```
 
 **Expected output:**
@@ -213,9 +216,9 @@ echo "4. Redis: $(docker compose exec redis redis-cli ping)"
 ```text
 1. Frontend: 200
 2. Backend: 200
-3. DB: /var/run/postgresql:5432 - accepting connections
-4. Redis: PONG
 ```
+
+(DB/Redis lines apply only to the optional Docker stack, not the demo.)
 
 ## Directory Structure
 
@@ -223,7 +226,7 @@ echo "4. Redis: $(docker compose exec redis redis-cli ping)"
 Vaeloom/
 ├── apps/
 │   ├── web/              # Next.js frontend (port 3000)
-│   └── backend/          # FastAPI backend (port 8000)
+│   └── api/              # FastAPI backend (port 8000)
 ├── packages/
 │   ├── shared-types/     # Shared type definitions
 │   └── ui-kit/           # Shared UI components

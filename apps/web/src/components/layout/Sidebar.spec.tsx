@@ -53,31 +53,41 @@ describe('Sidebar', () => {
     authControl.me = null;
   });
 
-  it('renders mode switcher tabs and allows switching modes', () => {
+  it('renders mode switcher controls, gates Admin behind enterprise capability, and moves Council to Labs & Previews', () => {
+    authControl.me = null;
     const { rerender } = render(<Sidebar workspaceId="ws-1" open={false} onClose={jest.fn()} />);
-    expect(screen.getByRole('tab', { name: /User/ })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Admin/ })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Dev/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /User/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Admin/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Dev/ })).toBeInTheDocument();
 
     // In Workspace mode, personal spaces are rendered
     expect(screen.getByText('Assist')).toBeInTheDocument();
     expect(screen.queryByText('Governance')).not.toBeInTheDocument();
 
-    // In Admin mode
-    rerender(<Sidebar workspaceId="ws-1" portalMode="admin" open={false} onClose={jest.fn()} />);
-    expect(screen.getByText('Governance')).toBeInTheDocument();
-    expect(screen.getByText('Security & Access')).toBeInTheDocument();
-    expect(screen.getByText('Billing & Operations')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Admin' })).toBeInTheDocument();
-
-    // In Developer mode
+    // In Developer mode without enterprise, Council is under Labs & Previews and Developer Platform is hidden
     rerender(
       <Sidebar workspaceId="ws-1" portalMode="developer" open={false} onClose={jest.fn()} />,
     );
     expect(screen.getByText('AI Systems')).toBeInTheDocument();
     expect(screen.getByText('Integrations & MCP')).toBeInTheDocument();
-    expect(screen.getByText('Developer Platform')).toBeInTheDocument();
+    expect(screen.getByText('Labs & Previews')).toBeInTheDocument();
+    expect(screen.queryByText('Developer Platform')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Cognitive Engine' })).toBeInTheDocument();
+
+    // With enterprise capability enabled, Admin switcher and Developer Platform are visible
+    authControl.me = { capabilities: { enterprise: true } };
+    rerender(<Sidebar workspaceId="ws-1" portalMode="admin" open={false} onClose={jest.fn()} />);
+    expect(screen.getByRole('button', { name: /Admin/ })).toBeInTheDocument();
+    expect(screen.getByText('Governance')).toBeInTheDocument();
+    expect(screen.getByText('Security & Access')).toBeInTheDocument();
+    expect(screen.getByText('Billing & Operations')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Admin' })).toBeInTheDocument();
+
+    rerender(
+      <Sidebar workspaceId="ws-1" portalMode="developer" open={false} onClose={jest.fn()} />,
+    );
+    expect(screen.getByText('Developer Platform')).toBeInTheDocument();
+    authControl.me = null;
   });
 
   it('marks the active route with aria-current', () => {

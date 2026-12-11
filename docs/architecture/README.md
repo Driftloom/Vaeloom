@@ -25,13 +25,15 @@ suggest-mode by default, and a monolithic FastAPI backend.
 
 | Document                                | Location                                                                                                                                          | Status      |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| System Architecture (6-layer)           | [`/docs/02-system-architecture.md`](../../docs/02-system-architecture.md)                                                                         | ? Canonical |
-| System Architecture (8-layer, extended) | [`/docs/Vaeloom-Complete-Documentation.md#4-system-architecture`](../../docs/Vaeloom-Complete-Documentation.md#4-system-architecture)             | ? Extended  |
-| Deployment Architecture                 | [`/docs/Vaeloom-Complete-Documentation.md#135-deployment-architecture`](../../docs/Vaeloom-Complete-Documentation.md#135-deployment-architecture) | ? Canonical |
-| C4 Architecture Model                   | [`C4-Architecture.md`](./C4-Architecture.md)                                                                                                      | ?? New      |
-| Event Flow                              | [`Event-Flow.md`](./Event-Flow.md)                                                                                                                | ?? New      |
-| Data Flow                               | [`Data-Flow.md`](./Data-Flow.md)                                                                                                                  | ?? New      |
-| Architecture Decision Records           | [`ADRs`](../adr/README.md)                                                                                                                        | ✅ 44 ADRs  |
+| System Architecture (6-layer)           | [`specs/architecture/02-system-architecture.md`](../../specs/architecture/02-system-architecture.md)                                               | ✅ Canonical |
+| System Architecture (8-layer, extended) | [`archive/monoliths/vaeloom-complete-documentation.md`](../../archive/monoliths/vaeloom-complete-documentation.md#4-system-architecture)             | ✅ Archived  |
+| Deployment Architecture                 | [`archive/monoliths/vaeloom-complete-documentation.md`](../../archive/monoliths/vaeloom-complete-documentation.md#135-deployment-architecture) | ✅ Archived  |
+| C4 Architecture Model                   | [`C4-Architecture.md`](./C4-Architecture.md)                                                                                                      | ✅ Active    |
+| Event Flow                              | [`Event-Flow.md`](./Event-Flow.md)                                                                                                                | ✅ Active    |
+| Data Flow                               | [`Data-Flow.md`](./Data-Flow.md)                                                                                                                  | ✅ Active    |
+| Low-Level Design                        | [`Low-Level-Design.md`](./Low-Level-Design.md)                                                                                                    | ✅ Active    |
+| Event Architecture                      | [`Event-Architecture.md`](./Event-Architecture.md)                                                                                                | ✅ Active    |
+| Architecture Decision Records           | [`ADRs`](../adr/README.md)                                                                                                                        | ✅ 48 ADRs  |
 
 ## Architecture overview
 
@@ -114,7 +116,7 @@ graph TD
 | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Referencing architecture docs without checking they reflect the current system | Architecture docs that describe a 6-layer system while the deployed system has evolved to 8 layers create confusion — keep the index's layer count and design decisions in sync                             |
 | Adding new architecture docs without updating this index                       | Any new document in the Architecture/ directory that isn't listed here is effectively hidden from readers who start at this index                                                                           |
-| Treating the non-negotiable decisions as suggestions                           | The 6 architectural decisions (agent contract, agentic loop, memory before features, MCP shapes, suggest-mode, two-service backend) are non-negotiable — every architecture discussion must start from them |
+| Treating the non-negotiable decisions as suggestions                           | The 6 architectural decisions (agent contract, agentic loop, memory before features, MCP shapes, suggest-mode, monolithic backend `apps/api`) are non-negotiable — every architecture discussion must start from them |
 | Linking to implementation docs as canonical architecture references            | Implementation files change faster than architecture docs — link to the canonical architecture doc first and reference implementation as a supplementary detail                                             |
 
 ## Best Practices
@@ -131,7 +133,7 @@ graph TD
 | Concern                                                       | Mitigation                                                                                                                                                                                              |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Architecture overview revealing attack surface                | The layer diagram and service topology shown in this index reveal the system's architectural attack surface — share the full diagram internally only; provide a redacted view for external stakeholders |
-| Non-negotiable decisions creating security assumptions        | The "two-service backend" and "MCP-shaped tools" decisions create specific security properties (API gateway auth, permission checks) — if these are changed, the security model must be re-evaluated    |
+| Non-negotiable decisions creating security assumptions        | The "monolithic FastAPI backend" and "MCP-shaped tools" decisions create specific security properties (middleware auth, RLS GUC binding, permission checks) — if these are changed, the security model must be re-evaluated    |
 | Links in this index exposing internal documentation structure | File paths in the index (e.g., `../../Engineering/Implementation/...`) reveal internal directory structure — these should not appear in external documentation                                          |
 
 ## Performance
@@ -154,7 +156,7 @@ graph TD
   architecture docs quickly
 - **Encode architectural governance** — surface the six non-negotiable decisions
   (agent contract, agentic loop, memory-before-features, MCP-shaped tools,
-  suggest-mode default, two-service backend) as the starting point for every
+  suggest-mode default, monolithic backend `apps/api`) as the starting point for every
   design discussion
 - **Reduce onboarding friction** — give new team members a clear, navigable map
   of the architecture directory and an understanding of how the eight layers
@@ -221,15 +223,15 @@ Vaeloom arch diagram --format mermaid --output arch.mmd
 
 ## Related categories
 
-- [`AI/`](../AI/) — Agent system, memory, RAG
-- [`Engineering/`](../Engineering/) — Implementation of this architecture
-- [`Enterprise/`](../Enterprise/) — Enterprise-scale architecture decisions
+- [`ai/`](../ai/) — Agent system, memory, RAG
+- [`engineering/`](../engineering/) — Implementation of this architecture
+- [`enterprise/`](../enterprise/) — Enterprise-scale architecture decisions
 
 ## Related Documents
 
-- [System Architecture](../02-system-architecture.md) — Six-layer system
+- [System Architecture](../../specs/architecture/02-system-architecture.md) — Six-layer system
   architecture overview
-- [Architecture Decision Records](../adr/README.md) — 44 architectural decision
-  records (ADR-001..ADR-044)
-- [Enterprise Architecture](../Enterprise/Enterprise-Architecture.md) —
-  Multi-tenant architecture
+- [Architecture Decision Records](../adr/README.md) — 48 architectural decision
+  records (ADR-001..ADR-048)
+- [Enterprise Architecture](../enterprise/README.md) —
+  Multi-tenant and enterprise readiness docs

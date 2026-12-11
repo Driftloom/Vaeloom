@@ -25,6 +25,16 @@ describe('route-manifest dynamic detail routes', () => {
     expect(route?.dataMode).toBe('live');
   });
 
+  it('resolves the notifications page instead of orphaning it', () => {
+    expect(resolveRoute('/workspace/ws-1/notifications')?.id).toBe('notifications');
+    expect(resolveBreadcrumb('/workspace/ws-1/notifications')).toEqual({
+      section: 'Operations',
+      title: 'Notifications',
+    });
+    const links = getNavigationGroups('ws-1', { portalMode: 'workspace' }).flatMap((g) => g.links);
+    expect(links.some((link) => link.id === 'notifications')).toBe(true);
+  });
+
   it('keeps dynamic routes out of every static navigation surface', () => {
     const dynamicIds = WORKSPACE_ROUTES.filter((r) => hasDynamicSegments(r.subpath)).map(
       (r) => r.id,

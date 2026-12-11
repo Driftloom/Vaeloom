@@ -108,7 +108,6 @@ class TestToolRegistry:
         cases = [
             ("web_search", {"query": "vaeloom", "limit": 2}),
             ("send_slack_message", {"channel": "#general", "text": "hello"}),
-            ("execute_code_sandbox", {"code": "print(2+2)", "language": "python"}),
             ("sync_notion_pages", {"database_id": "db1"}),
         ]
         for name, params in cases:
@@ -116,6 +115,13 @@ class TestToolRegistry:
             res = await execute_tool(td, params, agent_id="test", agent_scopes=[td.required_scope], workspace_id="00000000-0000-0000-0000-000000000000")
             assert res["status"] in ("success", "not_configured"), f"{name} failed {res}"
             assert res["tool"] == name
+
+        # execute_code_sandbox deliberately excluded above: Sprint 0 (FM-10)
+        # gates it off by default, so benign code is refused, not run.
+        td = ALL_TOOLS["execute_code_sandbox"]
+        res = await execute_tool(td, {"code": "print(2+2)", "language": "python"}, agent_id="test", agent_scopes=[td.required_scope], workspace_id="00000000-0000-0000-0000-000000000000")
+        assert res["status"] == "error"
+        assert "disabled" in res["result"].lower()
 
     @pytest.mark.asyncio
     async def test_code_sandbox_blocked(self):
@@ -125,6 +131,35 @@ class TestToolRegistry:
         res = await execute_tool(td, {"code": "import os\nos.system('ls')", "language": "python"}, agent_id="t", agent_scopes=[td.required_scope], workspace_id="00000000-0000-0000-0000-000000000000")
         assert res["status"] == "error"
         assert "Blocked" in res["result"]
+
+    @pytest.mark.asyncio
+    async def test_code_execution_disabled_by_default(self):
+        # Sprint 0 (FM-10): the handler runs a host subprocess behind a
+        # substring blacklist -- it is not an OS sandbox. Benign code must
+        # be refused unless CODE_EXECUTION_ENABLED is explicitly set.
+        from api.config import settings
+        from api.tools.definitions import ALL_TOOLS
+        from api.tools.executor import execute_tool
+
+        td = ALL_TOOLS["execute_code_sandbox"]
+        res = await execute_tool(td, {"code": "print(2+2)", "language": "python"}, agent_id="t", agent_scopes=[td.required_scope], workspace_id="00000000-0000-0000-0000-000000000000")
+        assert settings.code_execution_enabled is False
+        assert res["status"] == "error"
+        assert "disabled" in res["result"].lower()
+
+    @pytest.mark.asyncio
+    async def test_code_execution_enabled_runs(self, monkeypatch):
+        # Positive control: the explicit opt-in flag is the only path to
+        # execution; proves the gate is a switch, not a blanket removal.
+        from api.config import settings
+        from api.tools.definitions import ALL_TOOLS
+        from api.tools.executor import execute_tool
+
+        monkeypatch.setattr(settings, "code_execution_enabled", True)
+        td = ALL_TOOLS["execute_code_sandbox"]
+        res = await execute_tool(td, {"code": "print(2+2)", "language": "python"}, agent_id="t", agent_scopes=[td.required_scope], workspace_id="00000000-0000-0000-0000-000000000000")
+        assert res["status"] == "success"
+        assert "4" in res["result"]["stdout"]
 
 
 class TestReActLoop:

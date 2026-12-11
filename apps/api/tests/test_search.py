@@ -35,6 +35,44 @@ class TestSearchAPI:
         res = await client.post("/api/v1/search", json={"query": ""}, headers=headers)
         assert res.status_code == 422
 
+    async def test_search_provenance_is_honest_keyword(self, client: AsyncClient, db_session):
+        # Sprint 1 (FM-12): global search is ILIKE keyword matching. It must
+        # not stamp "hybrid"/tsvector/embedding provenance it never used;
+        # the vector+RRF path lives in MemoryService.search_memories.
+        # Asserted at the service layer: the SearchResult response model does
+        # not declare provenance/lineage, so the HTTP response strips them.
+        headers = await self._auth_header(client)
+        ws_res = await client.post("/api/v1/workspaces", json={"name": "Provenance WS"}, headers=headers)
+        assert ws_res.status_code == 201, ws_res.text
+        ws_id = ws_res.json()["id"]
+        up = await client.post(
+            f"/api/v1/documents?workspace_id={ws_id}",
+            files={"file": ("provenance_note_x.txt", b"provenance body", "text/plain")},
+            headers=headers,
+        )
+        assert up.status_code == 201, up.text
+
+        from api.services.search_service import search_service
+
+        out = await search_service.search_all(
+            query="provenance_note_x",
+            tenant_id=None,
+            sources=None,
+            limit=20,
+            offset=0,
+            db=db_session,
+            filters=None,
+            workspace_id=ws_id,
+        )
+        results = out["results"]
+        # Ingestion fans the upload out to document + memory rows, so the
+        # count is fan-out dependent; the provenance contract is per-result.
+        assert len(results) >= 1
+        for r in results:
+            assert r["provenance"]["retrieval"] == "keyword"
+            assert r["lineage"]["tsvector"] is False
+            assert r["lineage"]["embedding_model"] is None
+
 
 class TestSearchInfrastructure:
     async def test_noop_index(self):

@@ -189,17 +189,20 @@ export function ChatThreadRail({
     return threads.filter((t) => t.title.toLowerCase().includes(needle));
   }, [threads, query]);
 
+  const threadKey = (t: Thread): string => t.clientKey ?? t.id;
+
   const startRename = (thread: Thread): void => {
-    setRenameId(thread.id);
+    setRenameId(threadKey(thread));
     setDraftTitle(thread.title);
     setPending(null);
   };
 
   const commitRename = (): void => {
     if (renameId === null) return;
+    const target = threads.find((t) => threadKey(t) === renameId || t.id === renameId);
     const next = draftTitle.trim();
-    if (next.length > 0 && next !== threads.find((t) => t.id === renameId)?.title) {
-      onRename(renameId, next);
+    if (target && next.length > 0 && next !== target.title) {
+      onRename(target.id, next);
     }
     setRenameId(null);
   };
@@ -208,8 +211,10 @@ export function ChatThreadRail({
 
   const runPending = (): void => {
     if (pending === null) return;
-    if (pending.action === 'delete') onDelete(pending.id);
-    else onClear(pending.id);
+    const target = threads.find((t) => threadKey(t) === pending.id || t.id === pending.id);
+    const liveId = target?.id ?? pending.id;
+    if (pending.action === 'delete') onDelete(liveId);
+    else onClear(liveId);
     setPending(null);
     setMenuId(null);
   };
@@ -303,12 +308,13 @@ export function ChatThreadRail({
           ) : (
             <ul className="space-y-1">
               {visible.map((t) => {
+                const key = threadKey(t);
                 const isActive = t.id === activeId;
-                const menuOpen = menuId === t.id;
-                const menuIdDom = `chat-thread-actions-${t.id}`;
+                const menuOpen = menuId === key;
+                const menuIdDom = `chat-thread-actions-${key}`;
                 const stamp = now === null ? '' : formatRelative(t.updatedAt || t.createdAt, now);
                 return (
-                  <li key={t.id} className="relative" ref={menuOpen ? openRowRef : undefined}>
+                  <li key={key} className="relative" ref={menuOpen ? openRowRef : undefined}>
                     <div className="flex items-stretch gap-0.5">
                       <button
                         type="button"
@@ -330,7 +336,7 @@ export function ChatThreadRail({
                         type="button"
                         onClick={() => {
                           setPending(null);
-                          setMenuId(menuOpen ? null : t.id);
+                          setMenuId(menuOpen ? null : key);
                         }}
                         aria-label={`Actions for ${t.title}`}
                         aria-expanded={menuOpen}
@@ -348,7 +354,7 @@ export function ChatThreadRail({
                         id={menuIdDom}
                         className="absolute right-0 top-full z-10 mt-1 w-52 rounded-xl border border-border/50 bg-surface-elevated p-1 shadow-card"
                       >
-                        {renameId === t.id ? (
+                        {renameId === key ? (
                           <div className="p-1">
                             <input
                               type="text"
@@ -386,7 +392,7 @@ export function ChatThreadRail({
                               </button>
                             </div>
                           </div>
-                        ) : pending !== null && pending.id === t.id ? (
+                        ) : pending !== null && pending.id === key ? (
                           <div className="p-1">
                             <p className="text-xs text-text-secondary">
                               {pending.action === 'delete'
@@ -428,14 +434,14 @@ export function ChatThreadRail({
                             </button>
                             <button
                               type="button"
-                              onClick={() => setPending({ id: t.id, action: 'clear' })}
+                              onClick={() => setPending({ id: key, action: 'clear' })}
                               className="w-full rounded-md px-2 py-1.5 text-left text-xs text-text transition-colors hover:bg-surface-hover motion-reduce:transition-none"
                             >
                               Clear
                             </button>
                             <button
                               type="button"
-                              onClick={() => setPending({ id: t.id, action: 'delete' })}
+                              onClick={() => setPending({ id: key, action: 'delete' })}
                               className="w-full rounded-md px-2 py-1.5 text-left text-xs text-error transition-colors hover:bg-error/10 motion-reduce:transition-none"
                             >
                               Delete

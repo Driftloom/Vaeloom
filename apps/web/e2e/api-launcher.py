@@ -12,7 +12,6 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
 
 _api_src = str(Path(__file__).resolve().parents[2] / "apps" / "api" / "src")
 if _api_src not in sys.path:
@@ -371,26 +370,40 @@ def _wrap_lifespan_with_seeding(app) -> None:
 
 
 def _raise_login_rate_limit_for_e2e() -> None:
-    """Raise the auth-login budget for this local e2e process.
+    """Raise outer IP flood budgets for this local e2e process.
 
-    ``POST /api/v1/auth/login`` is decorated at 10 requests/minute per IP. That
-    is a brute-force control and must stay at 10 in a deployed environment. One
-    Playwright worker logs in as every fixture principal in quick succession,
-    and the responsive specs' logins fall inside the same minute, so the suite
-    would trip a control it is not trying to test and report the 429 as an
-    unrelated navigation timeout.
+    ``POST /api/v1/auth/login`` is decorated at 10 requests/minute per IP,
+    ``POST /api/v1/auth/refresh`` at 20 requests/minute, and un-decorated
+    endpoints (notably ``GET /api/v1/auth/me`` hit on every login and route
+    load) default to ``settings.rate_limit_requests`` (60/min when no ``.env``
+    overrides it, as in GitHub Actions). One Playwright worker exercises 58
+    specs from ``127.0.0.1`` in rapid succession, so without this E2E-only
+    override the suite trips the IP limiter and surfaces 429s as login or route
+    timeouts.
 
-    The middleware resolves the limit from the decorated endpoint on every
-    request, so setting the attribute affects this process only. The caller
-    gates this on ``is_local_database`` -- the same predicate that guards
-    fixture seeding.
+    Production defaults in ``api.config`` and ``api.routers.auth`` stay
+    untouched; the caller gates this on ``is_local_database`` — the same
+    predicate that guards fixture seeding.
     """
-    from api.middleware.rate_limit import RATE_LIMIT_ATTR
+    from api.main import app
+    from api.middleware.rate_limit import RATE_LIMIT_ATTR, RateLimitMiddleware
     from api.routers import auth as auth_routes
 
     # `@wraps` copies the decorated function's __dict__ onto the wrapper, so the
     # value the resolver reads first lives on the wrapper itself.
     setattr(auth_routes.login, RATE_LIMIT_ATTR, (1_000, 60))
+    setattr(auth_routes.refresh, RATE_LIMIT_ATTR, (1_000, 60))
+
+    # Raise the outer `RateLimitMiddleware` default budget before uvicorn builds
+    # the middleware stack (matching the 10,000 req/min fixture-tenant budget).
+    for mw in app.user_middleware:
+        if mw.cls is RateLimitMiddleware:
+            mw.kwargs["requests_per_minute"] = 10_000
+    cur = app.middleware_stack
+    while cur is not None:
+        if isinstance(cur, RateLimitMiddleware):
+            cur.default_max_requests = 10_000
+        cur = getattr(cur, "app", None)
 
 
 def _force_in_memory_redis() -> None:
@@ -450,7 +463,7 @@ def main() -> None:
     # (INTERNAL_API_URL, or NEXT_PUBLIC_API_URL in apps/web/.env.local).
     port = int(os.environ.get("VAELOOM_E2E_API_PORT", "8000"))
     host = os.environ.get("VAELOOM_E2E_API_HOST", "127.0.0.1")
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run(app, host=host, port=port, server_header=False)
 
 
 if __name__ == "__main__":

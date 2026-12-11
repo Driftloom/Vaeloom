@@ -3112,6 +3112,7 @@ dependencies = [
     { name = "composio" },
     { name = "croniter" },
     { name = "cryptography" },
+    { name = "email-validator" },
     { name = "fastapi" },
     { name = "google-api-python-client" },
     { name = "google-auth-httplib2" },
@@ -3154,7 +3155,6 @@ dependencies = [
 [package.optional-dependencies]
 dev = [
     { name = "aiosqlite" },
-    { name = "email-validator" },
     { name = "freezegun" },
     { name = "httpx" },
     { name = "pytest" },
@@ -3176,7 +3176,7 @@ requires-dist = [
     { name = "composio", specifier = ">=0.21.1" },
     { name = "croniter", specifier = ">=3.0.0" },
     { name = "cryptography", specifier = ">=42.0.0" },
-    { name = "email-validator", marker = "extra == 'dev'", specifier = ">=2.0.0" },
+    { name = "email-validator", specifier = ">=2.0.0" },
     { name = "fastapi", specifier = "==0.163.1" },
     { name = "freezegun", marker = "extra == 'dev'", specifier = ">=1.4.0" },
     { name = "google-api-python-client", specifier = ">=2.130.0" },

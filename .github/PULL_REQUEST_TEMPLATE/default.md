@@ -17,10 +17,13 @@
 
 ## Testing
 
-- [ ] Unit tests pass
-- [ ] Integration tests pass
-- [ ] E2E tests pass
-- [ ] Manual testing completed
+- [ ] Backend unit & security tests pass (`pytest`)
+- [ ] Frontend unit & design-system guardrails pass (`pnpm test`, `pnpm lint`,
+      `pnpm typecheck`)
+- [ ] OpenAPI & generated SDK types in sync (`pnpm check:sdk-types`)
+- [ ] Documentation links & design tokens verified
+      (`scripts/check_doc_links.py`, `scripts/gen_tokens.py --check`)
+- [ ] Playwright E2E + axe-core accessibility tests pass (`pnpm test:e2e`)
 
 ## Checklist
 

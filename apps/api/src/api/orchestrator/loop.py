@@ -2581,6 +2581,10 @@ def _coerce_agent_context(raw: Any) -> Any:
 async def _act_phase_inner(plan: dict[str, Any], request: AgentRequest, on_token: Any = None, state: Any | None = None) -> dict[str, Any]:
     agent = request.agent
     message = plan.get("message", request.message)
+    qa_feedback = plan.get("qa_feedback")
+    if isinstance(qa_feedback, list) and qa_feedback:
+        _fb = "; ".join(str(x)[:160] for x in qa_feedback[:5])
+        message = f"{message}\n\n[Previous output failed QA validation ({_fb}). Address these issues directly.]"
     agent_context = _coerce_agent_context(plan.get("agent_context"))
     # Enrich message with RAG context if available (plan_phase injected it)
     # Context engineering cap: keep RAG prompt at most 2000 chars to prevent explosion
@@ -3449,8 +3453,32 @@ async def run_agent_loop_stream(request: AgentRequest) -> AsyncGenerator[dict[st
         plan_payload = plan_obj.model_dump() if hasattr(plan_obj, "model_dump") else (plan_obj.dict() if hasattr(plan_obj, "dict") else {"plan_id": getattr(plan_obj, "plan_id", "plan_default"), "subtasks": getattr(plan_obj, "subtasks", [])})
         yield {"event": "plan", "data": plan_payload}
 
-    for iteration in range(3):
-        logger.info(f"--- Stream Iteration {iteration + 1}/3 ---")
+    from .loop_safety import LoopSafetyTracker
+    from .loop_safety import fingerprint as _fp
+
+    max_iters = max(1, int(state.budgets.get("max_iterations", 3)))
+    tracker = LoopSafetyTracker(
+        max_iterations=max_iters,
+        max_tool_calls=int(state.budgets.get("max_tool_calls", 12)),
+        max_tokens=int(state.budgets.get("max_tokens", 12000)),
+        max_cost_usd=float(state.budgets.get("max_cost_usd", 0.50)),
+        max_duration_s=float(state.budgets.get("max_duration_s", 120.0)),
+    )
+    _qa_retry_next = False
+    last_qa_issues: list[str] = []
+
+    for iteration in range(max_iters):
+        logger.info(f"--- Stream Iteration {iteration + 1}/{max_iters} ---")
+
+        _budget_hit = tracker.check_budgets()
+        if _budget_hit in ("tool_budget", "token_budget", "cost_budget", "timeout"):
+            with contextlib.suppress(Exception):
+                state.terminate("failed", _budget_hit)
+            await save_checkpoint(state)
+            msg = f"Run stopped: {_budget_hit} budget exhausted"
+            yield {"event": "error", "data": {"status": "failed", "result": msg, "termination_reason": _budget_hit}}
+            yield {"event": "done", "data": {"status": "failed", "result": msg, "termination_reason": _budget_hit}}
+            return
 
         # §31 cooperative cancellation (stream path): same durable flag the
         # buffered loop honors. No new side effects after this point.
@@ -3471,6 +3499,10 @@ async def run_agent_loop_stream(request: AgentRequest) -> AsyncGenerator[dict[st
             return
 
         plan = await plan_phase(request, state)
+        tracker.record_plan({"message": plan.get("message", ""), "agent": plan.get("agent_type", "")})
+        if _qa_retry_next and last_qa_issues:
+            plan["qa_feedback"] = list(last_qa_issues)
+            last_qa_issues = []
         state.add_phase(f"plan_{iteration}", plan)
         await save_checkpoint(state)
         yield {"event": "plan", "data": {"iteration": iteration, "plan": plan}}
@@ -3535,6 +3567,8 @@ async def run_agent_loop_stream(request: AgentRequest) -> AsyncGenerator[dict[st
             if isinstance(targs, str):
                 with contextlib.suppress(Exception):
                     targs = json.loads(targs)
+            with contextlib.suppress(Exception):
+                tracker.record_tool(f"{tname}:{_fp(targs)}")
             yield {"event": "tool_start", "data": {"tool": tname, "params": targs}}
 
             # Multi-agent child delegation SSE events (R-07)
@@ -3583,9 +3617,22 @@ async def run_agent_loop_stream(request: AgentRequest) -> AsyncGenerator[dict[st
                 yield {"event": "approval_required", "data": p}
 
         observe_result = await observe_phase(act_result)
+        with contextlib.suppress(Exception):
+            tracker.record_observation(observe_result.get("observation", ""))
         state.add_phase(f"observe_{iteration}", observe_result)
         await save_checkpoint(state)
         yield {"event": "observe", "data": {"iteration": iteration, "observation": observe_result}}
+
+        _qa_retry_this = _qa_retry_next
+        _qa_retry_next = False
+        if not _qa_retry_this and tracker.tool_calls >= 3 and tracker.detect_cycle() == "cycle_detected":
+            with contextlib.suppress(Exception):
+                state.terminate("failed", "cycle_detected")
+            await save_checkpoint(state)
+            msg = "Run stopped: repeated action cycle detected with no progress"
+            yield {"event": "error", "data": {"status": "failed", "result": msg, "termination_reason": "cycle_detected"}}
+            yield {"event": "done", "data": {"status": "failed", "result": msg, "termination_reason": "cycle_detected"}}
+            return
 
         reflect_result = await reflect_phase(request, observe_result, iteration)
         state.add_phase(f"reflect_{iteration}", {"is_satisfied": reflect_result.is_satisfied, "reason": reflect_result.reason})
@@ -3602,8 +3649,10 @@ async def run_agent_loop_stream(request: AgentRequest) -> AsyncGenerator[dict[st
             await save_checkpoint(state)
             yield {"event": "qa", "data": {"iteration": iteration, "decision": qa_res.decision, "issues": qa_res.issues}}
 
-            if qa_res.decision == "rejected" and iteration < 2:
-                logger.warning(f"QA REJECTED stream iteration {iteration}: {qa_res.issues} — retrying for self-correction")
+            if qa_res.decision == "rejected" and iteration < max_iters - 1:
+                logger.warning(f"QA REJECTED stream iteration {iteration}: {qa_res.issues} — retrying with feedback")
+                _qa_retry_next = True
+                last_qa_issues = list(getattr(qa_res, "issues", []) or [])
                 continue
 
             if qa_res.decision == "rejected":
@@ -3799,6 +3848,7 @@ async def run_agent_loop(request: AgentRequest) -> AgentResponse:
     # exactly that iteration and the run ends with the truthful `qa_failed`
     # reason instead of a misleading `cycle_detected`.
     _qa_retry_next = False
+    last_qa_issues: list[str] = []
     for iteration in range(start_iter, max_iters):
         logger.info(f"--- Iteration {iteration + 1}/{max_iters} ---")
         state.iteration = iteration
@@ -3874,6 +3924,10 @@ async def run_agent_loop(request: AgentRequest) -> AgentResponse:
             pass
         state.add_phase(f"plan_{iteration}", plan)
         await save_checkpoint(state)
+
+        if _qa_retry_next and last_qa_issues:
+            plan["qa_feedback"] = list(last_qa_issues)
+            last_qa_issues = []
 
         act_result = await act_phase(plan, request, state=state)
         # Ceiling short-circuit: a spend/quota/timeout/tool/token stop carries
@@ -3954,8 +4008,9 @@ async def run_agent_loop(request: AgentRequest) -> AgentResponse:
         await save_checkpoint(state)
 
         if qa_res.decision == "rejected" and iteration < max_iters - 1:
-            logger.warning(f"QA REJECTED loop iteration {iteration}: {qa_res.issues} — retrying for self-correction")
+            logger.warning(f"QA REJECTED loop iteration {iteration}: {qa_res.issues} — retrying with feedback")
             _qa_retry_next = True
+            last_qa_issues = list(getattr(qa_res, "issues", []) or [])
             continue
 
         if qa_res.decision == "rejected":

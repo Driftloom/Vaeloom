@@ -582,7 +582,9 @@ export function useChatStore(workspaceId: string): ChatStore {
     (from: string, to: string) => {
       idMapRef.current.set(to, to);
       idMapRef.current.set(from, to);
-      commitThreads((prev) => prev.map((t) => (t.id === from ? { ...t, id: to } : t)));
+      commitThreads((prev) =>
+        prev.map((t) => (t.id === from ? { ...t, id: to, clientKey: t.clientKey ?? from } : t)),
+      );
       activeIdRef.current = activeIdRef.current === from ? to : activeIdRef.current;
       setActiveId((cur) => (cur === from ? to : cur));
       commitPending((prev) =>
@@ -625,6 +627,9 @@ export function useChatStore(workspaceId: string): ChatStore {
           setSyncError((prev) => prev ?? res.error);
           return null;
         }
+        // Newly created server conversations start empty; avoid a spurious immediate
+        // GET while optimistic messages may already exist locally.
+        loadedRef.current.add(res.data.id);
         remapThreadId(localId, res.data.id);
         void mutateListRef.current?.();
         return res.data.id;
@@ -845,6 +850,7 @@ export function useChatStore(workspaceId: string): ChatStore {
         known.delete(item.id);
         return {
           id: item.id,
+          ...(existing?.clientKey ? { clientKey: existing.clientKey } : {}),
           title: item.title,
           ...(item.agentName ? { agentName: item.agentName } : {}),
           createdAt: item.createdAt,
@@ -868,6 +874,7 @@ export function useChatStore(workspaceId: string): ChatStore {
   // ── Transcript read ────────────────────────────────────────────────────────
   const loadMessages = useCallback(
     async (conversationId: string) => {
+      if (!isServerBacked(conversationId)) return;
       // Set before the await so a rapid thread switch cannot fire two reads of
       // the same conversation; a failure clears it so the next visit retries.
       if (loadedRef.current.has(conversationId)) return;
@@ -897,15 +904,15 @@ export function useChatStore(workspaceId: string): ChatStore {
         messages: [...loaded, ...extra].slice(-MAX_MESSAGES_PER_THREAD),
       }));
     },
-    [patchThread],
+    [isServerBacked, patchThread],
   );
 
   useEffect(() => {
-    if (!activeId) return;
+    if (!activeId || !isServerBacked(activeId)) return;
     // Never let a read clobber writes that have not reached the server yet.
     if (pendingRef.current.some((p) => serverIdFor(p.conversationId) === activeId)) return;
     void loadMessages(activeId);
-  }, [activeId, loadMessages, serverIdFor]);
+  }, [activeId, isServerBacked, loadMessages, serverIdFor]);
 
   // ── Write-behind flush ─────────────────────────────────────────────────────
   const markFailed = useCallback(
@@ -1229,6 +1236,7 @@ export function useChatStore(workspaceId: string): ChatStore {
       const agentName = agent && agent !== 'auto' ? agent : undefined;
       const thread: Thread = {
         id,
+        clientKey: id,
         title,
         ...(agentName ? { agentName } : {}),
         createdAt: nowIso(),

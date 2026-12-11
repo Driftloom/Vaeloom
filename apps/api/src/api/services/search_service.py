@@ -294,16 +294,20 @@ class SearchService:
         total = len(results)
         paginated = results[offset : offset + limit]
 
-        # CONT-P12 provenance: every retrieval records source/version/provenance per R06
+        # CONT-P12 provenance: every retrieval records source/version/provenance per R06.
+        # FM-12 honesty: this global path is ILIKE keyword matching over
+        # title/summary/path/metadata (see branches above) -- it runs no
+        # vector search and no tsvector. The hybrid vector+keyword RRF path
+        # is MemoryService.search_memories; do not stamp its provenance here.
         for r in paginated:
             r["provenance"] = {
-                "retrieval": "hybrid" if not sources else "+".join(sources),
+                "retrieval": "keyword",
                 "query": query,
                 "tenant_id": tenant_id,
                 "filtered": bool(filters),
                 "taxonomy_version": 2,  # 0027 expanded
             }
-            r["lineage"] = {"embedding_model": "gemini-embedding-2", "tsvector": True, "version": "0027"}
+            r["lineage"] = {"embedding_model": None, "tsvector": False, "version": "0027"}
 
         return {"results": paginated, "total": total, "facet_counts": facet_counts, "provenance_required": True}
 

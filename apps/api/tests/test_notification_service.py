@@ -43,7 +43,9 @@ class TestNotificationService:
         with patch.object(service, "notify_subscribers", AsyncMock()):
             result = await service.send(dto, mock_db)
 
-        assert result.status == "sent"
+        # FM-11: send() dispatches nothing to email/Slack/push providers, so
+        # the recorded row honestly stays "pending" (was fake "sent").
+        assert result.status == "pending"
         assert result.message == "Welcome Alice!"
         assert result.subject == "Hello Alice"
 
@@ -59,7 +61,9 @@ class TestNotificationService:
         with patch.object(service, "notify_subscribers", AsyncMock()):
             result = await service.send(dto, mock_db)
 
-        assert result.status == "sent"
+        # FM-11: send() dispatches nothing to email/Slack/push providers, so
+        # the recorded row honestly stays "pending" (was fake "sent").
+        assert result.status == "pending"
         assert result.message == "Direct body message"
 
     async def test_send_no_body_raises_400(self, service, mock_db):
@@ -89,7 +93,9 @@ class TestNotificationService:
 
         with patch.object(service, "notify_subscribers", AsyncMock()):
             result = await service.send(dto, mock_db)
-        assert result.status == "sent"
+        # FM-11: send() dispatches nothing to email/Slack/push providers, so
+        # the recorded row honestly stays "pending" (was fake "sent").
+        assert result.status == "pending"
 
     async def test_notify_subscribers_db_error_caught(self, service, mock_db):
         mock_db.execute = AsyncMock(side_effect=RuntimeError("db error"))

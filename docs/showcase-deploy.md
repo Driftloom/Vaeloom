@@ -45,10 +45,18 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
    docker build -f apps/web/Dockerfile -t vaeloom-web .
    ```
 
-   A local build can fail for network reasons unrelated to the Dockerfiles
-   — verified 2026-12-09: `apt-get` in the runner stage gets 403 from
-   `deb.debian.org` on the dev network, while the builder stage compiles
-   clean and CI builds both images green. `docker compose -f
+   Verified locally 2026-12-10: the web image builds and serves
+   (`/login` 200, static chunks 200) after fixing its standalone
+   `CMD`/static paths to the monorepo layout (`apps/web/server.js`).
+   The API image also builds locally (2026-12-10) after two fixes:
+   `alembic.ini` is copied into the image (its CMD previously died with
+   "No 'script_location' key") and `email-validator` is a main
+   dependency (`schemas/auth.py` imports it at runtime). Verified on
+   the rebuilt image: `from api.main import app` imports clean, and
+   `alembic current` resolves config (fails only on the absent DB
+   connection, expected until step 3 provisions Postgres). Apt uses
+   HTTPS sources (some dev networks block `http://deb.debian.org`).
+   `docker compose -f
    docker-compose.prod.yml config` validates with dummy values for the
    four required vars (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`,
    `STORAGE_ACCESS_KEY`, `STORAGE_SECRET_KEY`) and `.env.production`
@@ -69,8 +77,8 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
 7. **Smoke the hero journey** — login → dashboard populated → memory
    search returns the seeded rows → applications kanban loads → resume
    page renders.
-   **Screenshot capture procedure** (reproducible; the repo deliberately
-   gitignores `scripts/capture_*.py`, so the pattern lives here): with the
+   **Screenshot capture procedure** (reproducible via the tracked
+   `scripts/capture_screenshots.py`, seeded-demo credentials only): with the
    demo running (`pnpm demo` locally, or this deployment), drive headless
    Chromium (Playwright) at 1440×900, sign in as
    `demo@vaeloom.app` / `demo1234`, and capture

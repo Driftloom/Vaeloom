@@ -77,6 +77,8 @@ def _counts(db_path: Path, workspace_id: str) -> dict[str, int]:
             ).fetchone()[0]
             for table in (
                 "documents",
+                "document_chunks",
+                "embeddings",
                 "memory_records",
                 "memories",
                 "agents",
@@ -139,6 +141,8 @@ def test_seed_creates_a_tenant_scoped_account_that_can_log_in(tmp_path):
         # `knowledge_nodes` / `knowledge_edges`, and the resume builder reads
         # `resumes` looking for a `master` variant.
         assert counts["memories"] == 6, counts
+        assert counts["document_chunks"] >= 2, counts
+        assert counts["embeddings"] >= 8, counts
         assert counts["agents"] >= 3, counts
         assert counts["knowledge_nodes"] >= 5, counts
         assert counts["knowledge_edges"] >= 4, counts
@@ -146,7 +150,7 @@ def test_seed_creates_a_tenant_scoped_account_that_can_log_in(tmp_path):
 
         conn.row_factory = sqlite3.Row
         memories = conn.execute(
-            "SELECT type, status, tenant_id, user_id, title, content, content_hash, tags "
+            "SELECT type, status, tenant_id, user_id, title, content, content_hash, tags, embedding, vector_id "
             "FROM memories WHERE workspace_id = ?",
             (workspace_id,),
         ).fetchall()
@@ -158,6 +162,7 @@ def test_seed_creates_a_tenant_scoped_account_that_can_log_in(tmp_path):
                 "active/superseded only -- a READY seed row is list-visible "
                 "yet search-invisible"
             )
+            assert row["embedding"] is not None and row["vector_id"], "seeded memories must have embedding + vector_id parity"
             assert row["type"] in pack_types, (
                 f"{row['type']!r} is not a legal career-pack type; the memory "
                 "service would reject it as a write"
@@ -206,6 +211,8 @@ def test_seed_is_idempotent(tmp_path):
             == 1
         )
         for table, expected in (
+            ("document_chunks", 2),
+            ("embeddings", 8),
             ("memories", 6),
             ("agents", 3),
             ("knowledge_nodes", 5),

@@ -481,11 +481,12 @@ Enforced here, not aspirational.
 
 ## Known open gaps — do not silently "fix" these
 
-- **Golden retrieval `r15`** — `apps/api/tests/eval/golden_retrieval.json`
-  expects `job_search` for _"generate weekly digest of my job search activity"_;
-  the router (`apps/api/src/api/orchestrator/router.py`) returns `reflection`.
-  The drift is between `router.py` and the fixture. Reconcile one of them
-  deliberately; do not edit the fixture silently.
+- **Golden retrieval `r15` is reconciled (2026-12-09).** The fixture was right:
+  cadence words ("weekly", "digest") are no longer anchors in
+  `orchestrator/router.py`, so _"generate weekly digest of my job search
+  activity"_ routes to `job_search` as expected.
+  `tests/eval/test_golden_retrieval.py` passes (2 passed, verified this
+  session). The previous "known gap" note described the pre-fix router.
 - **Preference learning is workspace-scoped since 0069.**
   `recommendation_feedback` has a nullable `workspace_id` and is deliberately
   NOT backfilled - the parent `recommendations` table has no workspace either,
@@ -551,6 +552,7 @@ archive/
   integrations-legacy-ts/  legacy TS packages: calendar, email, github, google-drive, notion, slack (ADR-048)
   connectors-legacy-ts/    legacy TS packages: graphql, rest (ADR-048)
   connectors-mcp-ts/       legacy TS MCP connector under mcp/ (ADR-036/048)
+  agents/                  27 archived root agent scaffold stubs (active agents/career-agent kept at root)
   skills/                  legacy skill transpiler root (claude/codex/qwen mirrors, compiler/, transpiler.py)
 sdk/
   typescript/           Public TypeScript client SDK (@vaeloom/sdk)
