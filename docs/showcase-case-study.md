@@ -77,7 +77,7 @@ tools on every path.
 | Frontend tests | 1,354 tests across 95 suites |
 | API contract | 352 paths / 439 operations (committed OpenAPI) |
 | Migrations | 80, head `0080`; rollback-refusal proof via `pnpm verify:pg` |
-| Architecture records | 48 ADRs |
+| Architecture records | 49 ADRs |
 
 ## Known limits (stated, not hidden)
 

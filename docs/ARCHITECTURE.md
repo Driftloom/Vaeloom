@@ -25,7 +25,7 @@ overview (6-layer MVP + 8-layer Enterprise overlay).
 | [Caching](architecture/Caching.md), [Queue](architecture/Queue.md), [Search](architecture/Search.md), [Storage](architecture/Storage.md) | Cross-cutting infrastructure           |
 | [Scalability](architecture/Scalability.md), [Performance](architecture/Performance.md)                                                   | Scaling strategy, targets              |
 | [Infrastructure](architecture/Infrastructure.md), [Disaster Recovery](architecture/Disaster-Recovery.md)                                 | Infra overview, DR plan                |
-| [Architecture Decision Records (ADRs)](adr/README.md)                                                                                    | 48 records, ADR-001..ADR-048           |
+| [Architecture Decision Records (ADRs)](adr/README.md)                                                                                    | 49 records, ADR-001..ADR-049           |
 
 ## Enterprise Architecture
 

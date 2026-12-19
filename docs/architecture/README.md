@@ -33,7 +33,7 @@ suggest-mode by default, and a monolithic FastAPI backend.
 | Data Flow                               | [`Data-Flow.md`](./Data-Flow.md)                                                                                                                  | ✅ Active    |
 | Low-Level Design                        | [`Low-Level-Design.md`](./Low-Level-Design.md)                                                                                                    | ✅ Active    |
 | Event Architecture                      | [`Event-Architecture.md`](./Event-Architecture.md)                                                                                                | ✅ Active    |
-| Architecture Decision Records           | [`ADRs`](../adr/README.md)                                                                                                                        | ✅ 48 ADRs  |
+| Architecture Decision Records           | [`ADRs`](../adr/README.md)                                                                                                                        | ✅ 49 ADRs  |
 
 ## Architecture overview
 
@@ -231,7 +231,7 @@ Vaeloom arch diagram --format mermaid --output arch.mmd
 
 - [System Architecture](../../specs/architecture/02-system-architecture.md) — Six-layer system
   architecture overview
-- [Architecture Decision Records](../adr/README.md) — 48 architectural decision
-  records (ADR-001..ADR-048)
+- [Architecture Decision Records](../adr/README.md) — 49 architectural decision
+  records (ADR-001..ADR-049)
 - [Enterprise Architecture](../enterprise/README.md) —
   Multi-tenant and enterprise readiness docs

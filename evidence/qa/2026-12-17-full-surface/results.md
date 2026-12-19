@@ -219,8 +219,9 @@ was hand-edited.
   `@pytest.mark.asyncio` (PytestWarning); `aiosqlite` "Event loop is closed"
   thread warnings and unawaited-coroutine RuntimeWarnings appear in several
   modules. None failed a test.
-- **Ruff:** the three lint findings in the untracked Sentry files are pre-existing
-  style issues (`SIM103`, import ordering); not introduced by this campaign.
+- **Ruff:** the three lint findings in the untracked Sentry files (`SIM103`,
+  import ordering) were fixed before commit; `ruff check` is clean on
+  `apps/api/src` and the new test file.
 - Visual pixel baselines remain advisory on Windows.
 
 ---

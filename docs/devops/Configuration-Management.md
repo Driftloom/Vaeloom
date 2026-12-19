@@ -711,7 +711,9 @@ AI_MAX_RETRIES: 2
 
 # Observability
 OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.Vaeloom-prod.svc.cluster.local:4318"
+# Leave SENTRY_DSN empty to disable Sentry; setup fails open (ADR-049)
 SENTRY_DSN: "https://sentry-key@sentry.Vaeloom.ai/prod"
+SENTRY_TRACES_SAMPLE_RATE: 0.05
 ```text
 
 ### Full Config — `apps/api` (AI section)
@@ -772,6 +774,8 @@ API_INTERNAL_URL: "http://api.Vaeloom-prod.svc.cluster.local:8080"
 SESSION_SECRET: "session-secret-from-vault"
 CSRF_SECRET: "csrf-secret-from-vault"
 REVALIDATION_TOKEN: "reval-token-from-vault"
+# Build-time sourcemap upload only; leave unset to skip upload (ADR-049)
+SENTRY_AUTH_TOKEN: "sentry-auth-token-from-vault"
 ```text
 
 ### Feature Flag Example

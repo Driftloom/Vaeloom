@@ -2,7 +2,8 @@
 
 Sentry initializes only when ``SENTRY_DSN`` is explicitly configured, so local
 demo runs and automated test suites produce zero outbound network traffic or
-console noise. When active, ``send_default_pii=False`` is enforced and request
+console noise. When active, Sentry data collection is restricted: user info,
+cookies, request bodies, query params, and GenAI data are off, and request
 headers/cookies/auth tokens plus expected HTTP client denials (4xx/429) and
 provider unavailability errors are scrubbed or dropped before transmission.
 """

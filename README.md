@@ -237,7 +237,7 @@ fails it with `assert 0 == 4`.
 | API contract         | OpenAPI 0.2.0 — 352 paths / 439 operations                                                                     |
 | Database migrations  | 80 (head `0080`)                                                                                               |
 | Postgres proof       | `pnpm verify:pg` — 9/9 checks, including a rollback that must refuse                                           |
-| Architecture records | 48 ADRs                                                                                                        |
+| Architecture records | 49 ADRs                                                                                                        |
 | Documentation        | 500+ tracked Markdown files under `docs/`                                                                      |
 
 ```bash
@@ -286,7 +286,7 @@ a test.
 | `packages/vaeloom-sync` | CRDT/vault synchronisation primitives                                       |
 | `sdk/typescript`        | Workspace-internal TypeScript client (`@vaeloom/sdk`, generated wire types) |
 | `specs/phase-contracts` | Governing phase contracts — start at `00-master-index.md`                   |
-| `docs/adr`              | Architecture decision records, ADR-001 … ADR-048                            |
+| `docs/adr`              | Architecture decision records, ADR-001 … ADR-049                            |
 | `docs/screenshots`      | The screenshots in this README                                              |
 | `graphify-out`          | Knowledge graph of the codebase for "who calls this" queries                |
 

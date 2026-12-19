@@ -68,6 +68,36 @@ graph TD
 | Logs | Structured JSON → Log store | Agent actions, API requests | 30 days (MVP), 1 year (enterprise) |
 | Traces | OpenTelemetry | Request paths across services | 30 days |
 
+## Error Tracking (Sentry)
+
+Sentry is optional and off by default. The API and web app turn on Sentry only
+when their DSN is configured, and the API fails open: a malformed or placeholder
+DSN logs `Sentry disabled: invalid configuration (<ExceptionClass>)` and returns
+`False`, leaving startup unaffected. See
+[ADR-049](../adr/ADR-049-conditional-sentry-error-tracking.md) for the decision
+and rationale.
+
+| Setting | Scope | Default | Notes |
+|---------|-------|---------|-------|
+| `SENTRY_DSN` | API; web server alias | empty (disabled) | Empty disables Sentry with no network traffic |
+| `SENTRY_TRACES_SAMPLE_RATE` | API | `0.0` | Clamped to `0.0`-`1.0`; production template suggests `0.05` |
+| `NEXT_PUBLIC_SENTRY_DSN` | Browser and server | empty (disabled) | Browser reports use this DSN; web tracing stays at `0` |
+| `SENTRY_AUTH_TOKEN` | Next.js build | unset | Required only for Sentry sourcemap upload |
+
+Privacy controls: Sentry SDK `data_collection` turns off user info, cookies,
+request bodies, URL query parameters, GenAI inputs/outputs, and database query
+data. `before_send` redacts sensitive headers, cookies, tokens, passwords, and
+secrets, then removes email, username, IP address, and name from the user
+context. The API drops expected client errors (4xx) and provider outage
+exceptions (`LLMProviderError`, `TemporalUnavailableError`) before sending. The
+web tracker attaches only an opaque user id, scrubs event context, and ignores
+`AbortError`.
+
+The web middleware adds the Sentry ingest origin from the configured DSN to
+`connect-src`; a malformed DSN adds nothing. Code lives in
+`apps/api/src/api/infrastructure/sentry.py`, `apps/web/src/lib/error-tracking.ts`,
+`apps/web/src/instrumentation.ts`, and `apps/web/src/middleware.ts`.
+
 ## Metrics to Collect
 
 ### System Metrics
@@ -313,6 +343,6 @@ tracing:
 
 ## Related Documents
 
-- [Monitoring.md](../DevOps/Monitoring.md)
-- [Logging.md](../DevOps/Logging.md)
-- [Tracing.md](../DevOps/Tracing.md)
+- [Monitoring.md](../devops/Monitoring.md)
+- [Logging.md](../devops/Logging.md)
+- [Tracing.md](../devops/Tracing.md)
