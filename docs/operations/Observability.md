@@ -68,6 +68,50 @@ graph TD
 | Logs | Structured JSON → Log store | Agent actions, API requests | 30 days (MVP), 1 year (enterprise) |
 | Traces | OpenTelemetry | Request paths across services | 30 days |
 
+## Error Tracking (Sentry)
+
+Sentry is optional and off by default. The API and web app turn on Sentry only
+when their DSN is configured, and the API fails open: a malformed or placeholder
+DSN logs `Sentry disabled: invalid configuration (<ExceptionClass>)` and returns
+`False`, leaving startup unaffected. See
+[ADR-049](../adr/ADR-049-conditional-sentry-error-tracking.md) for the decision
+and rationale.
+
+| Setting | Scope | Default | Notes |
+|---------|-------|---------|-------|
+| `SENTRY_DSN` | API; web server fallback | empty (disabled) | Empty disables Sentry with no network traffic; web `instrumentation.ts` falls back to `NEXT_PUBLIC_SENTRY_DSN` |
+| `SENTRY_TRACES_SAMPLE_RATE` | API | `0.0` | Clamped to `0.0`-`1.0`; production template sets `0.0` (error-only by default) |
+| `NEXT_PUBLIC_SENTRY_DSN` | Browser and server | empty (disabled) | Browser reports use this DSN; web tracing stays at `0`; inlined at build time |
+| `SENTRY_AUTH_TOKEN` | Next.js build | unset | Required only for Sentry sourcemap upload |
+
+Privacy controls: Sentry SDK `data_collection` turns off user info, cookies,
+request bodies, URL query parameters, GenAI inputs/outputs, database query
+data, and stack-frame local variables (`stack_frame_variables: False`).
+`before_send` redacts sensitive headers, cookies, tokens, passwords, and
+secrets, removes email, username, IP address, and name from the user context,
+strips query strings and fragments from request URLs and URL-like tag values,
+drops `request.query_string`, and strips query/fragment and nested URL data
+from breadcrumb messages, URLs, and `data` (including `href`). Unmatched
+request paths are omitted from the `path` tag; matched routes carry only the
+route template, never concrete path values. The API drops expected client
+errors (4xx) and provider outage exceptions (`LLMProviderError`,
+`TemporalUnavailableError`) before sending. The web tracker attaches only an
+opaque user id, applies equivalent event sanitization (`request.url`,
+`query_string`, tags, breadcrumbs and their nested `data`), and ignores
+`AbortError`.
+
+The web middleware adds the Sentry ingest origin from the configured DSN to
+`connect-src`; a malformed DSN adds nothing. `NEXT_PUBLIC_SENTRY_DSN` is
+inlined by Next.js at build time, so production images must receive it as a
+Docker build argument: `apps/web/Dockerfile` declares
+`ARG NEXT_PUBLIC_SENTRY_DSN` and exports it before `next build`, and
+`docker-compose.prod.yml` forwards `${NEXT_PUBLIC_SENTRY_DSN:-}`. Configure
+browser/web and API reporting separately — `SENTRY_DSN` configures the API
+(and is the server-only fallback in `apps/web/src/instrumentation.ts`), while
+`NEXT_PUBLIC_SENTRY_DSN` configures the browser tracker. Code lives in
+`apps/api/src/api/infrastructure/sentry.py`, `apps/web/src/lib/error-tracking.ts`,
+`apps/web/src/instrumentation.ts`, and `apps/web/src/middleware.ts`.
+
 ## Metrics to Collect
 
 ### System Metrics
@@ -313,6 +357,6 @@ tracing:
 
 ## Related Documents
 
-- [Monitoring.md](../DevOps/Monitoring.md)
-- [Logging.md](../DevOps/Logging.md)
-- [Tracing.md](../DevOps/Tracing.md)
+- [Monitoring.md](../devops/Monitoring.md)
+- [Logging.md](../devops/Logging.md)
+- [Tracing.md](../devops/Tracing.md)

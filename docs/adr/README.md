@@ -1,8 +1,9 @@
 # Vaeloom Architecture Decision Records (ADR Index)
 
-> **Status:** 47 ADRs, all `Accepted` unless noted. Generated 2026-09-15
-> (CONT-P18 DEL-03). Titles sourced from file H1s — this index is a map, not a
-> substitute; read the ADR for context, consequences, and supersession.
+> **Status:** 49 ADRs, all `Accepted` unless noted. Generated 2026-09-15
+> (CONT-P18 DEL-03), extended 2026-12-19 (ADR-048, ADR-049). Titles sourced
+> from file H1s — this index is a map, not a substitute; read the ADR for
+> context, consequences, and supersession.
 
 ## Foundation (001–020)
 
@@ -65,6 +66,8 @@
 | [ADR-045](ADR-045-transactional-outbox.md)                      | Transactional Outbox for DB+Broker Dual-Write Safety (slice 1)                   |
 | [ADR-046](ADR-046-capabilities-ownership-authorization.md)      | Capabilities Authorization is Workspace-Ownership, Not Role-Based                |
 | [ADR-047](ADR-047-vault-sync-conflict-history-record-only.md)   | Vault-Sync Conflict Resolution is Record-Only; Reports Merge a Device Registry   |
+| [ADR-048](ADR-048-ts-integration-package-archival.md)           | Root TS Integration/Connector Packages and `skills/` Transpiler Are Archived      |
+| [ADR-049](ADR-049-conditional-sentry-error-tracking.md)         | Sentry Error Tracking Is Conditional, Fail-Open, and PII-Scrubbed                 |
 
 ## Ownership & Cadence
 

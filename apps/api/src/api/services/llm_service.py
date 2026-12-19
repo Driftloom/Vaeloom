@@ -344,16 +344,40 @@ class LLMService:
         """Resolve effective (provider, api_key) with BYOK priority: explicit > workspace > user > system.
 
         Returns (provider, api_key). If no key found, returns (provider, "") and caller should handle.
+        Every selected key passes the synthetic-key guard before any provider call.
         """
+        import os
+
+        def _guard_key(candidate: str) -> str:
+            """Fail closed on synthetic test/mock keys outside test environments."""
+            if not candidate:
+                return candidate
+            in_pytest = bool(os.environ.get("PYTEST_CURRENT_TEST"))
+            in_test_env = settings.service_environment in ("test", "testing")
+            is_mock = candidate.startswith("mock-")
+            is_test = candidate.startswith("test-")
+            if is_mock and not in_test_env:
+                raise LLMProviderError(
+                    "LLM_API_KEY looks like a test/mock key in non-test environment — refusing to call provider"
+                )
+            if is_test and not (in_test_env or in_pytest):
+                raise LLMProviderError(
+                    "LLM_API_KEY looks like a test/mock key in non-test environment — refusing to call provider"
+                )
+            return candidate
+
         # Explicit override wins
         if explicit_key:
             prov = provider or settings.llm_provider
-            return prov, explicit_key
+            return prov, _guard_key(explicit_key)
 
         # Infer provider if not given
         prov = provider or settings.llm_provider
 
-        # If DB context provided, try BYOK resolution
+        # If DB context provided, try BYOK resolution. Guard the resolved key
+        # outside this try block so a synthetic-key rejection is not swallowed
+        # by the broad fallback handler.
+        resolved_byok_key: str | None = None
         if db is not None and user_id:
             try:
                 # Lazy import to avoid circular
@@ -365,13 +389,14 @@ class LLMService:
                     row = effective.get("row")
                     if row is not None:
                         await provider_key_service.mark_used(db, row)
-                    return prov, effective["key"]
+                    resolved_byok_key = effective["key"]
             except Exception:
                 # Fall through to system key on BYOK lookup failure
                 pass
+        if resolved_byok_key:
+            return prov, _guard_key(resolved_byok_key)
 
         # System fallback with strict provider isolation
-        import os
 
         # Check for provider-specific key
         if prov in ("google", "gemini"):
@@ -382,7 +407,7 @@ class LLMService:
                 or (self.api_key if self.provider in ("google", "gemini") or getattr(self, "api_key", "").startswith("AIza") else "")
             )
             if key:
-                return prov, key
+                return prov, _guard_key(key)
 
         elif prov == "groq":
             key = (
@@ -392,7 +417,7 @@ class LLMService:
                 or (self.api_key if self.provider == "groq" or getattr(self, "api_key", "").startswith("gsk_") else "")
             )
             if key:
-                return prov, key
+                return prov, _guard_key(key)
 
         elif prov == "openai":
             key = getattr(settings, "openai_api_key", "") or os.environ.get("OPENAI_API_KEY", "")
@@ -403,7 +428,7 @@ class LLMService:
                 if self.provider == "openai" and not getattr(self, "api_key", "").startswith("gsk_") and not getattr(self, "api_key", "").startswith("AIza") or getattr(self, "api_key", "").startswith("sk-") and not getattr(self, "api_key", "").startswith("sk-ant-") and not getattr(self, "api_key", "").startswith("gsk_"):
                     key = self.api_key
             if key:
-                return prov, key
+                return prov, _guard_key(key)
 
         elif prov == "anthropic":
             key = getattr(settings, "anthropic_api_key", "") or os.environ.get("ANTHROPIC_API_KEY", "")
@@ -414,7 +439,7 @@ class LLMService:
                 if self.provider == "anthropic" and not getattr(self, "api_key", "").startswith("gsk_") and not getattr(self, "api_key", "").startswith("AIza") or getattr(self, "api_key", "").startswith("sk-ant"):
                     key = self.api_key
             if key:
-                return prov, key
+                return prov, _guard_key(key)
 
         elif prov == "ollama":
             key = (
@@ -425,28 +450,28 @@ class LLMService:
                 or "ollama"
             )
             if key:
-                return prov, key
+                return prov, _guard_key(key)
 
         # If prov matches system default provider, use system key
         if settings.llm_provider == prov and settings.llm_api_key:
-            return prov, settings.llm_api_key
+            return prov, _guard_key(settings.llm_api_key)
 
         # In test environments ONLY (service_environment test/testing), allow synthetic
         # keys to pass through so the mock harness works offline. In any other env,
         # test-/mock- keys fail closed — they must never reach a provider.
         if settings.service_environment in ("test", "testing"):
-            return prov, settings.llm_api_key or self.api_key
+            return prov, _guard_key(settings.llm_api_key or self.api_key)
         test_key_in_non_test_env = (
             (settings.llm_api_key or "").startswith(("test-", "mock-"))
             or (getattr(self, "api_key", "") or "").startswith(("test-", "mock-"))
         )
         if test_key_in_non_test_env:
-            raise ValueError("LLM_API_KEY looks like a test/mock key in non-test environment — refusing to call provider")
+            _guard_key(settings.llm_api_key or getattr(self, "api_key", ""))
 
         # If no key was found for requested prov, fall back to system default provider
         sys_prov = settings.llm_provider
         sys_key = settings.llm_api_key or self.api_key
-        return sys_prov, sys_key
+        return sys_prov, _guard_key(sys_key)
 
     @retry(
         stop=(stop_after_attempt(3) | stop_after_delay(_RETRY_SPAN_S)),

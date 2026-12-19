@@ -172,7 +172,7 @@ export default function GlobalSearchPage() {
           className="overflow-x-auto pb-1"
         />
 
-        <div className="w-48 shrink-0">
+        <div className="w-56 shrink-0">
           <label htmlFor="search-sort" className="sr-only">
             Sort search results
           </label>

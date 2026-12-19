@@ -96,4 +96,22 @@ const nextConfig = {
   },
 };
 
-module.exports = withBundleAnalyzer(nextConfig);
+const exportedConfig = withBundleAnalyzer(nextConfig);
+
+// Wrap with Sentry build instrumentation only when a DSN is configured so
+// offline dev/demo/test runs incur zero Sentry build or runtime overhead.
+if (process.env.NEXT_PUBLIC_SENTRY_DSN || process.env.SENTRY_DSN) {
+  // Sentry Next.js SDK v11 no longer exports `withSentryConfig` from the package
+  // root; it lives on the `@sentry/nextjs/config` subpath. Requiring the root and
+  // destructuring it yielded `undefined`, so `next build` died with
+  // "withSentryConfig is not a function" the moment a DSN was configured.
+  const { withSentryConfig } = require('@sentry/nextjs/config');
+  module.exports = withSentryConfig(exportedConfig, {
+    silent: !process.env.CI,
+    sourcemaps: {
+      disable: !process.env.SENTRY_AUTH_TOKEN,
+    },
+  });
+} else {
+  module.exports = exportedConfig;
+}

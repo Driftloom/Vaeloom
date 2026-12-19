@@ -148,11 +148,21 @@ export default function ApprovalsPage() {
           />
         ) : filtered.length === 0 ? (
           <EmptyState
-            title={active === 'pending' ? 'No pending approvals' : `No ${active} approvals`}
+            title={
+              filterAgent !== 'all'
+                ? `No ${active === 'all' ? '' : `${active} `}approvals from ${filterAgent}`
+                : active === 'all'
+                  ? 'No approvals yet'
+                  : active === 'pending'
+                    ? 'No pending approvals'
+                    : `No ${active} approvals`
+            }
             description={
-              active === 'pending'
-                ? 'Agent suggestions will appear here — Files renames, Gmail drafts, Schedule events, Job applications. All are reversible via History.'
-                : `No ${active} items match the current filter.`
+              filterAgent !== 'all'
+                ? `No ${active === 'all' ? '' : `${active} `}approvals match this agent. Choose "All agents" to see everything.`
+                : active === 'pending' || active === 'all'
+                  ? 'Agent suggestions will appear here — File renames, Gmail drafts, Schedule events, and Job applications. All are reversible via History.'
+                  : `No ${active} items match the current filter.`
             }
           />
         ) : (
