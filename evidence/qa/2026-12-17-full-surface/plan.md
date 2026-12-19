@@ -34,7 +34,7 @@ number in the results file is read from a command run in this session.
 | REQ-QA-01 | Web TypeScript compiles with no errors | P0 | `npx tsc --noEmit` |
 | REQ-QA-02 | Web lints clean | P1 | `pnpm lint` (web scope) |
 | REQ-QA-03 | All 78 web unit/component suites pass | P0 | `npx jest` |
-| REQ-QA-04 | Full backend suite passes serially with hermetic SQLite | P0 | `pytest apps/api/tests -o addopts=""` |
+| REQ-QA-04 | Full backend suite passes serially with hermetic SQLite (partitioned serial bucket runs + isolated/file reruns) | P0 | `pytest @<bucket-manifest> -o addopts=""` (`buckets/A..F`; no single full-suite serial run) |
 | REQ-QA-05 | Security, auth, CSRF, RLS and tenant-isolation suites pass with negative controls | P0 | `tests/security/`, `tests/middleware/`, `tests/adversarial/`, `test_auth*`, `test_rls*`, `test_zero_trust*`, `test_data_isolation` |
 | REQ-QA-06 | Agent loop, orchestrator, ReAct, graph, temporal, capability suites pass | P0 | agent/orchestrator/graph/temporal/capability test files |
 | REQ-QA-07 | Memory, search, knowledge-graph, recommendations, learning suites pass | P0 | memory/search/knowledge/recommend/learning/context files |
@@ -70,7 +70,9 @@ root cause, fix source (not the assertion), re-run the failing test plus the
 neighbouring suite that could regress.
 
 **Wave 4 — Re-verify & report.** Re-run affected buckets + full static gates.
-Write `results.md` with exact commands, counts and residual risks.
+No single 464-file serial full-suite run is performed; REQ-QA-04 is reported
+as partitioned serial bucket runs plus isolated/file reruns. Write `results.md`
+with exact commands, counts and residual risks.
 
 ---
 

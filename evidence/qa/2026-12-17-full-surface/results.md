@@ -11,7 +11,7 @@ uncommitted user changes, which were treated as part of the system under test).
 | Web lint | **PASS** (0 errors, 21 warnings) |
 | Web unit/component (Jest) | **PASS** — 96 suites, 1361 tests |
 | Generated-artifact drift checks | **PASS** — tokens, memory union (36), tool fallback (68), SDK types |
-| Backend pytest (464 files, 5788 tests, serial/hermetic) | **PASS after fixes** — 5695 passed, 91 env-gated skips, 2 xfailed, 0 outstanding failures |
+| Backend pytest (464 files, 5788 tests, serial/hermetic bucket runs) | **PASS after fixes** — 5695 passed, 91 env-gated skips, 2 xfailed, 0 outstanding failures (aggregate of initial bucket runs + isolated/file reruns; no single full-serial 464-file run was executed) |
 | Playwright E2E (production build + real API) | **PASS** — 58 passed (16.1m) |
 | Defects found | **2 real defects fixed and re-verified** (1 API startup crash, 1 web build crash) |
 
@@ -96,8 +96,12 @@ binaries and `pnpm --filter` were used instead.
 ## 4. Wave 1 — Backend buckets (serial, SQLite, `-o addopts=""`)
 
 Every run exported all four DB URLs (unique SQLite file per bucket) plus
-`OTEL_SDK_DISABLED=true`. Logs live in
-`C:\Users\Dell\AppData\Local\Temp\opencode\qa\`.
+`OTEL_SDK_DISABLED=true`. Bucket manifests are checked in under
+`evidence/qa/2026-12-17-full-surface/buckets/`; run logs live in the session
+temp directory (`C:\Users\Dell\AppData\Local\Temp\opencode\qa\`). The total
+below is an aggregate of the initial serial bucket runs plus isolated and
+whole-file reruns of affected failures — not one single-process full-suite
+run.
 
 | Bucket | Files | Collected | Initial outcome | Final after fixes / isolated re-checks |
 | --- | --- | --- | --- | --- |

@@ -344,33 +344,8 @@ class LLMService:
         """Resolve effective (provider, api_key) with BYOK priority: explicit > workspace > user > system.
 
         Returns (provider, api_key). If no key found, returns (provider, "") and caller should handle.
+        Every selected key passes the synthetic-key guard before any provider call.
         """
-        # Explicit override wins
-        if explicit_key:
-            prov = provider or settings.llm_provider
-            return prov, explicit_key
-
-        # Infer provider if not given
-        prov = provider or settings.llm_provider
-
-        # If DB context provided, try BYOK resolution
-        if db is not None and user_id:
-            try:
-                # Lazy import to avoid circular
-                from .provider_key_service import provider_key_service
-                effective = await provider_key_service.resolve_effective(
-                    db, user_id, prov, workspace_id
-                )
-                if effective.get("key"):
-                    row = effective.get("row")
-                    if row is not None:
-                        await provider_key_service.mark_used(db, row)
-                    return prov, effective["key"]
-            except Exception:
-                # Fall through to system key on BYOK lookup failure
-                pass
-
-        # System fallback with strict provider isolation
         import os
 
         def _guard_key(candidate: str) -> str:
@@ -382,10 +357,46 @@ class LLMService:
             is_mock = candidate.startswith("mock-")
             is_test = candidate.startswith("test-")
             if is_mock and not in_test_env:
-                raise ValueError("LLM_API_KEY looks like a test/mock key in non-test environment — refusing to call provider")
+                raise LLMProviderError(
+                    "LLM_API_KEY looks like a test/mock key in non-test environment — refusing to call provider"
+                )
             if is_test and not (in_test_env or in_pytest):
-                raise ValueError("LLM_API_KEY looks like a test/mock key in non-test environment — refusing to call provider")
+                raise LLMProviderError(
+                    "LLM_API_KEY looks like a test/mock key in non-test environment — refusing to call provider"
+                )
             return candidate
+
+        # Explicit override wins
+        if explicit_key:
+            prov = provider or settings.llm_provider
+            return prov, _guard_key(explicit_key)
+
+        # Infer provider if not given
+        prov = provider or settings.llm_provider
+
+        # If DB context provided, try BYOK resolution. Guard the resolved key
+        # outside this try block so a synthetic-key rejection is not swallowed
+        # by the broad fallback handler.
+        resolved_byok_key: str | None = None
+        if db is not None and user_id:
+            try:
+                # Lazy import to avoid circular
+                from .provider_key_service import provider_key_service
+                effective = await provider_key_service.resolve_effective(
+                    db, user_id, prov, workspace_id
+                )
+                if effective.get("key"):
+                    row = effective.get("row")
+                    if row is not None:
+                        await provider_key_service.mark_used(db, row)
+                    resolved_byok_key = effective["key"]
+            except Exception:
+                # Fall through to system key on BYOK lookup failure
+                pass
+        if resolved_byok_key:
+            return prov, _guard_key(resolved_byok_key)
+
+        # System fallback with strict provider isolation
 
         # Check for provider-specific key
         if prov in ("google", "gemini"):
@@ -449,7 +460,7 @@ class LLMService:
         # keys to pass through so the mock harness works offline. In any other env,
         # test-/mock- keys fail closed — they must never reach a provider.
         if settings.service_environment in ("test", "testing"):
-            return prov, settings.llm_api_key or self.api_key
+            return prov, _guard_key(settings.llm_api_key or self.api_key)
         test_key_in_non_test_env = (
             (settings.llm_api_key or "").startswith(("test-", "mock-"))
             or (getattr(self, "api_key", "") or "").startswith(("test-", "mock-"))

@@ -181,7 +181,7 @@ deterministic). Provider framework migrates these to real tools over time.
 | **SSO** | `SSO_PROVIDERS` JSON `{provider: {issuer, client_id, client_secret}}` | `routers/auth.py` | Google + Microsoft OAuth |
 | **Infra** | `DATABASE__URL`, `REDIS__URL`, `RATE_LIMIT_REDIS_URL`, `STORAGE_*` (S3/MinIO), `JWT_SECRET`, `ENCRYPTION_KEY` | config | fail-closed validation |
 | **Secrets Mgmt** | `INFISICAL_ENABLED`, `INFISICAL_CLIENT_ID/SECRET/SITE_URL` | `infrastructure/secrets.py` | Fallback FileSecretManager |
-| **Observability** | `OTEL_EXPORTER_OTLP_ENDPOINT`, `SENTRY_DSN`, `SENTRY_TRACES_SAMPLE_RATE`, `NEXT_PUBLIC_SENTRY_DSN`, `PROMETHEUS_METRICS_ENABLED` | `sentry.py`, `error-tracking.ts` | optional; empty DSN disables Sentry (ADR-049) |
+| **Observability** | `OTEL_EXPORTER_OTLP_ENDPOINT`, `SENTRY_DSN`, `SENTRY_TRACES_SAMPLE_RATE`, `NEXT_PUBLIC_SENTRY_DSN`, `PROMETHEUS_METRICS_ENABLED` | `sentry.py`, `error-tracking.ts`, `instrumentation.ts` | optional; empty DSN disables Sentry; default error-only (`SENTRY_TRACES_SAMPLE_RATE=0.0`); web DSN injected at build time through Docker build arg (ADR-049) |
 | **Unconsumed (reserved)** | `STRIPE_*`, `SMTP_*`, `SLACK_SIGNING_SECRET`, `SERVICE_AUTH_SECRET` | declared only | Wired when billing/email enterprise features ship |
 
 For local dev: `GOOGLE_*` and `GITHUB_TOKEN` are optional — tools return

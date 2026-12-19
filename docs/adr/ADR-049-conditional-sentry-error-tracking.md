@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-19
 - **Supersedes:** nothing
-- **Affects:** `apps/api/src/api/infrastructure/sentry.py`, `apps/api/src/api/config.py`, `apps/api/src/api/main.py`, `apps/web/src/lib/error-tracking.ts`, `apps/web/src/instrumentation.ts`, `apps/web/src/middleware.ts`, `apps/web/next.config.js`, `apps/api/tests/test_sentry_and_demo_fixes.py`, `apps/web/src/lib/__tests__/error-tracking.test.ts`
+- **Affects:** `apps/api/src/api/infrastructure/sentry.py`, `apps/api/src/api/config.py`, `apps/api/src/api/main.py`, `apps/web/src/lib/error-tracking.ts`, `apps/web/src/lib/error-tracking-boundary.tsx`, `apps/web/src/instrumentation.ts`, `apps/web/src/middleware.ts`, `apps/web/next.config.js`, `apps/web/Dockerfile`, `docker-compose.prod.yml`, `apps/api/tests/test_sentry_and_demo_fixes.py`, `apps/web/src/lib/__tests__/error-tracking.test.ts`
 
 ## Context
 
@@ -33,22 +33,34 @@ The previous integration violated both rules:
    name only (never the DSN), and returns `False`. `capture_exception_if_enabled`
    also never raises. Web setup does nothing without a DSN.
 3. **Privacy by default.** Sentry `data_collection` turns off user info, cookies,
-   HTTP bodies, URL query parameters, GenAI inputs and outputs, and database
-   query data. `before_send` scrubs sensitive keys (authorization, cookies,
-   tokens, passwords, API keys, secrets) and removes email, username, IP
-   address, and name from the user context. The web tracker sends only an
-   opaque user id and scrubs event context.
+   HTTP bodies, URL query parameters, GenAI inputs and outputs, database query
+   data, and stack-frame local variables (`stack_frame_variables: False`).
+   `before_send` scrubs sensitive keys (authorization, cookies, tokens,
+   passwords, API keys, secrets), removes email, username, IP address, and name
+   from the user context, strips query strings and fragments from `request.url`
+   and URL-like tag values, drops `request.query_string`, and sanitizes
+   breadcrumb messages, URLs, and nested `data` (including `href`). The request
+   `path` tag carries only a matched route template; unmatched paths are
+   omitted. The web tracker sends only an opaque user id and applies equivalent
+   event sanitization.
 4. **Denial filtering.** Expected client errors (HTTP 4xx) and provider
    availability failures (`LLMProviderError`, `TemporalUnavailableError`) are
    dropped before transmission on the API. The web tracker ignores
    `AbortError`.
 5. **Tracing off by default.** `SENTRY_TRACES_SAMPLE_RATE` defaults to `0.0` and
-   is clamped to `0.0`-`1.0`; the production template suggests `0.05` when
-   tracing is wanted. The web tracker hard-codes `tracesSampleRate: 0`.
+   is clamped to `0.0`-`1.0`; the production template sets `0.0` (error-only),
+   and an operator must raise it deliberately when API tracing is wanted. The
+   web tracker hard-codes `tracesSampleRate: 0`.
 6. **CSP stays narrow.** The web middleware derives the Sentry ingest origin
    from the configured DSN and adds only that origin to `connect-src`; a
    malformed DSN adds nothing. The Next.js config loads `withSentryConfig` from
    `@sentry/nextjs/config`.
+7. **Build-time web configuration.** Next.js inlines `NEXT_PUBLIC_SENTRY_DSN`
+   during `next build`, so `apps/web/Dockerfile` declares
+   `ARG NEXT_PUBLIC_SENTRY_DSN` and exports it before the build, and
+   `docker-compose.prod.yml` forwards it. `SENTRY_DSN` remains the server-side
+   fallback in `instrumentation.ts`. Browser and API reporting are verified
+   separately.
 
 ## Consequences
 
@@ -62,5 +74,11 @@ The previous integration violated both rules:
   and must add tags deliberately.
 - Tracing stays disabled until an operator raises
   `SENTRY_TRACES_SAMPLE_RATE` (API) or changes the hard-coded web rate.
+- The web crash boundary only tells the user a report was sent when
+  `captureError()` confirms transmission; without a destination it shows a
+  retry message instead.
+- Changing `NEXT_PUBLIC_SENTRY_DSN` in production requires rebuilding the web
+  image with the new build argument; changing runtime environment variables
+  alone does not update the DSN inlined into the browser bundle.
 - Regression coverage lives in `apps/api/tests/test_sentry_and_demo_fixes.py`
   and `apps/web/src/lib/__tests__/error-tracking.test.ts`.

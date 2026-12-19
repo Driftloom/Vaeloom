@@ -28,6 +28,10 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # the image build identically on CI and on a developer machine.
 ENV CI=true
 ENV NODE_OPTIONS="--max-old-space-size=4096"
+# Next.js inlines NEXT_PUBLIC_* at build time; forward the public Sentry DSN
+# (public by design, not a secret) into the client bundle.
+ARG NEXT_PUBLIC_SENTRY_DSN=
+ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
 
 RUN cd apps/web && pnpm next build --no-lint
 

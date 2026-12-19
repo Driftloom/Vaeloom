@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, waitFor } from '@testing-library/react';
 import WorkspaceIndexPage from '../page';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, clearToken, clearRefreshToken } from '@/lib/api';
 import { navigateTo } from '@/lib/navigation';
 
 jest.mock('next/navigation', () => ({
@@ -42,5 +42,28 @@ describe('WorkspaceIndexPage stale cookie recovery', () => {
     await waitFor(() => {
       expect(navigateTo).toHaveBeenCalledWith('/session-expired');
     });
+  });
+
+  it.each([
+    ['401 unauthenticated', new ApiError(401, 'Not authenticated', 'not_authenticated')],
+    ['403 tenant_suspended', new ApiError(403, 'Tenant suspended', 'tenant_suspended')],
+  ])('ignores %s rejection after effect cleanup', async (_label, rejection) => {
+    let rejectMe!: (reason: unknown) => void;
+    (api.me as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectMe = reject;
+        }),
+    );
+
+    const { unmount } = render(<WorkspaceIndexPage />);
+    await waitFor(() => expect(api.me).toHaveBeenCalledTimes(1));
+    unmount();
+    rejectMe(rejection);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(clearToken).not.toHaveBeenCalled();
+    expect(clearRefreshToken).not.toHaveBeenCalled();
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 });

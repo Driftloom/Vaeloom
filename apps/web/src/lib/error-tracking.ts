@@ -41,6 +41,43 @@ function isSensitiveKey(key: string): boolean {
   return SENSITIVE_KEY_MARKERS.some((marker) => lower.includes(marker));
 }
 
+function stripUrlQuery(value: string): string {
+  const cut = value.search(/[?#]/);
+  return cut === -1 ? value : value.slice(0, cut);
+}
+
+const BREADCRUMB_URL_KEYS = new Set(['url', 'uri', 'href', 'path', 'from', 'to']);
+
+function sanitizeBreadcrumbData(data: Record<string, unknown>): Record<string, unknown> {
+  const scrubbed = scrubSensitiveContext(data) ?? {};
+  for (const [key, value] of Object.entries(scrubbed)) {
+    if (
+      typeof value === 'string' &&
+      (BREADCRUMB_URL_KEYS.has(key.toLowerCase()) ||
+        value.startsWith('/') ||
+        /^https?:\/\//i.test(value))
+    ) {
+      scrubbed[key] = stripUrlQuery(value);
+    }
+  }
+  return scrubbed;
+}
+
+function sanitizeBreadcrumb(crumb: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...crumb };
+  if (typeof next['message'] === 'string') {
+    next['message'] = stripUrlQuery(next['message']);
+  }
+  if (typeof next['url'] === 'string') {
+    next['url'] = stripUrlQuery(next['url']);
+  }
+  const data = next['data'];
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    next['data'] = sanitizeBreadcrumbData(data as Record<string, unknown>);
+  }
+  return next;
+}
+
 export function scrubSensitiveContext(
   input: Record<string, unknown> | undefined,
   depth = 3,
@@ -80,10 +117,32 @@ export function sanitizeSentryEvent(event: SentryErrorEvent): SentryErrorEvent {
     if (event.request.data && typeof event.request.data === 'object') {
       event.request.data = scrubSensitiveContext(event.request.data as Record<string, unknown>);
     }
+    if (typeof event.request.url === 'string') {
+      event.request.url = stripUrlQuery(event.request.url);
+    }
+    if ('query_string' in event.request) {
+      event.request.query_string = FILTERED;
+    }
   }
 
   if (event.extra) {
     event.extra = scrubSensitiveContext(event.extra);
+  }
+
+  if (event.tags) {
+    const tags = scrubSensitiveContext(event.tags as Record<string, unknown>) ?? {};
+    for (const [key, value] of Object.entries(tags)) {
+      if (typeof value === 'string' && value !== FILTERED) {
+        tags[key] = stripUrlQuery(value);
+      }
+    }
+    event.tags = tags as SentryErrorEvent['tags'];
+  }
+
+  if (Array.isArray(event.breadcrumbs)) {
+    event.breadcrumbs = event.breadcrumbs.map((crumb) =>
+      sanitizeBreadcrumb(crumb as unknown as Record<string, unknown>),
+    ) as unknown as SentryErrorEvent['breadcrumbs'];
   }
 
   return event;

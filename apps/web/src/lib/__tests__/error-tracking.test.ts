@@ -250,4 +250,59 @@ describe('error-tracking with conditional Sentry', () => {
       section: 'resume',
     });
   });
+
+  it('scrubs request URL queries, tag URLs, and breadcrumb messages/urls/data', () => {
+    const rawEvent = {
+      request: {
+        url: 'https://app.vaeloom.app/workspace/ws-1/search?q=private-notes#section',
+        query_string: 'q=private-notes',
+      },
+      tags: {
+        url: 'https://app.vaeloom.app/workspace/ws-1?token=secret',
+        route: '/workspace/[workspaceId]',
+        access_token: 'tok-secret',
+      },
+      breadcrumbs: [
+        {
+          category: 'navigation',
+          message: 'Navigated to https://app.vaeloom.app/memory?query=salary',
+          url: 'https://app.vaeloom.app/memory?query=salary#top',
+          data: {
+            url: 'https://app.vaeloom.app/memory?query=salary',
+            from: '/workspace/ws-1?tab=secret',
+            route: '/workspace/[workspaceId]',
+            api_key: 'sk-secret',
+          },
+        },
+        {
+          category: 'xhr',
+          data: { href: 'https://api.vaeloom.app/search?q=private' },
+        },
+      ],
+    } as unknown as SentryErrorEvent;
+
+    const clean = sanitizeSentryEvent(rawEvent);
+    expect(clean.request?.url).toBe('https://app.vaeloom.app/workspace/ws-1/search');
+    expect(clean.request?.query_string).toBe('[Filtered]');
+    expect(clean.tags).toEqual({
+      url: 'https://app.vaeloom.app/workspace/ws-1',
+      route: '/workspace/[workspaceId]',
+      access_token: '[Filtered]',
+    });
+
+    const crumbs = clean.breadcrumbs as unknown as Array<Record<string, unknown>>;
+    expect(crumbs[0]).toMatchObject({
+      message: 'Navigated to https://app.vaeloom.app/memory',
+      url: 'https://app.vaeloom.app/memory',
+      data: {
+        url: 'https://app.vaeloom.app/memory',
+        from: '/workspace/ws-1',
+        route: '/workspace/[workspaceId]',
+        api_key: '[Filtered]',
+      },
+    });
+    expect((crumbs[1]?.data as Record<string, unknown>).href).toBe(
+      'https://api.vaeloom.app/search',
+    );
+  });
 });

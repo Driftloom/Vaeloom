@@ -26,9 +26,9 @@ requirements:
     plan_mapping: { wave: "Wave-0", items: ["jest --ci"] }
     status: "covered"
   - req_id: "REQ-QA-04"
-    req_description: "Full backend suite passes serially with hermetic SQLite"
+    req_description: "Full backend suite passes serially with hermetic SQLite (partitioned bucket runs + reruns; no single full-suite serial run)"
     priority: "P0"
-    plan_mapping: { wave: "Wave-1", items: ["buckets A-F union = 464 files", "Wave-4 serial confirmation"] }
+    plan_mapping: { wave: "Wave-1", items: ["buckets A-F union = 464 files", "Wave-4 affected reruns (single full serial run not performed)"] }
     status: "covered"
   - req_id: "REQ-QA-05"
     req_description: "Security, auth, CSRF, RLS, tenant-isolation pass with negative controls"

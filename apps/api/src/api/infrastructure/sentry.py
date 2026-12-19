@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from ..config import settings
 
@@ -61,6 +62,63 @@ def _scrub_mapping(mapping: Any, *, max_depth: int = 4) -> Any:
     return scrubbed
 
 
+def _strip_url_query(value: Any) -> Any:
+    """Drop query string and fragment from a URL so tokens in links never ship."""
+    if not isinstance(value, str) or ("?" not in value and "#" not in value):
+        return value
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return value
+    if not parts.query and not parts.fragment:
+        return value
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
+_BREADCRUMB_URL_KEYS: frozenset[str] = frozenset({"url", "uri", "href", "path", "from", "to"})
+
+
+def _is_url_like(key: str, value: str) -> bool:
+    return (
+        key.lower() in _BREADCRUMB_URL_KEYS
+        or value.startswith("/")
+        or value.lower().startswith(("http://", "https://"))
+    )
+
+
+def _scrub_breadcrumb_data(data: Any) -> Any:
+    if not isinstance(data, dict):
+        return data
+    scrubbed = _scrub_mapping(data)
+    if isinstance(scrubbed, dict):
+        for key, value in list(scrubbed.items()):
+            if isinstance(value, str) and _is_url_like(str(key), value):
+                scrubbed[key] = _strip_url_query(value)
+    return scrubbed
+
+
+def _scrub_breadcrumbs(breadcrumbs: Any) -> Any:
+    """Redact sensitive breadcrumb data and strip URL queries from messages."""
+    if not isinstance(breadcrumbs, dict):
+        return breadcrumbs
+    values = breadcrumbs.get("values")
+    if isinstance(values, list):
+        cleaned: list[Any] = []
+        for crumb in values:
+            if not isinstance(crumb, dict):
+                cleaned.append(crumb)
+                continue
+            scrubbed = _scrub_mapping(crumb)
+            for field in ("message", "url"):
+                if isinstance(scrubbed.get(field), str):
+                    scrubbed[field] = _strip_url_query(scrubbed[field])
+            if isinstance(scrubbed, dict) and "data" in scrubbed:
+                scrubbed["data"] = _scrub_breadcrumb_data(scrubbed["data"])
+            cleaned.append(scrubbed)
+        breadcrumbs["values"] = cleaned
+    return breadcrumbs
+
+
 def _is_ignored_exception(exc: BaseException | None) -> bool:
     """Return True for expected 4xx HTTP errors, validation errors, or upstream 503s."""
     if exc is None:
@@ -93,11 +151,21 @@ def before_send(event: dict[str, Any], hint: dict[str, Any] | None = None) -> di
             request_ctx["data"] = _scrub_mapping(request_ctx["data"])
         if isinstance(request_ctx.get("env"), dict):
             request_ctx["env"] = _scrub_mapping(request_ctx["env"])
+        if isinstance(request_ctx.get("url"), str):
+            request_ctx["url"] = _strip_url_query(request_ctx["url"])
+        if "query_string" in request_ctx:
+            request_ctx["query_string"] = _FILTERED
 
     user_ctx = event.get("user")
     if isinstance(user_ctx, dict):
         for field in _PII_USER_FIELDS:
             user_ctx.pop(field, None)
+
+    tags = event.get("tags")
+    if isinstance(tags, dict):
+        event["tags"] = _scrub_mapping(tags)
+
+    event["breadcrumbs"] = _scrub_breadcrumbs(event.get("breadcrumbs"))
 
     for section in ("extra", "contexts"):
         if isinstance(event.get(section), dict):
@@ -137,6 +205,7 @@ def setup_sentry() -> bool:
                 "url_query_params": {"mode": "off"},
                 "gen_ai": {"inputs": False, "outputs": False},
                 "database_query_data": False,
+                "stack_frame_variables": False,
             },
             traces_sample_rate=clamped_rate,
             before_send=before_send,
@@ -177,7 +246,7 @@ def is_sentry_enabled() -> bool:
         return False
 
 
-def capture_exception_if_enabled(exc: BaseException, **tags: str) -> str | None:
+def capture_exception_if_enabled(exc: BaseException, **tags: str | None) -> str | None:
     """Capture an unexpected exception in Sentry only when active; never raises."""
     if not is_sentry_enabled() or _is_ignored_exception(exc):
         return None

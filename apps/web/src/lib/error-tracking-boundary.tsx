@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ErrorTracker, initErrorTracking, isReportingEnabled } from './error-tracking';
+import { ErrorTracker, initErrorTracking } from './error-tracking';
 
 interface ErrorTrackingBoundaryProps {
   children: React.ReactNode;
@@ -9,6 +9,7 @@ interface ErrorTrackingBoundaryProps {
 
 interface ErrorTrackingBoundaryState {
   hasError: boolean;
+  reported: boolean;
 }
 
 export class ErrorTrackingBoundary extends React.Component<
@@ -26,7 +27,7 @@ export class ErrorTrackingBoundary extends React.Component<
 
   constructor(props: ErrorTrackingBoundaryProps) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, reported: false };
   }
 
   override componentDidMount(): void {
@@ -43,19 +44,22 @@ export class ErrorTrackingBoundary extends React.Component<
   }
 
   static getDerivedStateFromError(): ErrorTrackingBoundaryState {
-    return { hasError: true };
+    return { hasError: true, reported: false };
   }
 
   override componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
-    ErrorTracker.captureError(error, { componentStack: errorInfo.componentStack ?? '' });
+    const reported = ErrorTracker.captureError(error, {
+      componentStack: errorInfo.componentStack ?? '',
+    });
+    this.setState({ reported });
   }
 
   override render(): React.ReactNode {
     if (this.state.hasError) {
-      // Only claim a report was sent when a real destination is configured —
-      // promising "our team has been notified" while nothing leaves the browser
-      // is a false statement, not a reassurance.
-      const reported = isReportingEnabled();
+      // Only claim a report was sent when captureError actually accepted the
+      // report — promising "our team has been notified" while nothing leaves
+      // the browser is a false statement, not a reassurance.
+      const reported = this.state.reported;
       return (
         <div className="flex flex-col items-center justify-center min-h-[200px] p-8 text-center">
           <h3 className="text-lg font-semibold text-surface-900">Application Error</h3>
@@ -64,7 +68,10 @@ export class ErrorTrackingBoundary extends React.Component<
               ? "An unexpected error occurred. We've sent a report to our team."
               : 'An unexpected error occurred. Please try again.'}
           </p>
-          <button onClick={() => this.setState({ hasError: false })} className="mt-4 btn-primary">
+          <button
+            onClick={() => this.setState({ hasError: false, reported: false })}
+            className="mt-4 btn-primary"
+          >
             Try again
           </button>
         </div>
