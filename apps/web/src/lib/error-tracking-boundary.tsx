@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { ErrorTracker, isReportingEnabled } from './error-tracking';
+import { ErrorTracker, initErrorTracking, isReportingEnabled } from './error-tracking';
 
 interface ErrorTrackingBoundaryProps {
   children: React.ReactNode;
@@ -15,20 +15,31 @@ export class ErrorTrackingBoundary extends React.Component<
   ErrorTrackingBoundaryProps,
   ErrorTrackingBoundaryState
 > {
+  private handleUnhandledRejection = (e: PromiseRejectionEvent): void => {
+    const reason = e.reason instanceof Error ? e.reason : new Error(String(e.reason));
+    ErrorTracker.captureError(reason, { kind: 'unhandledrejection' });
+  };
+
+  private handleWindowError = (e: ErrorEvent): void => {
+    if (e.error) ErrorTracker.captureError(e.error, { kind: 'window.onerror' });
+  };
+
   constructor(props: ErrorTrackingBoundaryProps) {
     super(props);
     this.state = { hasError: false };
   }
 
   override componentDidMount(): void {
+    // Initialize conditional client error tracking early when DSN is configured.
+    initErrorTracking();
     // W-13: surface unhandled errors/rejections through the tracker façade.
-    window.addEventListener('unhandledrejection', (e) => {
-      const reason = e.reason instanceof Error ? e.reason : new Error(String(e.reason));
-      ErrorTracker.captureError(reason, { kind: 'unhandledrejection' });
-    });
-    window.addEventListener('error', (e) => {
-      if (e.error) ErrorTracker.captureError(e.error, { kind: 'window.onerror' });
-    });
+    window.addEventListener('unhandledrejection', this.handleUnhandledRejection);
+    window.addEventListener('error', this.handleWindowError);
+  }
+
+  override componentWillUnmount(): void {
+    window.removeEventListener('unhandledrejection', this.handleUnhandledRejection);
+    window.removeEventListener('error', this.handleWindowError);
   }
 
   static getDerivedStateFromError(): ErrorTrackingBoundaryState {

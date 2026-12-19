@@ -446,14 +446,14 @@ export function ResumeBuilder({ workspaceId }: { workspaceId: string }) {
 
   return (
     <div className="flex flex-col h-full gap-6">
-      <header className="flex flex-col lg:flex-row lg:justify-between lg:items-end gap-4">
+      <header className="flex flex-col 2xl:flex-row 2xl:justify-between 2xl:items-end gap-4">
         <div>
           <h1 className="text-3xl font-display font-medium text-text mb-2">Resume</h1>
           <p className="text-text-muted">
             Review your master resume, generate tailored variants, and export.
           </p>
         </div>
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3 w-full lg:w-auto">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-end gap-3 w-full 2xl:w-auto">
           <div className="flex-1 sm:flex-none">
             <label
               htmlFor="target-role"

@@ -30,7 +30,7 @@ import uuid
 from datetime import datetime, timezone
 
 import bcrypt
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
@@ -167,7 +167,7 @@ async def _ensure_identity(db: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
     account created by an older seed (tenant_id NULL, no membership) is
     repaired in place rather than replaced.
     """
-    from api.models.schema import Tenant, User, Workspace, WorkspaceUser
+    from api.models.schema import OnboardingState, Tenant, User, Workspace, WorkspaceUser
     from api.services.tenant_provisioning import TenantProvisioner
 
     provisioner = TenantProvisioner()
@@ -255,6 +255,8 @@ async def _ensure_identity(db: AsyncSession) -> tuple[uuid.UUID, uuid.UUID]:
         user.status = "ACTIVE"
     workspace.name = DEMO_WORKSPACE_NAME
     workspace.description = DEMO_WORKSPACE_DESCRIPTION
+    # Demo login should enter the seeded workspace directly instead of the onboarding wizard.
+    await db.execute(delete(OnboardingState).where(OnboardingState.user_id == user.id))
     await db.flush()
 
     return user.id, workspace.id, tenant.id

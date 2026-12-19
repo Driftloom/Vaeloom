@@ -66,6 +66,15 @@ export default function WorkspaceIndexPage() {
           cleanupAndGoLogin();
           return;
         }
+        // Stale HttpOnly session cookie (e.g., deleted/reset demo tenant) cannot be
+        // cleared by client JavaScript; route via /session-expired so middleware
+        // deletes the cookies server-side instead of bouncing /login <-> /workspace.
+        if (err instanceof ApiError && err.status === 403 && err.code === 'tenant_suspended') {
+          clearToken();
+          clearRefreshToken();
+          navigateTo('/session-expired');
+          return;
+        }
 
         // Anything else - a 5xx, a network failure because the API is down, a
         // timeout - is NOT an authentication verdict. Signing the user out of

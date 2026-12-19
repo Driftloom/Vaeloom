@@ -29,6 +29,19 @@ function isTokenValid(token: string | undefined): boolean {
   }
 }
 
+function parseOrigin(rawUrl: string | undefined): string {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token =
@@ -91,22 +104,16 @@ export function middleware(request: NextRequest) {
     request.nextUrl.hostname === 'localhost' ||
     request.nextUrl.hostname === '127.0.0.1';
 
-  // A separately deployed API origin (NEXT_PUBLIC_API_URL) must be admitted
-  // to connect-src or the browser silently blocks every API call -- the
-  // failure leaves no console error and no network row. Parse defensively:
-  // a malformed env value must never widen the policy to a wildcard.
-  let configuredApiOrigin = '';
-  const configuredApiUrl = process.env['NEXT_PUBLIC_API_URL'];
-  if (configuredApiUrl) {
-    try {
-      const parsed = new URL(configuredApiUrl);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        configuredApiOrigin = ` ${parsed.origin}`;
-      }
-    } catch {
-      configuredApiOrigin = '';
-    }
-  }
+  // A separately deployed API origin (NEXT_PUBLIC_API_URL) or Sentry ingest
+  // origin must be admitted to connect-src or the browser silently blocks requests.
+  // Parse defensively: a malformed env value must never widen the policy to a wildcard.
+  const apiOrigin = parseOrigin(process.env['NEXT_PUBLIC_API_URL']);
+  const sentryOrigin = parseOrigin(
+    process.env['NEXT_PUBLIC_SENTRY_DSN'] || process.env['SENTRY_DSN'],
+  );
+  const extraConnectOrigins = Array.from(new Set([apiOrigin, sentryOrigin].filter(Boolean)))
+    .map((origin) => ` ${origin}`)
+    .join('');
 
   // Production enables a script ONLY via the per-request nonce ('strict-dynamic'
   // lets the bundler load its own chunked scripts transitively). Dev keeps
@@ -124,7 +131,7 @@ export function middleware(request: NextRequest) {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob: https://vaeloom.app https://*.supabase.co https://*.googleusercontent.com https://*.githubusercontent.com https://*.slack.com",
-    `connect-src 'self' https://*.supabase.co https://accounts.google.com https://*.algolia.net https://*.algolianet.com https://analytics.vaeloom.app https://vaeloom.app${configuredApiOrigin}${
+    `connect-src 'self' https://*.supabase.co https://accounts.google.com https://*.algolia.net https://*.algolianet.com https://analytics.vaeloom.app https://vaeloom.app${extraConnectOrigins}${
       allowLocalApi
         ? ' http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8000 ws://127.0.0.1:8000'
         : ''

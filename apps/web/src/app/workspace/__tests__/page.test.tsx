@@ -1,0 +1,46 @@
+import React from 'react';
+import { render, waitFor } from '@testing-library/react';
+import WorkspaceIndexPage from '../page';
+import { api, ApiError } from '@/lib/api';
+import { navigateTo } from '@/lib/navigation';
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+}));
+
+jest.mock('@/lib/navigation', () => ({
+  navigateTo: jest.fn(),
+}));
+
+jest.mock('@/lib/api', () => {
+  const actual = jest.requireActual('@/lib/api');
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      me: jest.fn(),
+      createWorkspace: jest.fn(),
+    },
+    clearToken: jest.fn(),
+    clearRefreshToken: jest.fn(),
+    setToken: jest.fn(),
+  };
+});
+
+describe('WorkspaceIndexPage stale cookie recovery', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('routes 403 tenant_suspended to /session-expired so HttpOnly cookies are cleared', async () => {
+    (api.me as jest.Mock).mockRejectedValueOnce(
+      new ApiError(403, 'Tenant suspended', 'tenant_suspended'),
+    );
+
+    render(<WorkspaceIndexPage />);
+
+    await waitFor(() => {
+      expect(navigateTo).toHaveBeenCalledWith('/session-expired');
+    });
+  });
+});

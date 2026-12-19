@@ -146,12 +146,21 @@ const demoEnv = {
   VAELOOM_TARGET_URL: demoDatabaseUrl,
   JWT_SECRET: "demo-jwt-secret-not-for-production-32-chars",
   ENCRYPTION_KEY: "demo-encryption-key-not-for-prod-32b=",
-  LLM_API_KEY: "mock-key",
+  LLM_PROVIDER: "groq",
+  LLM_API_KEY: "",
+  GEMINI_API_KEY: "",
+  GROQ_API_KEY: "",
+  OPENAI_API_KEY: "",
+  ANTHROPIC_API_KEY: "",
+  OLLAMA_API_KEY: "",
   JEV_API_KEY: "",
   SSO_PROVIDERS: "{}",
   REDIS__URL: "",
   REDIS_URL: "",
   RATE_LIMIT_REDIS_URL: "",
+  SENTRY_DSN: "",
+  SENTRY_TRACES_SAMPLE_RATE: "0.0",
+  NEXT_PUBLIC_SENTRY_DSN: "",
   OTEL_SDK_DISABLED: "true",
   ENVIRONMENT: "development",
   ALLOW_LOCAL_API: "true",
@@ -343,8 +352,13 @@ async function main() {
   const demoEmail = process.env.DEMO_EMAIL ?? "demo@vaeloom.app";
   const demoPassword = process.env.DEMO_PASSWORD ?? "demo1234";
   console.log("\n" + "=".repeat(64));
-  if (startWeb) console.log(`  Open     http://localhost:${WEB_PORT}/login`);
-  if (startApi) console.log(`  API      http://127.0.0.1:${API_PORT}/docs`);
+  if (startWeb) console.log(`  Open     http://127.0.0.1:${WEB_PORT}/login`);
+  if (startApi) {
+    console.log(`  API      http://127.0.0.1:${API_PORT}/docs`);
+    if (startWeb) {
+      console.log(`  Swagger  Sign in on http://127.0.0.1:${WEB_PORT}/login first so /docs shares the session cookie (or click Authorize in Swagger).`);
+    }
+  }
   console.log(`  Sign in  ${demoEmail} / ${demoPassword}`);
   console.log(`  Data     ${DEMO_DB}`);
   if (startApi) {

@@ -23,7 +23,7 @@ export const Input: React.FC<InputProps> = ({
   const errorClasses = 'border-error focus:border-error focus:ring-error/20';
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-1 w-full">
       {label && (
         <label htmlFor={inputId} className="block text-sm font-medium text-text">
           {label}
