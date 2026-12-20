@@ -11,7 +11,7 @@ uncommitted user changes, which were treated as part of the system under test).
 | Web lint | **PASS** (0 errors, 21 warnings) |
 | Web unit/component (Jest) | **PASS** — 96 suites, 1361 tests |
 | Generated-artifact drift checks | **PASS** — tokens, memory union (36), tool fallback (68), SDK types |
-| Backend pytest (464 files, 5788 tests, serial/hermetic bucket runs) | **PASS after fixes** — 5695 passed, 91 env-gated skips, 2 xfailed, 0 outstanding failures (aggregate of initial bucket runs + isolated/file reruns; no single full-serial 464-file run was executed) |
+| Backend pytest (463 files, 5788 tests, serial/hermetic bucket runs) | **PASS after fixes** — 5695 passed, 91 env-gated skips, 2 xfailed, 0 outstanding failures (aggregate of initial bucket runs + isolated/file reruns; no single full-serial 463-file run was executed) |
 | Playwright E2E (production build + real API) | **PASS** — 58 passed (16.1m) |
 | Defects found | **2 real defects fixed and re-verified** (1 API startup crash, 1 web build crash) |
 
@@ -109,9 +109,14 @@ run.
 | B_agent | 80 | 1615 | 1 failed, 1613 passed, 1 skipped (chunked: run1 partial + capability + B1/B2; unique totals) | 1614 passed, 1 skipped |
 | C_memory | 38 | 610 | 603 passed, 5 skipped, 2 xfailed (3 chunks) | 603 passed, 5 skipped, 2 xfailed |
 | D_docs | 61 | 365 | 349 passed, 1 skipped, 9 errors (4 collection + 5 setup) | 364 passed, 1 skipped |
-| E_platform | 74 | 850 | 1 failed, 847 passed, 2 skipped | 848 passed, 2 skipped |
+| E_platform | 73 | 850 | 1 failed, 847 passed, 2 skipped | 848 passed, 2 skipped |
 | F_infra | 140 | 1631 | 36 failed, 1513 passed, 51 skipped, 26 errors (25 setup + 1 collection) | 1580 passed, 51 skipped |
-| **Total** | **464** | **5788** | **5610 passed, 39 failed, 91 skipped, 2 xfailed, 30 setup errors, 5 collection errors (16 tests uncollected)** | **5695 passed, 91 skipped, 2 xfailed, 0 failures** |
+| **Total** | **463** | **5788** | **5610 passed, 39 failed, 91 skipped, 2 xfailed, 30 setup errors, 5 collection errors (16 tests uncollected)** | **5695 passed, 91 skipped, 2 xfailed, 0 failures** |
+
+File counts reflect the checked-in manifests after removing the stale
+`apps/api/tests/test_p1_repro.py` entry from `E_platform.txt` (E_platform
+74→73, total 464→463). Collected and test totals above are the campaign's
+recorded aggregate and were not recalculated.
 
 Key exact summary lines:
 
@@ -147,7 +152,9 @@ Key exact summary lines:
   `test_check_pg_downgrade` 2, `test_run_pg_verification_wrapper` 3).
 - **Live Redis/staging (all in F):** 8 `test_redis_cas`, 4
   `test_background_nonce_redis`, 4 `test_queue_live_staging`, 3
-  `test_staging_api_isolation`.
+  `test_staging_api_isolation`. The latter two files carry the `staging` marker
+  and are excluded from the current default bucket invocation (opt-in via
+  `-m staging`); the initial campaign ran them unmarked and they skipped.
 
 Skip counts were re-confirmed by a targeted `-rs` run of those files
 (`a_skip_audit.log`: 30 passed, 31 skipped; `f_skip_audit.log`: 46 passed,
@@ -161,9 +168,12 @@ Skip counts were re-confirmed by a targeted `-rs` run of those files
 
 ### Live-provider note
 
-`tests/integration/module05/test_agent_llm_live.py` did **not** skip on this
-machine: local `apps/api/.env` supplies provider keys and the test made a real
-provider call (it passed). Not hermetic — flagged as residual environment risk.
+`tests/integration/module05/test_agent_llm_live.py` is marked `live_provider`.
+During the initial campaign it did **not** skip on this machine: local
+`apps/api/.env` supplied provider keys and the test made a real provider call
+(it passed). Not hermetic — this is why the checked-in `quickstart.md` default
+bucket invocation now filters `-m "not live_provider and not staging"` and
+runs live-provider suites only through an explicit opt-in command.
 Sentry BadDsn crash is gone; API now logs `Sentry disabled: invalid configuration
 (BadDsn)` on startup.
 
@@ -213,8 +223,10 @@ was hand-edited.
   and live Redis/staging suites (19 skipped tests in F) were not exercised —
   require a disposable PG/Redis environment (`verify:pg` /
   `VAELOOM_TEST_PG_URL`, staging Redis/API).
-- **Live-provider suites** (MinIO, Ollama Cloud, TypeSafe AI Jev) are deferred
-  and documented; `test_agent_llm_live` ran against the local `.env` keys.
+- **Live-provider suites** (MinIO, Ollama Cloud, TypeSafe AI Jev) and deployed
+  staging suites are deferred and documented (`live_provider` / `staging`
+  markers); the initial campaign's `test_agent_llm_live` run used the local
+  `.env` keys before the default bucket filter excluded it.
 - **Flakes under CPU contention:** the bcrypt p95 latency test and
   `test_openai_parser_deltas_and_tool_calls` can fail under heavy parallel load
   and pass in isolation. CI's serial/loadfile distribution is less contended,

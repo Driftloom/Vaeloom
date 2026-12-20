@@ -5,7 +5,7 @@
 ### D1 — Runner topology
 - **Decision:** three runners (Playwright, Jest, pytest) driven from the repo root;
   backend split into area buckets executed by parallel agents.
-- **Rationale:** 464 backend files serial in one process is the only trustworthy
+- **Rationale:** 463 checked-in backend files serial in one process is the only trustworthy
   whole-suite signal on Windows (xdist crashes), but a single serial run gives no
   parallelism. Bucketing preserves serial semantics per bucket while overlapping
   independent buckets.
@@ -36,7 +36,7 @@
 
 - Working tree has uncommitted changes across API, web, ui-kit, scripts — the
   system under test includes them.
-- Backend: 464 `test_*.py` files; pytest `addopts = -n 4 --dist loadfile
+- Backend: 463 checked-in `test_*.py` files; pytest `addopts = -n 4 --dist loadfile
   --timeout=120`.
 - Web: 78 unit/component tests; 12 Playwright specs; route manifest 47 ids with a
   documented floor of 34.

@@ -16,6 +16,7 @@ from ..config import settings
 # Single source of truth for secret detection lives in temporal.validation so
 # redaction, workflow-history validation, and graph-state validation never drift.
 from ..temporal.validation import SECRET_KEYS as _REDACT_KEYS
+from ..utils.path_redaction import safe_request_path
 
 correlation_id_var: ContextVar[str] = ContextVar("correlation_id", default="")
 tenant_id_var: ContextVar[str] = ContextVar("tenant_id", default="")
@@ -157,7 +158,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         logger.info(
             "request  method=%s  path=%s  status=%d  duration=%.3f  correlation_id=%s",
             request.method,
-            request.url.path,
+            safe_request_path(request),
             response.status_code,
             duration,
             cid,

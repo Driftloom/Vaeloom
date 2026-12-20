@@ -28,7 +28,7 @@ requirements:
   - req_id: "REQ-QA-04"
     req_description: "Full backend suite passes serially with hermetic SQLite (partitioned bucket runs + reruns; no single full-suite serial run)"
     priority: "P0"
-    plan_mapping: { wave: "Wave-1", items: ["buckets A-F union = 464 files", "Wave-4 affected reruns (single full serial run not performed)"] }
+    plan_mapping: { wave: "Wave-1", items: ["buckets A-F union = 463 files", "Wave-4 affected reruns (single full serial run not performed)"] }
     status: "covered"
   - req_id: "REQ-QA-05"
     req_description: "Security, auth, CSRF, RLS, tenant-isolation pass with negative controls"
@@ -53,7 +53,7 @@ requirements:
   - req_id: "REQ-QA-09"
     req_description: "Platform routers pass"
     priority: "P0"
-    plan_mapping: { wave: "Wave-1", items: ["bucket E_platform (74 files)"] }
+    plan_mapping: { wave: "Wave-1", items: ["bucket E_platform (73 files)"] }
     status: "covered"
   - req_id: "REQ-QA-10"
     req_description: "Infrastructure, DB, migrations, state, queues, metrics pass"
@@ -81,7 +81,7 @@ requirements:
     plan_mapping: { wave: "Wave-0", items: ["token/memory-union/tool-fallback/sdk checks"] }
     status: "covered"
   - req_id: "REQ-QA-15"
-    req_description: "Live-provider suites explicitly deferred"
+    req_description: "Live-provider and deployed-staging suites explicitly deferred"
     priority: "P2"
     plan_mapping: { wave: "Wave-4", items: ["results.md deferred section"] }
     status: "covered"
@@ -97,5 +97,5 @@ validation:
   passed: true
   errors: []
   warnings:
-    - "Live-provider suites are deferred by design (external credentials)."
+    - "Live-provider and deployed-staging suites are deferred by design."
     - "Visual pixel baselines are advisory on Windows."

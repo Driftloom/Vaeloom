@@ -79,25 +79,28 @@ and rationale.
 
 | Setting | Scope | Default | Notes |
 |---------|-------|---------|-------|
-| `SENTRY_DSN` | API; web server fallback | empty (disabled) | Empty disables Sentry with no network traffic; web `instrumentation.ts` falls back to `NEXT_PUBLIC_SENTRY_DSN` |
+| `SENTRY_DSN` | API; web server (preferred) | empty (disabled) | Empty disables Sentry with no network traffic; web `instrumentation.ts` prefers a trimmed non-blank `SENTRY_DSN` and falls back to `NEXT_PUBLIC_SENTRY_DSN` |
 | `SENTRY_TRACES_SAMPLE_RATE` | API | `0.0` | Clamped to `0.0`-`1.0`; production template sets `0.0` (error-only by default) |
-| `NEXT_PUBLIC_SENTRY_DSN` | Browser and server | empty (disabled) | Browser reports use this DSN; web tracing stays at `0`; inlined at build time |
+| `NEXT_PUBLIC_SENTRY_DSN` | Browser; web server fallback | empty (disabled) | Browser reports use this DSN; also the fallback for `instrumentation.ts` when `SENTRY_DSN` is blank; web tracing stays at `0`; inlined at build time |
 | `SENTRY_AUTH_TOKEN` | Next.js build | unset | Required only for Sentry sourcemap upload |
 
 Privacy controls: Sentry SDK `data_collection` turns off user info, cookies,
 request bodies, URL query parameters, GenAI inputs/outputs, database query
 data, and stack-frame local variables (`stack_frame_variables: False`).
-`before_send` redacts sensitive headers, cookies, tokens, passwords, and
-secrets, removes email, username, IP address, and name from the user context,
-strips query strings and fragments from request URLs and URL-like tag values,
-drops `request.query_string`, and strips query/fragment and nested URL data
-from breadcrumb messages, URLs, and `data` (including `href`). Unmatched
-request paths are omitted from the `path` tag; matched routes carry only the
-route template, never concrete path values. The API drops expected client
-errors (4xx) and provider outage exceptions (`LLMProviderError`,
+API `before_send` redacts sensitive headers, cookies, tokens, passwords, and
+secrets recursively through mappings and lists, removes email, username, IP
+address, and name from the user context, strips query strings and fragments and
+redacts secret path segments (invitation, reset, verification, and opaque token
+values) from `request.url` and URL-like values in tags, extra/contexts, and
+breadcrumbs, drops `request.query_string`, and sanitizes nested breadcrumb
+`data` (including nested objects such as `request.href` and list entries).
+Unmatched request paths are omitted from the `path` tag; matched routes carry
+only the route template, never concrete path values. The API drops expected
+client errors (4xx) and provider outage exceptions (`LLMProviderError`,
 `TemporalUnavailableError`) before sending. The web tracker attaches only an
-opaque user id, applies equivalent event sanitization (`request.url`,
-`query_string`, tags, breadcrumbs and their nested `data`), and ignores
+opaque user id and applies its own event sanitization: recursive sensitive-key
+scrubbing, query/fragment stripping on `request.url`, tag strings, breadcrumb
+messages/URLs, and direct URL-like breadcrumb `data` values, and it ignores
 `AbortError`.
 
 The web middleware adds the Sentry ingest origin from the configured DSN to
@@ -107,7 +110,8 @@ Docker build argument: `apps/web/Dockerfile` declares
 `ARG NEXT_PUBLIC_SENTRY_DSN` and exports it before `next build`, and
 `docker-compose.prod.yml` forwards `${NEXT_PUBLIC_SENTRY_DSN:-}`. Configure
 browser/web and API reporting separately — `SENTRY_DSN` configures the API
-(and is the server-only fallback in `apps/web/src/instrumentation.ts`), while
+(and is the preferred server-side DSN in `apps/web/src/instrumentation.ts`,
+which falls back to `NEXT_PUBLIC_SENTRY_DSN` when it is blank), while
 `NEXT_PUBLIC_SENTRY_DSN` configures the browser tracker. Code lives in
 `apps/api/src/api/infrastructure/sentry.py`, `apps/web/src/lib/error-tracking.ts`,
 `apps/web/src/instrumentation.ts`, and `apps/web/src/middleware.ts`.

@@ -36,13 +36,18 @@ The previous integration violated both rules:
    HTTP bodies, URL query parameters, GenAI inputs and outputs, database query
    data, and stack-frame local variables (`stack_frame_variables: False`).
    `before_send` scrubs sensitive keys (authorization, cookies, tokens,
-   passwords, API keys, secrets), removes email, username, IP address, and name
-   from the user context, strips query strings and fragments from `request.url`
-   and URL-like tag values, drops `request.query_string`, and sanitizes
-   breadcrumb messages, URLs, and nested `data` (including `href`). The request
+   passwords, API keys, secrets) and URL-like values recursively through
+   mappings and lists in request headers/data/env, tags, extra/contexts, and
+   breadcrumbs; removes email, username, IP address, and name from the user
+   context; strips query strings and fragments and redacts secret path segments
+   (such as `/invitations/<token>/accept`) from `request.url` and URL-like
+   values; drops `request.query_string`; and sanitizes breadcrumb messages,
+   URLs, and nested `data` (including `href` and list entries). The request
    `path` tag carries only a matched route template; unmatched paths are
-   omitted. The web tracker sends only an opaque user id and applies equivalent
-   event sanitization.
+   omitted. The web tracker sends only an opaque user id and applies its own
+   event sanitization (sensitive-key scrubbing, query/fragment stripping on
+   request URLs, tag values, breadcrumb messages/URLs, and direct URL-like
+   breadcrumb `data` values).
 4. **Denial filtering.** Expected client errors (HTTP 4xx) and provider
    availability failures (`LLMProviderError`, `TemporalUnavailableError`) are
    dropped before transmission on the API. The web tracker ignores
@@ -58,9 +63,10 @@ The previous integration violated both rules:
 7. **Build-time web configuration.** Next.js inlines `NEXT_PUBLIC_SENTRY_DSN`
    during `next build`, so `apps/web/Dockerfile` declares
    `ARG NEXT_PUBLIC_SENTRY_DSN` and exports it before the build, and
-   `docker-compose.prod.yml` forwards it. `SENTRY_DSN` remains the server-side
-   fallback in `instrumentation.ts`. Browser and API reporting are verified
-   separately.
+   `docker-compose.prod.yml` forwards it. In `instrumentation.ts`, `SENTRY_DSN`
+   is the server-side DSN when set; a trimmed non-blank `SENTRY_DSN` takes
+   precedence and `NEXT_PUBLIC_SENTRY_DSN` is the fallback. Browser and API
+   reporting are verified separately.
 
 ## Consequences
 

@@ -15,7 +15,7 @@ of the system under test and must not be reverted).
 
 | Surface | Measured | Source |
 | --- | --- | --- |
-| Backend test files (`apps/api/tests/**/test_*.py`) | 464 | `Get-ChildItem` |
+| Backend test files (`apps/api/tests/**/test_*.py`) | 463 | `git ls-files` |
 | Backend test files incl. helpers/fixtures | 476 | `Get-ChildItem` |
 | Web unit/component tests (`*.test.ts(x)`) | 78 | `Get-ChildItem` |
 | Playwright E2E specs | 12 | `apps/web/e2e/*.spec.ts` |
@@ -45,7 +45,7 @@ number in the results file is read from a command run in this session.
 | REQ-QA-12 | Every workspace route renders (no 404, exactly one `<h1>`) — manifest floor 34 | P0 | `route-smoke.spec.ts` |
 | REQ-QA-13 | Feature E2E flows: documents upload, files/chat, memory honesty, mutations, negative paths, quality/axe/overflow | P0 | `module05-documents`, `files-chat`, `memory-honesty`, `mutations`, `negative`, `quality`, `security-identity` specs |
 | REQ-QA-14 | Generated artifacts are in sync (design tokens, memory type union, tool fallback, OpenAPI, SDK types) | P1 | `--check` generators |
-| REQ-QA-15 | Live-provider suites (MinIO, Ollama Cloud, TypeSafe AI Jev) are explicitly deferred, not silently skipped | P2 | documented in results |
+| REQ-QA-15 | Live-provider suites (MinIO, Ollama Cloud, TypeSafe AI Jev) and deployed-staging suites are explicitly deferred, not silently skipped | P2 | documented in results |
 | REQ-QA-16 | Every confirmed defect is fixed and re-verified; no assertion weakened to go green | P0 | per-defect evidence |
 
 ---
@@ -70,7 +70,7 @@ root cause, fix source (not the assertion), re-run the failing test plus the
 neighbouring suite that could regress.
 
 **Wave 4 — Re-verify & report.** Re-run affected buckets + full static gates.
-No single 464-file serial full-suite run is performed; REQ-QA-04 is reported
+No single 463-file serial full-suite run is performed; REQ-QA-04 is reported
 as partitioned serial bucket runs plus isolated/file reruns. Write `results.md`
 with exact commands, counts and residual risks.
 

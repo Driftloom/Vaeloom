@@ -12,6 +12,8 @@ from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import JSONResponse, Response
 
+from ..utils.path_redaction import safe_request_path
+
 logger = logging.getLogger("vaeloom-api.middleware.prompt_injection")
 
 SKIP_PATHS = frozenset({
@@ -61,7 +63,7 @@ class PromptInjectionMiddleware(BaseHTTPMiddleware):
             if detection:
                 logger.warning(
                     "Prompt injection detected  path=%s  method=%s  pattern=%s",
-                    request.url.path, request.method, detection,
+                    safe_request_path(request), request.method, detection,
                 )
                 return JSONResponse(
                     status_code=400,
@@ -78,7 +80,7 @@ class PromptInjectionMiddleware(BaseHTTPMiddleware):
                 if llm_flag is True:
                     logger.warning(
                         "Prompt injection detected via LLM classifier path=%s method=%s",
-                        request.url.path, request.method,
+                        safe_request_path(request), request.method,
                     )
                     return JSONResponse(
                         status_code=400,

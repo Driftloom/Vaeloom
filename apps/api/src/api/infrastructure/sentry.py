@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import logging
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
 from ..config import settings
+from ..utils.path_redaction import sanitize_url
 
 logger = logging.getLogger(__name__)
 
@@ -46,35 +46,6 @@ _PII_USER_FIELDS: frozenset[str] = frozenset({"email", "username", "ip_address",
 _FILTERED = "[Filtered]"
 
 
-def _scrub_mapping(mapping: Any, *, max_depth: int = 4) -> Any:
-    """Redact sensitive keys recursively while preserving non-sensitive structure."""
-    if not isinstance(mapping, dict) or max_depth <= 0:
-        return mapping
-    scrubbed: dict[Any, Any] = {}
-    for key, value in mapping.items():
-        key_lower = str(key).lower()
-        if key_lower in _SENSITIVE_KEYS or any(marker in key_lower for marker in ("secret", "password", "token", "api_key")):
-            scrubbed[key] = _FILTERED
-        elif isinstance(value, dict):
-            scrubbed[key] = _scrub_mapping(value, max_depth=max_depth - 1)
-        else:
-            scrubbed[key] = value
-    return scrubbed
-
-
-def _strip_url_query(value: Any) -> Any:
-    """Drop query string and fragment from a URL so tokens in links never ship."""
-    if not isinstance(value, str) or ("?" not in value and "#" not in value):
-        return value
-    try:
-        parts = urlsplit(value)
-    except ValueError:
-        return value
-    if not parts.query and not parts.fragment:
-        return value
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
-
-
 _BREADCRUMB_URL_KEYS: frozenset[str] = frozenset({"url", "uri", "href", "path", "from", "to"})
 
 
@@ -86,19 +57,55 @@ def _is_url_like(key: str, value: str) -> bool:
     )
 
 
-def _scrub_breadcrumb_data(data: Any) -> Any:
-    if not isinstance(data, dict):
-        return data
-    scrubbed = _scrub_mapping(data)
-    if isinstance(scrubbed, dict):
-        for key, value in list(scrubbed.items()):
-            if isinstance(value, str) and _is_url_like(str(key), value):
-                scrubbed[key] = _strip_url_query(value)
+def _scrub_value(value: Any, *, max_depth: int, key_hint: str = "") -> Any:
+    if max_depth <= 0:
+        return value
+    if isinstance(value, dict):
+        return _scrub_mapping(value, max_depth=max_depth - 1, key_hint=key_hint)
+    if isinstance(value, (list, tuple)):
+        return [
+            _scrub_value(item, max_depth=max_depth - 1, key_hint=key_hint)
+            for item in value
+        ]
+    if isinstance(value, str) and _is_url_like(key_hint, value):
+        return sanitize_url(value)
+    return value
+
+
+def _scrub_mapping(mapping: Any, *, max_depth: int = 4, key_hint: str = "") -> Any:
+    """Redact sensitive keys and URL secrets recursively through dicts/lists."""
+    if max_depth <= 0:
+        return mapping
+    if isinstance(mapping, (list, tuple)):
+        return [
+            _scrub_value(item, max_depth=max_depth - 1, key_hint=key_hint)
+            for item in mapping
+        ]
+    if not isinstance(mapping, dict):
+        return mapping
+    scrubbed: dict[Any, Any] = {}
+    for key, value in mapping.items():
+        key_str = str(key)
+        key_lower = key_str.lower()
+        if key_lower in _SENSITIVE_KEYS or any(
+            marker in key_lower for marker in ("secret", "password", "token", "api_key")
+        ):
+            scrubbed[key] = _FILTERED
+        elif isinstance(value, (dict, list, tuple)):
+            scrubbed[key] = _scrub_value(value, max_depth=max_depth, key_hint=key_str)
+        elif isinstance(value, str) and _is_url_like(key_str, value):
+            scrubbed[key] = sanitize_url(value)
+        else:
+            scrubbed[key] = value
     return scrubbed
 
 
+def _scrub_breadcrumb_data(data: Any) -> Any:
+    return _scrub_mapping(data)
+
+
 def _scrub_breadcrumbs(breadcrumbs: Any) -> Any:
-    """Redact sensitive breadcrumb data and strip URL queries from messages."""
+    """Redact sensitive breadcrumb data and strip URL secrets from messages."""
     if not isinstance(breadcrumbs, dict):
         return breadcrumbs
     values = breadcrumbs.get("values")
@@ -111,7 +118,7 @@ def _scrub_breadcrumbs(breadcrumbs: Any) -> Any:
             scrubbed = _scrub_mapping(crumb)
             for field in ("message", "url"):
                 if isinstance(scrubbed.get(field), str):
-                    scrubbed[field] = _strip_url_query(scrubbed[field])
+                    scrubbed[field] = sanitize_url(scrubbed[field])
             if isinstance(scrubbed, dict) and "data" in scrubbed:
                 scrubbed["data"] = _scrub_breadcrumb_data(scrubbed["data"])
             cleaned.append(scrubbed)
@@ -152,7 +159,7 @@ def before_send(event: dict[str, Any], hint: dict[str, Any] | None = None) -> di
         if isinstance(request_ctx.get("env"), dict):
             request_ctx["env"] = _scrub_mapping(request_ctx["env"])
         if isinstance(request_ctx.get("url"), str):
-            request_ctx["url"] = _strip_url_query(request_ctx["url"])
+            request_ctx["url"] = sanitize_url(request_ctx["url"])
         if "query_string" in request_ctx:
             request_ctx["query_string"] = _FILTERED
 

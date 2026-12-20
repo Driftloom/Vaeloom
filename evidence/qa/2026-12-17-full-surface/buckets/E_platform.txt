@@ -51,7 +51,6 @@ apps/api/tests/test_p1_claim_race.py
 apps/api/tests/test_p1_http_idem.py
 apps/api/tests/test_p1_kg_matrix.py
 apps/api/tests/test_p1_mock_truthful.py
-apps/api/tests/test_p1_repro.py
 apps/api/tests/test_p1_resume.py
 apps/api/tests/test_phase4_anticipation_and_federation.py
 apps/api/tests/test_plugin_service.py

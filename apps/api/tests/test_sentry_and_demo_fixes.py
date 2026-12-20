@@ -146,7 +146,9 @@ class TestSentryIntegration:
 
         cleaned = sentry_mod.before_send(event, hint)
         assert cleaned is not None
-        assert cleaned["request"]["url"] == "https://api.vaeloom.app/workspaces/ws-1/invitations/abc"
+        assert cleaned["request"]["url"] == (
+            "https://api.vaeloom.app/workspaces/ws-1/invitations/[Filtered]"
+        )
         assert cleaned["request"]["query_string"] == "[Filtered]"
         assert cleaned["tags"] == {
             "correlation_id": "corr-1",
@@ -161,6 +163,196 @@ class TestSentryIntegration:
             "route": "/workspaces",
             "href": "https://api.vaeloom.app/invite",
         }
+
+    def test_before_send_scrubs_nested_url_values_in_tags_and_breadcrumb_data(self):
+        exc = RuntimeError("unexpected failure")
+        hint = {"exc_info": (type(exc), exc, None)}
+        event = {
+            "tags": {
+                "url": "https://api.vaeloom.app/invitations/tag-secret/accept?token=tag-query",
+                "nested": {
+                    "href": "/invitations/nested-tag-secret/decline?token=nested-query"
+                },
+                "links": [
+                    "https://api.vaeloom.app/verification/list-tag-secret?token=list-query"
+                ],
+            },
+            "breadcrumbs": {
+                "values": [
+                    {
+                        "message": "request failed",
+                        "data": {
+                            "request": {
+                                "href": "https://api.vaeloom.app/invitations/data-secret/accept?token=data-query",
+                                "headers": {"Authorization": "Bearer data-secret-header"},
+                            },
+                            "links": [
+                                "https://api.vaeloom.app/invitations/list-secret/accepted#frag",
+                                {"uri": "/reset/object-secret?token=object-query"},
+                            ],
+                        },
+                    }
+                ]
+            },
+            "extra": {
+                "context": {
+                    "url": "https://api.vaeloom.app/invitations/extra-secret/accept?token=extra-query"
+                }
+            },
+        }
+
+        cleaned = sentry_mod.before_send(event, hint)
+        assert cleaned is not None
+        rendered = repr(cleaned)
+        for secret in (
+            "tag-secret",
+            "tag-query",
+            "nested-tag-secret",
+            "nested-query",
+            "list-tag-secret",
+            "list-query",
+            "data-secret",
+            "data-query",
+            "data-secret-header",
+            "list-secret",
+            "object-secret",
+            "object-query",
+            "extra-secret",
+            "extra-query",
+        ):
+            assert secret not in rendered
+        assert cleaned["tags"]["url"] == (
+            "https://api.vaeloom.app/invitations/[Filtered]/accept"
+        )
+        assert cleaned["tags"]["nested"]["href"] == (
+            "/invitations/[Filtered]/decline"
+        )
+        assert cleaned["tags"]["links"] == [
+            "https://api.vaeloom.app/verification/[Filtered]"
+        ]
+        data = cleaned["breadcrumbs"]["values"][0]["data"]
+        assert data["request"]["href"] == (
+            "https://api.vaeloom.app/invitations/[Filtered]/accept"
+        )
+        assert data["request"]["headers"]["Authorization"] == "[Filtered]"
+        assert data["links"] == [
+            "https://api.vaeloom.app/invitations/[Filtered]/accepted",
+            {"uri": "/reset/[Filtered]"},
+        ]
+        assert cleaned["extra"]["context"]["url"] == (
+            "https://api.vaeloom.app/invitations/[Filtered]/accept"
+        )
+
+    @pytest.mark.asyncio
+    async def test_failing_invitation_event_omits_token_from_url_and_breadcrumbs(
+        self, monkeypatch, caplog
+    ):
+        import logging
+
+        from starlette.requests import Request
+
+        from api.middleware import exception_handler as eh
+
+        token = "invitation-bearer-secret-123"
+        captured: dict = {}
+
+        def fake_capture(exc: BaseException, **tags: str | None) -> str:
+            captured["tags"] = tags
+            return "event-1"
+
+        monkeypatch.setattr(eh, "capture_exception_if_enabled", fake_capture)
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": f"/api/v1/workspaces/ws-1/invitations/{token}/accept",
+            "query_string": b"token=query-secret",
+            "headers": [],
+            "route": type(
+                "Route",
+                (),
+                {"path": "/api/v1/workspaces/{workspace_id}/invitations/{token}/accept"},
+            )(),
+        }
+        request = Request(scope)
+        with caplog.at_level(logging.ERROR):
+            response = await eh.generic_exception_handler(request, RuntimeError("boom"))
+
+        assert response.status_code == 500
+        handler_records = [
+            record
+            for record in caplog.records
+            if "Unhandled exception" in record.getMessage()
+        ]
+        assert len(handler_records) == 1
+        message = handler_records[0].getMessage()
+        assert token not in message
+        assert "path=/api/v1/workspaces/{workspace_id}/invitations/{token}/accept" in message
+        assert captured["tags"]["path"] == (
+            "/api/v1/workspaces/{workspace_id}/invitations/{token}/accept"
+        )
+        assert token not in repr(captured["tags"])
+
+        exc = RuntimeError("boom")
+        event = {
+            "request": {
+                "url": f"https://api.vaeloom.app{scope['path']}?token=query-secret",
+                "method": "POST",
+            },
+            "tags": {**captured["tags"], "method": "POST"},
+            "breadcrumbs": {
+                "values": [
+                    {
+                        "category": "log",
+                        "level": "error",
+                        "message": message,
+                    }
+                ]
+            },
+        }
+        cleaned = sentry_mod.before_send(event, {"exc_info": (RuntimeError, exc, None)})
+        assert cleaned is not None
+        assert cleaned["request"]["method"] == "POST"
+        assert cleaned["request"]["url"] == (
+            "https://api.vaeloom.app/api/v1/workspaces/ws-1/invitations/[Filtered]/accept"
+        )
+        assert cleaned["tags"]["path"] == (
+            "/api/v1/workspaces/{workspace_id}/invitations/{token}/accept"
+        )
+        assert cleaned["tags"]["correlation_id"]
+        assert token not in cleaned["request"]["url"]
+        assert all(token not in crumb["message"] for crumb in cleaned["breadcrumbs"]["values"])
+
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("/api/v1/workspaces/invitations/secret-invite/accept", "/api/v1/workspaces/invitations/[Filtered]/accept"),
+            ("/reset/reset-secret-value", "/reset/[Filtered]"),
+            ("/api/v1/verification/opaque-token-32chars-0123456789ab/confirm", "/api/v1/verification/[Filtered]/confirm"),
+            ("/api/v1/workspaces/ws-1/invitations/{token}/accept", "/api/v1/workspaces/ws-1/invitations/{token}/accept"),
+            ("/test-route", "/test-route"),
+        ],
+    )
+    def test_redact_secret_path_segments(self, path, expected):
+        from api.utils.path_redaction import redact_secret_path_segments
+
+        assert redact_secret_path_segments(path) == expected
+
+    def test_safe_request_path_prefers_template_and_redacts_missing_route(self):
+        from types import SimpleNamespace
+
+        from api.utils.path_redaction import safe_request_path
+
+        routed = SimpleNamespace(
+            scope={"route": SimpleNamespace(path="/api/v1/invitations/{token}/accept")},
+            url=SimpleNamespace(path="/api/v1/invitations/secret-token-123/accept"),
+        )
+        assert safe_request_path(routed) == "/api/v1/invitations/{token}/accept"
+
+        unrouted = SimpleNamespace(
+            scope={},
+            url=SimpleNamespace(path="/api/v1/invitations/secret-token-123/accept"),
+        )
+        assert safe_request_path(unrouted) == "/api/v1/invitations/[Filtered]/accept"
 
     @pytest.mark.asyncio
     async def test_captured_auth_login_db_failure_omits_password_from_stack_frames(
