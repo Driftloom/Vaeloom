@@ -7,6 +7,8 @@ from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
+from ..utils.path_redaction import safe_request_path
+
 logger = logging.getLogger("vaeloom-api.middleware.rate_limit")
 
 RATE_LIMIT_ATTR = "_rate_limit_config"
@@ -337,7 +339,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if not allowed:
             logger.warning(
                 "Rate limit exceeded  client=%s  path=%s  limit=%d  window=%ds",
-                client_key, request.url.path, max_req, window_sec,
+                client_key, safe_request_path(request), max_req, window_sec,
             )
             from .exception_handler import denial as _denial
 

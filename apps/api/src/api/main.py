@@ -37,6 +37,7 @@ from .infrastructure.logging import (
 )
 from .infrastructure.metrics import MetricsMiddleware as _MetricsMiddleware
 from .infrastructure.opentelemetry import instrumement_fastapi, setup_opentelemetry
+from .infrastructure.sentry import setup_sentry
 from .middleware.api_version import APIVersionMiddleware
 from .middleware.auth import AuthMiddleware
 from .middleware.csrf import CSRFMiddleware, create_csrf_token
@@ -371,6 +372,8 @@ async def _run_custom_migrations():
     except Exception as e2:
         logger.warning(f"Custom migration runner also failed: {e2}")
 
+
+setup_sentry()
 
 from .middleware.body_size_limit import BodySizeLimitMiddleware
 

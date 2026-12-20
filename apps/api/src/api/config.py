@@ -119,6 +119,8 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = ["http://localhost:3000", "http://localhost:5173", "http://127.0.0.1:3000"]
     log_level: str = "INFO"
     log_format: str = ""
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.0
 
     rate_limit_redis_url: str = ""
     rate_limit_requests: int = 60

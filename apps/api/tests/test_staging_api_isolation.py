@@ -13,6 +13,8 @@ import uuid
 import httpx
 import pytest
 
+pytestmark = pytest.mark.staging
+
 STAGING_API = os.environ.get("STAGING_API_URL", "http://localhost:18000")
 
 

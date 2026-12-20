@@ -72,6 +72,7 @@ services:
       dockerfile: apps/web/Dockerfile
       args:
         - NEXT_PUBLIC_API_URL=https://api.vaeloom.app
+        - NEXT_PUBLIC_SENTRY_DSN=${NEXT_PUBLIC_SENTRY_DSN:-}
     container_name: vaeloom-web
     environment:
       PORT: 3000

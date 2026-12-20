@@ -1,0 +1,101 @@
+metadata:
+  generated: "2026-12-17"
+  source_spec: "plan.md (requirement inventory REQ-QA-01..16)"
+  target_plan: "plan.md (waves 0-4)"
+
+summary:
+  total_requirements: 16
+  covered_requirements: 16
+  missing_requirements: 0
+  coverage_percentage: 100.0
+
+requirements:
+  - req_id: "REQ-QA-01"
+    req_description: "Web TypeScript compiles with no errors"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-0", items: ["tsc --noEmit"] }
+    status: "covered"
+  - req_id: "REQ-QA-02"
+    req_description: "Web lints clean"
+    priority: "P1"
+    plan_mapping: { wave: "Wave-0", items: ["pnpm lint"] }
+    status: "covered"
+  - req_id: "REQ-QA-03"
+    req_description: "All web unit/component suites pass"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-0", items: ["jest --ci"] }
+    status: "covered"
+  - req_id: "REQ-QA-04"
+    req_description: "Full backend suite passes serially with hermetic SQLite (partitioned bucket runs + reruns; no single full-suite serial run)"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-1", items: ["buckets A-F union = 463 files", "Wave-4 affected reruns (single full serial run not performed)"] }
+    status: "covered"
+  - req_id: "REQ-QA-05"
+    req_description: "Security, auth, CSRF, RLS, tenant-isolation pass with negative controls"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-1", items: ["bucket A_security (71 files)"] }
+    status: "covered"
+  - req_id: "REQ-QA-06"
+    req_description: "Agent loop, orchestrator, ReAct, graph, temporal, capability pass"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-1", items: ["bucket B_agent (80 files)"] }
+    status: "covered"
+  - req_id: "REQ-QA-07"
+    req_description: "Memory, search, knowledge graph, recommendations, learning pass"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-1", items: ["bucket C_memory (38 files)"] }
+    status: "covered"
+  - req_id: "REQ-QA-08"
+    req_description: "Documents, module05, files, folders, resumes, versions, storage, sharing pass"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-1", items: ["bucket D_docs (61 files)"] }
+    status: "covered"
+  - req_id: "REQ-QA-09"
+    req_description: "Platform routers pass"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-1", items: ["bucket E_platform (73 files)"] }
+    status: "covered"
+  - req_id: "REQ-QA-10"
+    req_description: "Infrastructure, DB, migrations, state, queues, metrics pass"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-1", items: ["bucket F_infra (140 files)"] }
+    status: "covered"
+  - req_id: "REQ-QA-11"
+    req_description: "Public E2E: landing, auth, onboarding, profile"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-2", items: ["landing, auth, onboarding, profile specs"] }
+    status: "covered"
+  - req_id: "REQ-QA-12"
+    req_description: "Every workspace route renders (manifest floor 34)"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-2", items: ["route-smoke.spec.ts"] }
+    status: "covered"
+  - req_id: "REQ-QA-13"
+    req_description: "Feature E2E flows and quality/axe gates"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-2", items: ["module05-documents, files-chat, memory-honesty, mutations, negative, quality, security-identity"] }
+    status: "covered"
+  - req_id: "REQ-QA-14"
+    req_description: "Generated artifacts in sync"
+    priority: "P1"
+    plan_mapping: { wave: "Wave-0", items: ["token/memory-union/tool-fallback/sdk checks"] }
+    status: "covered"
+  - req_id: "REQ-QA-15"
+    req_description: "Live-provider and deployed-staging suites explicitly deferred"
+    priority: "P2"
+    plan_mapping: { wave: "Wave-4", items: ["results.md deferred section"] }
+    status: "covered"
+  - req_id: "REQ-QA-16"
+    req_description: "Confirmed defects fixed and re-verified"
+    priority: "P0"
+    plan_mapping: { wave: "Wave-3/4", items: ["root-cause -> source fix -> scoped re-run"] }
+    status: "covered"
+
+missing_requirements: []
+
+validation:
+  passed: true
+  errors: []
+  warnings:
+    - "Live-provider and deployed-staging suites are deferred by design."
+    - "Visual pixel baselines are advisory on Windows."

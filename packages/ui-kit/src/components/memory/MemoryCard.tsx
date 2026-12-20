@@ -66,7 +66,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
         </div>
       </div>
 
-      <p className="text-sm text-text leading-relaxed mb-3">{content}</p>
+      <p className="text-sm text-text leading-relaxed mb-3 break-words">{content}</p>
 
       <div className="flex items-center justify-between text-xs text-text-muted pt-2 border-t border-border-subtle">
         <span>
