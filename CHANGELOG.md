@@ -77,8 +77,9 @@ and this project adheres to
 - **Auth/Security:** DPIA v1.2 All Regions, GDPR 31-table coverage, data
   retention
 - **Backend:** Search service with full-text, vector, and hybrid search
-- **Backend:** Recommendation service with collaborative and content-based
-  filtering
+- **Backend:** Recommendation service with embedding-similarity weighted scoring
+  (distance, importance, recency, usage, optional context-tag boost),
+  workspace-scoped preference vectors, and usage-ranked trending
 - **Backend:** Event Bus with pub/sub, event sourcing, and stream processing
   (BullMQ)
 - **Backend:** Document Ingestion pipeline with OCR, chunking, and indexing
