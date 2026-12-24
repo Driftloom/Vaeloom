@@ -70,7 +70,7 @@ graph TD
 > redirect to `dev:web`/`dev:be`).
 >
 > **Port 3000 busy?** `Get-Process -Name "node" | Stop-Process -Force`, then
-> retry. **Node version:** `.nvmrc` = `v20.14.0` (`nvm use`).
+> retry. **Node version:** `.nvmrc` = `v22.24.0` (`nvm use`).
 >
 > **Backend env:** Pydantic `model_config` has no `env_file`, so export vars in
 > your shell; nested settings need double underscores (`DATABASE__URL`).

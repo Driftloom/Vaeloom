@@ -15,7 +15,7 @@ graph TD
 
  subgraph AppWeb["apps/web (Next.js) -- Multi-stage Build"]
  direction TB
- W1["Stage: base<br/>node:20-alpine<br/>npm ci --production"]
+ W1["Stage: base<br/>node:26-alpine<br/>npm ci --production"]
  W2["Stage: build<br/>npm run build"]
  W3["Stage: production<br/>Copy .next + node_modules<br/>EXPOSE 3000<br/>CMD: npm start"]
  end
@@ -67,7 +67,7 @@ graph TD
 ### apps/web (Next.js)
 
 ```dockerfile
-FROM node:20-alpine AS base
+FROM node:26-alpine AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --only=production
@@ -76,7 +76,7 @@ FROM base AS build
 COPY . .
 RUN npm run build
 
-FROM node:20-alpine AS production
+FROM node:26-alpine AS production
 WORKDIR /app
 COPY --from=build /app/.next ./.next
 COPY --from=base /app/node_modules ./node_modules
@@ -139,7 +139,7 @@ volumes:
 
 | Mistake | Consequence |
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Using `latest` tag for base images | `FROM node:latest` or `FROM python:latest` means builds are non-deterministic — a base image update can introduce breaking changes. Pin to specific versions (`node:20-alpine`, `python:3.12-slim`) with automated update PRs via Dependabot |
+| Using `latest` tag for base images | `FROM node:latest` or `FROM python:latest` means builds are non-deterministic — a base image update can introduce breaking changes. Pin to specific versions (`node:26-alpine`, `python:3.12-slim`) with automated update PRs via Dependabot |
 | Installing dev dependencies in production images | `npm install` instead of `npm ci --only=production` includes testing libraries and build tools that increase image size and attack surface — always use production-only dependency installation in final stages |
 | Running containers as root | A container running as root can be exploited to gain host access — always create and switch to a non-root user in the Dockerfile, and drop all unnecessary Linux capabilities |
 
@@ -155,7 +155,7 @@ volumes:
 
 | Concern | Mitigation |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Base images with known vulnerabilities | `node:20-alpine` may ship with vulnerabilities in its packages — regularly scan images with vulnerability scanning tools, and rebuild images when base images are patched |
+| Base images with known vulnerabilities | `node:26-alpine` may ship with vulnerabilities in its packages — regularly scan images with vulnerability scanning tools, and rebuild images when base images are patched |
 | Build cache exposing secrets in image layers | Secrets used during `RUN` commands (API keys, npm tokens) persist in image layers even if deleted — use Docker BuildKit's `--secret` flag or `ARG` with multi-stage builds to exclude secrets from final images |
 | Unbounded layers creating large attack surface | Each `RUN` instruction creates a new layer — combine related commands into single `RUN` statements and remove package manager caches to minimize image layers |
 
@@ -171,7 +171,7 @@ volumes:
 
 | Concern | Mitigation |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Base images with known vulnerabilities | `node:20-alpine` may ship with vulnerabilities in its packages — regularly scan images with vulnerability scanning tools, and rebuild images when base images are patched |
+| Base images with known vulnerabilities | `node:26-alpine` may ship with vulnerabilities in its packages — regularly scan images with vulnerability scanning tools, and rebuild images when base images are patched |
 | Build cache exposing secrets in image layers | Secrets used during `RUN` commands (API keys, npm tokens) persist in image layers even if deleted — use Docker BuildKit's `--secret` flag or `ARG` with multi-stage builds to exclude secrets from final images |
 | Unbounded layers creating large attack surface | Each `RUN` instruction creates a new layer — combine related commands into single `RUN` statements and remove package manager caches to minimize image layers |
 
@@ -187,7 +187,7 @@ volumes:
 
 | Component | Responsibility | Technology | Scale Strategy |
 | -------------------- | ----------------------------------------- | ---------------------------- | ---------------------------------- |
-| Web Container | Serve Next.js frontend | node:20-alpine multi-stage | Horizontal scaling (add instances) |
+| Web Container | Serve Next.js frontend | node:26-alpine multi-stage | Horizontal scaling (add instances) |
 | API Container | Serve FastAPI backend (includes AI logic) | python:3.12-slim multi-stage | Horizontal scaling (HPA) |
 | AI Service Container | Serve FastAPI agent runtime | python:3.12-slim multi-stage | Horizontal scaling (GPU-aware) |
 | Docker Compose | Local development orchestration | docker-compose.yml | One stack per developer |
@@ -242,7 +242,7 @@ volumes:
 
 | Variable | Purpose | Default | Required |
 | ------------------ | --------------------------------- | ------------------------------ | -------- |
-| `NODE_VERSION` | Node.js base image version | `20-alpine` | No |
+| `NODE_VERSION` | Node.js base image version | `26-alpine` | No |
 | `PYTHON_VERSION` | Python base image version | `3.11-slim` | No |
 | `APP_PORT` | Application container port | `3000` (web), `8000` (backend) | No |
 | `DOCKER_BUILDKIT` | Enable BuildKit for faster builds | `1` | No |
@@ -290,7 +290,7 @@ enforcement prevents container escape attacks.
 
 - Produce minimal production images (<300MB web, <500MB backend) using
  multi-stage builds
-- Ensure reproducible builds by pinning base image versions (node:20-alpine,
+- Ensure reproducible builds by pinning base image versions (node:26-alpine,
  python:3.12-slim)
 - Enable zero-dependency local development via Docker Compose with all
  supporting services
@@ -333,7 +333,7 @@ enforcement prevents container escape attacks.
 ### Example 1: Optimized Dockerfile with Layer Caching
 
 ```dockerfile
-FROM node:20-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 # Dependencies layer � only invalidates when package.json changes
 COPY package.json package-lock.json ./
@@ -343,7 +343,7 @@ FROM deps AS build
 COPY . .
 RUN npm run build
 
-FROM node:20-alpine AS production
+FROM node:26-alpine AS production
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/.next ./.next

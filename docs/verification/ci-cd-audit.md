@@ -14,7 +14,7 @@ container builds, and deployments.
 | :------------------- | :------------------------------ | :----------------------------------------- | :--------------------------------- | :--------: |
 | `ci.yml`             | `push`, `pull_request`          | Monorepo linting, typechecking, full build | Nx affected, ESLint, Prettier      | **ACTIVE** |
 | `ci-backend.yml`     | `push: [apps/api/**]`           | UV Python setup, Pytest execution          | Pytest suite, Python 3.12 pinning  | **ACTIVE** |
-| `ci-frontend.yml`    | `push: [apps/web/**]`           | Node 20 setup, Next.js build, Jest         | Jest unit tests, Next.js typecheck | **ACTIVE** |
+| `ci-frontend.yml`    | `push: [apps/web/**]`           | Node 22 setup, Next.js build, Jest         | Jest unit tests, Next.js typecheck | **ACTIVE** |
 | `ci-integration.yml` | `pull_request`                  | Cross-package integration tests            | Integration test suite             | **ACTIVE** |
 | `security-audit.yml` | `schedule`, `workflow_dispatch` | Dependency vulnerability scan              | `pip-audit`, `pnpm audit`, Bandit  | **ACTIVE** |
 | `security-scan.yml`  | `push`, `pull_request`          | CodeQL static analysis                     | CodeQL AST security scanner        | **ACTIVE** |
@@ -33,7 +33,7 @@ container builds, and deployments.
    - Compiles wheels, installs chromium for Playwright, runs as non-root user
      `vaeloom`.
 2. **`Dockerfile.web`**:
-   - Multi-stage build using `node:20-alpine`.
+   - Multi-stage build using `node:26-alpine`.
    - Utilizes Next.js `standalone` build output mode for minimal container
      footprint.
 3. **`docker-compose.yml`**:

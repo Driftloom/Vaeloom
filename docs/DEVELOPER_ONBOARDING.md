@@ -9,7 +9,7 @@ environment, running the stack, and understanding the architecture.
 
 | Tool           | Version                                        | Purpose                                            |
 | -------------- | ---------------------------------------------- | -------------------------------------------------- |
-| Node.js        | **20.14.0** (`.nvmrc`)                         | Frontend + tooling                                 |
+| Node.js        | **22.24.0** (`.nvmrc`)                         | Frontend + tooling                                 |
 | pnpm           | >=9.x                                          | Package management (25 packages)                   |
 | Python         | 3.12.13 (`apps/api/.python-version`, via `uv`) | Backend                                            |
 | `uv`           | Latest                                         | Python runner + venv (do NOT use raw `pip`/`venv`) |

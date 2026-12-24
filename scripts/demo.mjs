@@ -83,10 +83,16 @@ function playwrightChromiumPresent() {
 function doctor(startApi, startWeb) {
   const problems = [];
   const warnings = [];
-  const nodeMajor = Number(process.versions.node.split(".")[0]);
-  if (nodeMajor < 20) {
+  const [nodeMajor, nodeMinor, nodePatch] = process.versions.node
+    .split(".")
+    .map(Number);
+  const nodeTooOld =
+    nodeMajor < 22 ||
+    (nodeMajor === 22 && nodeMinor < 22) ||
+    (nodeMajor === 22 && nodeMinor === 22 && nodePatch < 1);
+  if (nodeTooOld) {
     problems.push(
-      `Node ${process.versions.node} is too old — install Node 20+ (https://nodejs.org) and retry.`,
+      `Node ${process.versions.node} is too old — install Node 22.22.1+ (https://nodejs.org) and retry.`,
     );
   }
   // uv only gates API-backed modes: --web-only against an existing API must

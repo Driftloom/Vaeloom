@@ -8,7 +8,7 @@
 
 ## Phase 0 — Validation (complete)
 
-- [x] Repository validated: Nx + pnpm monorepo, Node >=20, pnpm 9.12, TS 5.5
+- [x] Repository validated: Nx + pnpm monorepo, Node >=22.22.1, pnpm 9.12, TS 5.5
 - [x] Dependency validation: `apps/*` + `packages/*` workspaces resolved from
       `package.json`
 - [x] Folder validation: `apps/`, `packages/` have scaffold

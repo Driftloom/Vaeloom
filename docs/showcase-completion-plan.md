@@ -172,7 +172,7 @@ decision T-1: GIF/video walkthrough vs live deploy as primary proof
 
 Product type: full-stack app + API platform. Persona: evaluating
 engineer/hiring manager. **TTHW today: ~5 min claimed** (`pnpm install` +
-`pnpm demo`) but requires Node 20+, pnpm, Python 3.12, uv preinstalled —
+`pnpm demo`) but requires Node 22.22.1+, pnpm, Python 3.12, uv preinstalled —
 realistically 10–20 min with toolchain setup, and PDF needs Playwright
 Chromium on top. Target: **<60s to proof** (live link/GIF), <5 min to local demo.
 

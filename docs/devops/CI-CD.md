@@ -81,7 +81,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
@@ -137,7 +137,7 @@ test:
     - name: Setup Node.js
       uses: actions/setup-node@v4
       with:
-        node-version: '20'
+        node-version: '22'
 
     - name: Install & test (API)
       run: |
@@ -401,7 +401,7 @@ curl -f https://api.Vaeloom.dev/v1/health && \
 
 | Variable | Purpose | Default | Required |
 | -------------------- | --------------------------------------- | ------------------ | -------- |
-| CI_NODE_VERSION | Node.js version for CI | 20 | Yes |
+| CI_NODE_VERSION | Node.js version for CI | 22 | Yes |
 | CI_PYTHON_VERSION | Python version for CI | 3.11 | Yes |
 | DOCKER_REGISTRY | Container registry URL | ghcr.io/Vaeloom | Yes |
 | COVERAGE_THRESHOLD | Minimum line coverage percentage | 80 | No |

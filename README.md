@@ -69,7 +69,7 @@ problems, limits
 The demo runs entirely on your machine: SQLite, an in-process mock LLM, no
 Redis, no provider keys, no network calls.
 
-**Requirements:** Node 20+, pnpm, Python 3.12 with
+**Requirements:** Node 22.22.1+, pnpm, Python 3.12 with
 [uv](https://docs.astral.sh/uv/). Run `pnpm demo --doctor` first — it checks
 each one and prints the exact fix for anything missing.
 

@@ -20,7 +20,7 @@ from everyone. By participating in this project, you agree to abide by our
 
 ### Prerequisites
 
-- **Node.js** >= 20.0.0 (use the version pinned in `.nvmrc`)
+- **Node.js** >= 22.22.1 (use the version pinned in `.nvmrc`)
 - **pnpm** >= 9.0.0
 - **Docker** & **Docker Compose** — optional. Only the full local stack
   (`docker compose up`) needs them; the seeded demo (`pnpm demo`) runs on SQLite

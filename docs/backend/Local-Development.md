@@ -9,7 +9,7 @@
 | ------- | -------------------------------------------- | --------------------------------------- |
 | Python  | 3.12.13 (pinned, `apps/api/.python-version`) | Managed via `uv` (`uv python pin 3.12`) |
 | `uv`    | Latest                                       | Runner + venv manager                   |
-| Node.js | 20.14.0 (`.nvmrc`)                           | Frontend only                           |
+| Node.js | 22.24.0 (`.nvmrc`)                           | Frontend only                           |
 
 ## 1. Environment (exports, not `.env`)
 

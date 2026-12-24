@@ -29,10 +29,13 @@ check_command "pnpm" "--version"
 check_command "docker" "--version"
 check_command "git" "--version"
 
-# Check Node version >= 20
-NODE_MAJOR=$(node -v | cut -d'v' -f2 | cut -d'.' -f1)
-if [ "$NODE_MAJOR" -lt 20 ]; then
-  echo "❌ Node.js version must be >= 20 (found v$NODE_MAJOR)"
+# Check Node version >= 22.22.1 (parse5 8 / jsdom require(esm) baseline)
+NODE_VERSION=$(node -v | sed 's/^v//')
+NODE_MAJOR=$(echo "$NODE_VERSION" | cut -d'.' -f1)
+NODE_MINOR=$(echo "$NODE_VERSION" | cut -d'.' -f2)
+NODE_PATCH=$(echo "$NODE_VERSION" | cut -d'.' -f3 | cut -d'-' -f1)
+if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 22 ]; } || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -eq 22 ] && [ "$NODE_PATCH" -lt 1 ]; }; then
+  echo "❌ Node.js version must be >= 22.22.1 (found v$NODE_VERSION)"
   exit 1
 fi
 

@@ -51,7 +51,7 @@ FastAPI backend, backed by PostgreSQL and Redis.
 
 | Software       | Version                 | Purpose                                     | Check Installation       |
 | -------------- | ----------------------- | ------------------------------------------- | ------------------------ |
-| Node.js        | v20.14.0 (see `.nvmrc`) | Frontend runtime                            | `node --version`         |
+| Node.js        | v22.24.0 (see `.nvmrc`) | Frontend runtime                            | `node --version`         |
 | pnpm           | 9+                      | Package manager (ONLY — do not use npm)     | `pnpm --version`         |
 | Python         | 3.12+                   | Backend runtime (via `uv`, not pip venvs)   | `python --version`       |
 | uv             | Latest                  | Python runner / venv manager for `apps/api` | `uv --version`           |
@@ -62,7 +62,7 @@ FastAPI backend, backed by PostgreSQL and Redis.
 > **Package managers:** frontend uses **pnpm** (`pnpm install`, ~2.2s; `.npmrc`
 > sets `auto-install-peers=true, strict-peer-dependencies=false`). Backend uses
 > **uv** (`uv run --project apps/api ...`) — there is no `requirements.txt`
-> workflow. Pin Node with `nvm use` (`.nvmrc` = `v20.14.0`).
+> workflow. Pin Node with `nvm use` (`.nvmrc` = `v22.24.0`).
 
 > **CRITICAL — never run `pnpm dev`:** the root `dev` script is disabled
 > (fail-fast redirect to `dev:web`/`dev:be`). Always use **`pnpm dev:web`** (Nx,
@@ -244,7 +244,7 @@ Vaeloom/
 | -------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------- |
 | `docker compose up` fails with port conflict | PostgreSQL or Redis already running | Stop existing instances: `sudo systemctl stop postgresql`               |
 | `alembic upgrade head` fails                 | Database not ready                  | Wait 10s and retry, or check `docker compose logs postgres`             |
-| `pnpm install` fails with permissions        | Node.js version mismatch            | `nvm use` (`.nvmrc` = v20.14.0)                                         |
+| `pnpm install` fails with permissions        | Node.js version mismatch            | `nvm use` (`.nvmrc` = v22.24.0)                                         |
 | `uvicorn` can't find module                  | Wrong runner                        | Always `uv run --project apps/api` (never bare `python`/`pip`)          |
 | Backend returns 401                          | Missing API key                     | Check `ANTHROPIC_API_KEY` in `.env`                                     |
 | Backend refuses to start (JWT error)         | Weak/missing secret                 | Set `JWT_SECRET` to 32+ chars (`openssl rand -hex 32`)                  |
