@@ -7418,27 +7418,42 @@ export interface components {
         };
         /** Body_create_document_version_api_v1_documents__document_id__versions_post */
         Body_create_document_version_api_v1_documents__document_id__versions_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_import_from_resume_api_v1_profile_import_resume_post */
         Body_import_from_resume_api_v1_profile_import_resume_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_avatar_api_v1_profile_avatar_post */
         Body_upload_avatar_api_v1_profile_avatar_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_document_api_v1_documents_post */
         Body_upload_document_api_v1_documents_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_onboarding_resume_api_v1_onboarding_resume_post */
         Body_upload_onboarding_resume_api_v1_onboarding_resume_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** BrandingSettings */
