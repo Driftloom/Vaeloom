@@ -16,14 +16,16 @@ export const Input: React.FC<InputProps> = ({
   ...props
 }) => {
   const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
+  const isCheckbox = props.type === 'checkbox';
 
   const baseClasses =
-    'block w-full rounded-lg border bg-surface-100 px-3 py-2 text-sm text-text shadow-xs transition-colors placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-offset-0 disabled:opacity-50 disabled:cursor-not-allowed';
+    'block rounded-lg border bg-surface-100 px-3 py-2 text-sm text-text shadow-xs transition-colors placeholder:text-text-muted focus:outline-hidden focus:ring-2 focus:ring-offset-0 disabled:opacity-50 disabled:cursor-not-allowed';
+  const widthClasses = isCheckbox ? '' : 'w-full';
   const normalClasses = 'border-border focus:border-accent focus:ring-accent/20';
   const errorClasses = 'border-error focus:border-error focus:ring-error/20';
 
   return (
-    <div className="space-y-1">
+    <div className={`space-y-1 ${isCheckbox ? 'w-auto' : 'w-full'}`}>
       {label && (
         <label htmlFor={inputId} className="block text-sm font-medium text-text">
           {label}
@@ -31,7 +33,7 @@ export const Input: React.FC<InputProps> = ({
       )}
       <input
         id={inputId}
-        className={`${baseClasses} ${error ? errorClasses : normalClasses} ${className}`}
+        className={`${baseClasses} ${widthClasses} ${error ? errorClasses : normalClasses} ${className}`}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${inputId}-error` : undefined}
         {...props}

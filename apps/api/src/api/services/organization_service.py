@@ -13,11 +13,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from ..errors import ApiError
 from ..models.schema import (
     Organization,
     OrganizationInvitation,
     OrganizationMember,
     User,
+    Workspace,
     WorkspaceUser,
 )
 
@@ -26,7 +28,7 @@ logger = logging.getLogger(__name__)
 # Workspace-level roles that outrank every organization role. Values follow
 # services/workspace_service.py:55, which is the existing authority for
 # workspace role comparison.
-_WORKSPACE_ADMIN_ROLES = ["ADMIN", "OWNER"]
+_WORKSPACE_ADMIN_ROLES = ["admin", "owner"]
 
 
 # Single source of truth for organization roles. Previously the hierarchy was
@@ -276,8 +278,16 @@ class OrganizationService:
             raise ValueError("Organization not found in tenant")
 
         user = await db.get(User, user_id)
-        if not user:
-            raise ValueError("User not found")
+        if not user or str(user.tenant_id) != str(tenant_id):
+            # An organization membership is a tenant-scoped edge: it grants the
+            # member visibility of the organization's member list, which carries
+            # every member's name and email address. A user id belonging to
+            # another tenant must therefore be refused exactly like a user id
+            # that does not exist -- reporting "forbidden" for the former would
+            # turn this endpoint into a cross-tenant account oracle, and
+            # accepting the former would publish a foreign tenant's identity to
+            # this one.
+            raise ApiError("not_found", "User not found")
 
         # Check existing
         stmt = select(OrganizationMember).where(
@@ -412,6 +422,39 @@ class OrganizationService:
         return invitation, raw_token
 
     @staticmethod
+    async def _workspace_admin_in_org_tenant(
+        db: AsyncSession, org_id: uuid.UUID, user_id: uuid.UUID
+    ) -> bool:
+        """Is the caller a workspace owner/admin of the **organization's** tenant?
+
+        The fallback that lets a workspace administrator outrank an
+        organization role used to query ``workspace_users`` by ``user_id``
+        alone, so a workspace administrator in tenant B inherited owner
+        authority over an organization in tenant A. The organization row is
+        the scope: a workspace only counts when its owner belongs to the same
+        tenant as the organization.
+
+        A missing organization keeps the previous, unscoped answer. Every
+        organization-scoped service method rejects a missing organization
+        anyway, so the fallback cannot widen access -- it only keeps the
+        rejection a 404/400 instead of turning it into a 403.
+        """
+        org = await db.get(Organization, org_id)
+        stmt = (
+            select(WorkspaceUser.id)
+            .join(Workspace, Workspace.id == WorkspaceUser.workspace_id)
+            .join(User, User.id == Workspace.user_id)
+            .where(
+                WorkspaceUser.user_id == user_id,
+                func.lower(WorkspaceUser.role).in_(_WORKSPACE_ADMIN_ROLES),
+            )
+        )
+        if org is not None:
+            stmt = stmt.where(User.tenant_id == org.tenant_id)
+        res = await db.execute(stmt)
+        return res.scalars().first() is not None
+
+    @staticmethod
     async def check_org_permission(
         db: AsyncSession,
         org_id: uuid.UUID,
@@ -437,12 +480,9 @@ class OrganizationService:
         # the fallback raised ImportError for any caller who was not already an
         # organization member. It was unreachable in the test suite because every
         # existing test hit the membership branch first.
-        stmt_ws = select(WorkspaceUser).where(
-            WorkspaceUser.user_id == user_id,
-            WorkspaceUser.role.in_(_WORKSPACE_ADMIN_ROLES),
+        return await OrganizationService._workspace_admin_in_org_tenant(
+            db, org_id, user_id
         )
-        res_ws = await db.execute(stmt_ws)
-        return bool(res_ws.scalars().first())
 
     @staticmethod
     async def require_org_permission(
@@ -471,12 +511,7 @@ class OrganizationService:
             return member.role
 
         # Workspace owner/admin outranks every organization role.
-        stmt_ws = select(WorkspaceUser).where(
-            WorkspaceUser.user_id == user_id,
-            WorkspaceUser.role.in_(_WORKSPACE_ADMIN_ROLES),
-        )
-        res_ws = await db.execute(stmt_ws)
-        if res_ws.scalars().first():
+        if await OrganizationService._workspace_admin_in_org_tenant(db, org_id, user_id):
             return "owner"
 
         raise OrganizationPermissionError(
@@ -595,6 +630,16 @@ class OrganizationService:
         if (user.email or "").strip().lower() != (invitation.email or "").strip().lower():
             raise OrganizationPermissionError(
                 "This invitation was issued to a different email address"
+            )
+
+        # Tenant binding. An organization membership is a tenant-scoped edge, so
+        # the accepting account must already live in the tenant that owns the
+        # organization. This mirrors the workspace-invitation rule: an account
+        # from another tenant cannot redeem the invitation here.
+        if str(user.tenant_id) != str(invitation.tenant_id):
+            raise ApiError(
+                "invitation_tenant_mismatch",
+                "This invitation belongs to a different tenant",
             )
 
         # Check expiration

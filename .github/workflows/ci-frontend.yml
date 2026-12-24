@@ -39,6 +39,9 @@ jobs:
       - name: Verify generated design tokens
         working-directory: ${{ github.workspace }}
         run: python scripts/gen_tokens.py --check
+      - name: Verify generated SDK types
+        working-directory: ${{ github.workspace }}
+        run: pnpm check:sdk-types
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm build

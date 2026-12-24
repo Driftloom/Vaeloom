@@ -1,94 +1,85 @@
-# Error Contract (RFC 7807 Gap) + Unversioned Infra Paths
+# Error Contract (RFC 7807 superset)
 
-> **Status:** CUTOVER COMPLETE 2026-09-23 — all error responses serve
-> `application/problem+json` (handlers + all 15 middleware denials + 422; legacy
-> `detail` keys preserved; web client parses bodies via `res.json()` regardless
-> of content-type). 294/294 spec ops declare the media type. **Last verified:**
-> 2026-09-23. **Sibling:** [pagination-standard.md](./pagination-standard.md).
+> **Status:** A0.2 COMPLETE 2026-12-05 — one envelope for every handler,
+> middleware denial, 422, and 500. `error.code` is a stable **string** from
+> [`apps/api/src/api/errors.py`](../../apps/api/src/api/errors.py), documented in
+> [Error-Codes.md](./Error-Codes.md). `request_id` equals the `X-Request-ID`
+> header; `docs_url` is always present. Legacy `detail` keys are preserved.
+> SCIM is the one exception and uses RFC 7644 (`application/scim+json`).
+> **Sibling:** [pagination-standard.md](./pagination-standard.md).
 
-## 1. Current error shapes (runtime truth, 2026-09-21)
+## 1. Runtime shape
 
-Three different shapes are emitted today. This is the honest baseline — the
-OpenAPI spec regenerated alongside this doc mirrors runtime and therefore still
-shows these shapes.
+`middleware/exception_handler.py` builds every product error through
+`problem_envelope()`. This covers:
 
-### 1a. Unified app envelope (most errors) ✅ intended default
-
-`middleware/exception_handler.py:13-24` (`unified_exception_handler`, wired at
-`main.py:368` for all `StarletteHTTPException`):
+- `unified_exception_handler` (all `StarletteHTTPException` / `ApiError`)
+- `generic_exception_handler` (unhandled 500s)
+- `validation_exception_handler` (422; field errors in `error.details.fields`)
+- `denial()` (all middleware short-circuits: auth, CSRF, tenant, IP filter,
+  rate limit, body size)
+- `llm_provider_exception_handler` (503) and the Temporal 503
 
 ```json
-// HTTP 4xx/5xx raised via HTTPException
+// HTTP 403 — every error body
 {
   "success": false,
-  "error": { "code": 404, "message": "Session not found", "details": null }
+  "error": {
+    "code": "tenant_suspended",
+    "message": "This tenant is suspended. Contact your administrator.",
+    "details": { "tenant_id": "..." },
+    "request_id": "01J...",
+    "docs_url": "https://docs.vaeloom.dev/errors/tenant_suspended"
+  },
+  "type": "https://api.vaeloom.app/errors/tenant-suspended",
+  "title": "Tenant suspended",
+  "status": 403,
+  "instance": "/api/v1/workspaces",
+  "detail": "This tenant is suspended. Contact your administrator."
 }
 ```
 
-`generic_exception_handler` (`exception_handler.py:27-41`) uses the same
-envelope for unhandled 500s, adding `correlation_id` only in debug mode.
+`type` uses the hyphenated code slug; `docs_url` uses the registry key. Both
+are derived from the same `ErrorSpec`, so they cannot drift.
 
-### 1b. Rate-limiter 429s bypass the envelope ⚠️ known inconsistency
+### 1a. Codes are strings, not status numbers
 
-`middleware/rate_limit.py:167-171,187-191` returns `JSONResponse` directly from
-middleware, so it never passes through the unified handler:
+Before A0.2, `error.code` was the integer HTTP status (e.g. `404`). It is now a
+stable snake_case string (e.g. `not_found`). The HTTP status remains in
+`status`. The web client already types `code` as `string`
+(`apps/web/src/lib/api.ts`).
 
-```json
-// HTTP 429 — body; Retry-After header carries the backoff
-{ "detail": "Rate limit exceeded" }
-```
+### 1b. SCIM is RFC 7644, not this envelope
 
-The regenerated OpenAPI spec documents exactly this shape (+ `Retry-After` and
-`X-RateLimit-*` headers) on 351/351 operations — spec matches runtime.
-`docs/backend/Rate-Limiting.md:100-109` additionally shows a third variant
-(`{"error": {"code": "RATE_LIMITED", "message": ..., "retry_after": ...}}`) that
-matches NEITHER runtime path — that doc section is aspirational/drifted and is
-folded into the migration target below, not fixed here.
-
-### 1c. FastAPI validation 422s use the framework default ⚠️
-
-Request-validation failures return FastAPI's built-in shape (`{"detail": [...]}`
-referencing `HTTPValidationError` in the spec), not the 1a envelope. Same for
-the Temporal-unavailable 503 (`main.py:379-382`:
-`{"detail": ..., "error": ...}`).
-
-## 2. Target: RFC 7807 `application/problem+json`
+`services/scim.py` raises `ScimError`, handled by `scim_exception_handler` and
+served as `application/scim+json`:
 
 ```json
-// HTTP 429 — target shape (example)
 {
-  "type": "https://docs.vaeloom.dev/problems/rate-limited",
-  "title": "Too Many Requests",
-  "status": 429,
-  "detail": "Rate limit exceeded for POST /api/v1/chat (20/min).",
-  "instance": "/api/v1/chat",
-  "retryAfter": 30,
-  "correlationId": "9f3a…"
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"],
+  "detail": "User 'x@example.com' already exists",
+  "status": "409",
+  "scimType": "uniqueness"
 }
 ```
 
-Required fields per problem: `type` (stable URI per error kind), `title`,
-`status`, `detail`, `instance` (request path); Vaeloom extension:
-`correlationId` (always; today's handlers only emit it in debug mode).
+## 2. Rules
 
-## 3. Migration path (explicitly NOT done here — honest scoping)
+1. `error.code` is a registered string; an endpoint may not invent one ad hoc.
+2. `error.request_id` is always present and equals `X-Request-ID`.
+3. `error.docs_url` is always present.
+4. `error.message` is human-readable and safe to display.
+5. `error.details` is typed per code and never contains secrets.
+6. `detail` is the legacy top-level duplicate, retained for one release.
+7. Validation errors put field errors in `error.details.fields`.
+8. SCIM does not use this envelope.
 
-Migrating runtime errors is a cross-cutting change: every frontend error parser
-(which keys on the 1a envelope and on `detail` arrays), every agent tool error
-branch, and the 233-test security suite assert on current shapes. Doing it
-inside a "no runtime change" hardening pass would break the frontend and
-invalidate the test baseline. Staged plan:
+## 3. Adding a code
 
-1. **Phase 0 (this change):** gap inventoried here; spec mirrors runtime.
-2. **Phase 1 — dual-serve (opt-in):** add content negotiation — requests with
-   `Accept: application/problem+json` receive the §2 shape from all three
-   emitters (1a/1b/1c unified through one `problem()` constructor); default
-   stays current shapes. No client breaks.
-3. **Phase 2 — Sunset the legacy shapes** per
-   [API-Versioning.md](./API-Versioning.md) (`Deprecation` + `Sunset` headers,
-   6+6mo), frontend and agents migrated.
-4. **Phase 3 — default flip:** `problem+json` becomes the default; legacy shapes
-   removed; `Rate-Limiting.md` 429 example corrected to match.
+Two files, one change: add the `ErrorSpec` to `ERROR_REGISTRY` and the row to
+[Error-Codes.md](./Error-Codes.md). `tests/test_error_envelope.py` pins the
+envelope shape and the registry naming rules.
+
 
 ## 4. Unversioned infra paths — why they bypass `/api/v1`
 

@@ -5,6 +5,90 @@ from httpx import AsyncClient
 pytestmark = pytest.mark.asyncio
 
 
+@pytest.fixture
+def captured_invitations(monkeypatch) -> list[dict]:
+    """Capture invitation emails instead of touching a provider.
+
+    A2 replaced "add a member" with a real invitation: a row, an email and an
+    acceptance. These tests use an invitation only to put a *second* account in
+    the owner's tenant -- since A1 every standalone signup lands in its own
+    personal tenant, so an account that merely signed up is a cross-tenant
+    principal and cannot exercise an intra-tenant role matrix at all. They
+    therefore follow the real flow: the owner records a workspace invitation,
+    the invitee signs up presenting the token, and the membership is written by
+    the signup.
+    """
+    captured: list[dict] = []
+
+    async def fake_send(
+        to_email: str,
+        workspace_name: str,
+        inviter_name: str,
+        invite_url: str,
+        role: str = "member",
+        expires_days: int = 7,
+    ) -> dict:
+        captured.append(
+            {
+                "to_email": to_email,
+                "workspace_name": workspace_name,
+                "inviter_name": inviter_name,
+                "invite_url": invite_url,
+                "role": role,
+                "expires_days": expires_days,
+            }
+        )
+        return {"success": True, "simulated": False}
+
+    from api.services.email_service import email_service
+
+    monkeypatch.setattr(email_service, "send_workspace_invitation", fake_send)
+    return captured
+
+
+async def _account_in_owner_tenant(
+    client: AsyncClient,
+    email: str,
+    owner_headers: dict,
+    invitations: list[dict],
+) -> tuple[str, dict]:
+    """Create an account in the owner's tenant; return ``(user_id, headers)``.
+
+    The invitation role is ``member`` on purpose: a workspace administrator
+    outranks every organization role, so an invited admin would inherit the
+    organization under test and the role matrix would not be exercised.
+    """
+    workspace = await client.post(
+        "/api/v1/workspaces",
+        json={"name": "Organization Test Workspace"},
+        headers=owner_headers,
+    )
+    assert workspace.status_code == 201, workspace.text
+    workspace_id = workspace.json()["id"]
+
+    invited = await client.post(
+        f"/api/v1/workspaces/{workspace_id}/invitations",
+        json={"email": email, "role": "member"},
+        headers=owner_headers,
+    )
+    assert invited.status_code == 202, invited.text
+    assert invitations, "no invitation email was delivered"
+    invite_token = invitations[-1]["invite_url"].rsplit("/", 1)[-1]
+
+    signup = await client.post(
+        "/api/v1/auth/signup",
+        json={
+            "email": email,
+            "password": "TestPassword123!",
+            "name": email.split("@")[0],
+            "invitation_token": invite_token,
+        },
+    )
+    assert signup.status_code == 201, signup.text
+    body = signup.json()
+    return body["user"]["id"], {"Authorization": f"Bearer {body['access_token']}"}
+
+
 class TestOrganizations:
     """Test enterprise organization hierarchy, membership, and cycle detection."""
 
@@ -110,7 +194,7 @@ class TestOrganizations:
         assert self_cycle_res.status_code == 400
 
     async def test_organization_membership_lifecycle(
-        self, client: AsyncClient, auth_headers: dict
+        self, client: AsyncClient, auth_headers: dict, captured_invitations: list[dict]
     ):
         # Create organization
         org_res = await client.post(
@@ -120,13 +204,10 @@ class TestOrganizations:
         )
         org_id = org_res.json()["id"]
 
-        # Sign up a member user
-        user_res = await client.post(
-            "/api/v1/auth/signup",
-            json={"email": "designer@vaeloom.test", "password": "TestAuth1234!"},
+        # A member in the *same* tenant.
+        member_uid, _member_headers = await _account_in_owner_tenant(
+            client, "designer@vaeloom.test", auth_headers, captured_invitations
         )
-        assert user_res.status_code == 201
-        member_uid = user_res.json()["user"]["id"]
 
         add_res = await client.post(
             f"/api/v1/organizations/{org_id}/members",
@@ -191,7 +272,7 @@ class TestOrganizations:
         assert del_res.json()["ok"] is True
 
     async def test_organization_invitations_and_domain_whitelist(
-        self, client: AsyncClient, auth_headers: dict
+        self, client: AsyncClient, auth_headers: dict, captured_invitations: list[dict]
     ):
         # 1. Create org with allowed domains
         org_res = await client.post(
@@ -240,14 +321,10 @@ class TestOrganizations:
         assert len(items) >= 1
         assert any(i["id"] == invitation_id for i in items)
 
-        # 5. Sign up a new user and accept the invitation
-        new_user_res = await client.post(
-            "/api/v1/auth/signup",
-            json={"email": "alice@acme.corp", "password": "AliceSecretPass123!"},
+        # 5. Bring a new user into the tenant and accept the invitation
+        alice_uid, alice_headers = await _account_in_owner_tenant(
+            client, "alice@acme.corp", auth_headers, captured_invitations
         )
-        assert new_user_res.status_code == 201
-        alice_token = new_user_res.json()["access_token"]
-        alice_headers = {"Authorization": f"Bearer {alice_token}"}
 
         accept_res = await client.post(
             f"/api/v1/organizations/invitations/{raw_token}/accept",
@@ -283,7 +360,7 @@ class TestOrganizations:
         assert revoke_res.json()["ok"] is True
 
     async def test_department_rbac_permissions(
-        self, client: AsyncClient, auth_headers: dict, db_session
+        self, client: AsyncClient, auth_headers: dict, db_session, captured_invitations: list[dict]
     ):
         from api.services.organization_service import OrganizationService
         import uuid
@@ -296,19 +373,19 @@ class TestOrganizations:
         )
         org_id = uuid.UUID(res.json()["id"])
 
-        # Sign up a viewer
-        viewer_res = await client.post(
-            "/api/v1/auth/signup",
-            json={"email": "viewer@finance.test", "password": "ViewerPass123!"},
+        # A viewer in the same tenant
+        viewer_uid, _viewer_headers = await _account_in_owner_tenant(
+            client, "viewer@finance.test", auth_headers, captured_invitations
         )
-        viewer_id = uuid.UUID(viewer_res.json()["user"]["id"])
+        viewer_id = uuid.UUID(viewer_uid)
 
         # Add viewer with 'viewer' role
-        await client.post(
+        added = await client.post(
             f"/api/v1/organizations/{org_id}/members",
             json={"user_id": str(viewer_id), "role": "viewer"},
             headers=auth_headers,
         )
+        assert added.status_code == 201, added.text
 
         # Verify check_org_permission
         assert await OrganizationService.check_org_permission(db_session, org_id, viewer_id, "viewer") is True
@@ -316,13 +393,17 @@ class TestOrganizations:
 
 
     async def test_role_matrix_denies_unauthorized_mutations(
-        self, client: AsyncClient, auth_headers: dict
+        self, client: AsyncClient, auth_headers: dict, captured_invitations: list[dict]
     ):
         """Negative control: a low-privilege member must be refused, not silently ignored.
 
         Before the role dependency existed every mutation depended only on
         `get_current_user`, so a viewer could add members, invite users, patch the
         org, and delete it. Each case below asserts the exact 403.
+
+        The actor is a member of the *same* tenant, so the denials below are
+        about the organization role and nothing else -- a cross-tenant caller
+        would be stopped by the tenant filter before the role check.
         """
         org_res = await client.post(
             "/api/v1/organizations",
@@ -332,13 +413,9 @@ class TestOrganizations:
         assert org_res.status_code == 201
         org_id = org_res.json()["id"]
 
-        low = await client.post(
-            "/api/v1/auth/signup",
-            json={"email": "lowpriv@guarded.test", "password": "LowPriv1234!"},
+        low_id, low_headers = await _account_in_owner_tenant(
+            client, "lowpriv@guarded.test", auth_headers, captured_invitations
         )
-        assert low.status_code == 201
-        low_headers = {"Authorization": f"Bearer {low.json()['access_token']}"}
-        low_id = low.json()["user"]["id"]
 
         # Enroll the low-privilege user as `member` (below the `admin` threshold).
         add = await client.post(
@@ -388,7 +465,9 @@ class TestOrganizations:
         )
         assert allowed.status_code == 200
 
-    async def test_admin_cannot_grant_owner(self, client: AsyncClient, auth_headers: dict):
+    async def test_admin_cannot_grant_owner(
+        self, client: AsyncClient, auth_headers: dict, captured_invitations: list[dict]
+    ):
         """Negative control: `admin` must not be able to mint an `owner`.
 
         The org creator holds `owner`, so it can grant owner. A separately
@@ -401,12 +480,9 @@ class TestOrganizations:
         )
         org_id = org_res.json()["id"]
 
-        admin_user = await client.post(
-            "/api/v1/auth/signup",
-            json={"email": "deptadmin@guarded.test", "password": "DeptAdmin1234!"},
+        admin_id, admin_headers = await _account_in_owner_tenant(
+            client, "deptadmin@guarded.test", auth_headers, captured_invitations
         )
-        admin_id = admin_user.json()["user"]["id"]
-        admin_headers = {"Authorization": f"Bearer {admin_user.json()['access_token']}"}
 
         enrolled = await client.post(
             f"/api/v1/organizations/{org_id}/members",
@@ -415,11 +491,9 @@ class TestOrganizations:
         )
         assert enrolled.status_code == 201
 
-        target = await client.post(
-            "/api/v1/auth/signup",
-            json={"email": "escalation-target@guarded.test", "password": "Target1234!!"},
+        target_id, _target_headers = await _account_in_owner_tenant(
+            client, "escalation-target@guarded.test", auth_headers, captured_invitations
         )
-        target_id = target.json()["user"]["id"]
 
         # admin -> owner must be refused
         escalate = await client.post(
@@ -461,7 +535,7 @@ class TestOrganizations:
         assert bad_invite.status_code == 422
 
     async def test_invitation_is_bound_to_invited_email(
-        self, client: AsyncClient, auth_headers: dict
+        self, client: AsyncClient, auth_headers: dict, captured_invitations: list[dict]
     ):
         """Negative control: a token must not be redeemable by a different account."""
         org_res = await client.post(
@@ -479,12 +553,12 @@ class TestOrganizations:
         assert invite.status_code == 201
         token = invite.json()["token"]
 
-        # A different account holding the token must be refused with 403.
-        attacker = await client.post(
-            "/api/v1/auth/signup",
-            json={"email": "attacker@bound.test", "password": "Attacker1234!"},
+        # A different account holding the token must be refused with 403. It
+        # lives in the same tenant, so the refusal is unambiguously about the
+        # email binding and not about the tenant.
+        _attacker_id, attacker_headers = await _account_in_owner_tenant(
+            client, "attacker@bound.test", auth_headers, captured_invitations
         )
-        attacker_headers = {"Authorization": f"Bearer {attacker.json()['access_token']}"}
         wrong_account = await client.post(
             f"/api/v1/organizations/invitations/{token}/accept",
             headers=attacker_headers,
@@ -492,11 +566,9 @@ class TestOrganizations:
         assert wrong_account.status_code == 403
 
         # The intended recipient succeeds.
-        intended = await client.post(
-            "/api/v1/auth/signup",
-            json={"email": "intended@bound.test", "password": "Intended1234!"},
+        _intended_id, intended_headers = await _account_in_owner_tenant(
+            client, "intended@bound.test", auth_headers, captured_invitations
         )
-        intended_headers = {"Authorization": f"Bearer {intended.json()['access_token']}"}
         ok = await client.post(
             f"/api/v1/organizations/invitations/{token}/accept",
             headers=intended_headers,

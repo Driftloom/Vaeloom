@@ -28,6 +28,10 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # the image build identically on CI and on a developer machine.
 ENV CI=true
 ENV NODE_OPTIONS="--max-old-space-size=4096"
+# Next.js inlines NEXT_PUBLIC_* at build time; forward the public Sentry DSN
+# (public by design, not a secret) into the client bundle.
+ARG NEXT_PUBLIC_SENTRY_DSN=
+ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
 
 RUN cd apps/web && pnpm next build --no-lint
 
@@ -40,9 +44,9 @@ RUN adduser --system --uid 1001 nextjs
 
 WORKDIR /app
 
-COPY --from=builder /app/apps/web/public ./public
+COPY --from=builder /app/apps/web/public ./apps/web/public
 COPY --from=builder /app/apps/web/.next/standalone ./
-COPY --from=builder /app/apps/web/.next/static ./.next/static
+COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static
 
 USER nextjs
 
@@ -52,4 +56,4 @@ ENV PORT=3000
 
 EXPOSE 3000
 
-CMD ["node", "server.js"]
+CMD ["node", "apps/web/server.js"]

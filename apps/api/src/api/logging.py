@@ -1,36 +1,46 @@
-from contextvars import ContextVar
+"""Legacy import path for the canonical logging module.
 
-correlation_id_var: ContextVar[str] = ContextVar("correlation_id", default="")
-tenant_id_var: ContextVar[str] = ContextVar("tenant_id", default="")
-user_id_var: ContextVar[str] = ContextVar("user_id", default="")
+The implementation lives in ``api.infrastructure.logging`` — that module owns
+the formatters, the middleware, the request-scoped context vars, and redaction.
 
-# Single source of truth for secret detection lives in temporal.validation so
-# redaction, workflow-history validation, and graph-state validation never drift.
-from api.temporal.validation import SECRET_KEYS as _REDACT_KEYS  # noqa: E402
+This file exists only so existing ``from api.logging import ...`` call sites keep
+working. The import below is deliberately **one-way**: ``api.infrastructure.logging``
+must never import back from this module. It previously did (the context vars and
+``_redact`` lived here), which made the two modules circularly dependent. The old
+``except Exception: pass`` around that import swallowed the resulting
+``ImportError``, so ``from api.logging import StructuredJsonFormatter`` failed
+whenever ``api.infrastructure.logging`` happened to be imported first — the
+failure depended on import order, which made it invisible in review.
 
+Do not add implementation here. Re-export from the canonical module instead, and
+do not wrap the import in a bare ``except``: a swallowed import error turns a
+loud failure into a missing attribute discovered much later.
+"""
 
-def _redact(obj):
-    if isinstance(obj, dict):
-        return {
-            k: "[REDACTED]" if k.lower() in _REDACT_KEYS else _redact(v)
-            for k, v in obj.items()
-        }
-    if isinstance(obj, (list, tuple)):
-        return [_redact(item) for item in obj]
-    return obj
+from api.infrastructure.logging import (
+    _REDACT_KEYS,
+    CorrelationIDMiddleware,
+    PrettyFormatter,
+    RequestLoggingMiddleware,
+    StructuredJsonFormatter,
+    _redact,
+    correlation_id_var,
+    get_logger,
+    setup_logging,
+    tenant_id_var,
+    user_id_var,
+)
 
-
-# Re-export canonical logging impl for legacy import path `api.logging.*`
-# (tests import StructuredJsonFormatter etc from api.logging; canonical lives in
-# api.infrastructure.logging — no duplicate implementation, just shim).
-try:
-    from api.infrastructure.logging import (  # noqa: F401,E402
-        CorrelationIDMiddleware,
-        PrettyFormatter,
-        RequestLoggingMiddleware,
-        StructuredJsonFormatter,
-        get_logger,
-        setup_logging,
-    )
-except Exception:  # pragma: no cover
-    pass
+__all__ = [
+    "CorrelationIDMiddleware",
+    "PrettyFormatter",
+    "RequestLoggingMiddleware",
+    "StructuredJsonFormatter",
+    "_REDACT_KEYS",
+    "_redact",
+    "correlation_id_var",
+    "get_logger",
+    "setup_logging",
+    "tenant_id_var",
+    "user_id_var",
+]

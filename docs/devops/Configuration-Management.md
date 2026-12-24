@@ -711,7 +711,10 @@ AI_MAX_RETRIES: 2
 
 # Observability
 OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.Vaeloom-prod.svc.cluster.local:4318"
+# Leave SENTRY_DSN empty to disable Sentry; setup fails open (ADR-049)
 SENTRY_DSN: "https://sentry-key@sentry.Vaeloom.ai/prod"
+# Error-only by default; raise only when API tracing is wanted (0.0-1.0)
+SENTRY_TRACES_SAMPLE_RATE: 0.0
 ```text
 
 ### Full Config — `apps/api` (AI section)
@@ -761,6 +764,9 @@ LOG_LEVEL: "warn"
 NEXT_PUBLIC_API_URL: "https://api.Vaeloom.ai"
 NEXT_PUBLIC_WS_URL: "wss://ws.Vaeloom.ai"
 NEXT_PUBLIC_APP_URL: "https://app.Vaeloom.ai"
+# Build-time: for browser reporting in production pass this as a Docker build
+# arg (apps/web/Dockerfile); docker-compose.prod.yml forwards it. Next.js
+# inlines NEXT_PUBLIC_* at build time — runtime env alone is not enough.
 NEXT_PUBLIC_SENTRY_DSN: "https://sentry-key@sentry.Vaeloom.ai/prod"
 NEXT_PUBLIC_POSTHOG_KEY: "phc_prod_key"
 NEXT_PUBLIC_POSTHOG_HOST: "https://app.posthog.com"
@@ -772,6 +778,8 @@ API_INTERNAL_URL: "http://api.Vaeloom-prod.svc.cluster.local:8080"
 SESSION_SECRET: "session-secret-from-vault"
 CSRF_SECRET: "csrf-secret-from-vault"
 REVALIDATION_TOKEN: "reval-token-from-vault"
+# Build-time sourcemap upload only; leave unset to skip upload (ADR-049)
+SENTRY_AUTH_TOKEN: "sentry-auth-token-from-vault"
 ```text
 
 ### Feature Flag Example

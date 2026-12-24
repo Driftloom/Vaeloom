@@ -908,7 +908,7 @@ async def run_supervisor_stream(
                 if not agent_cls:
                     res = await _safe_stream_single(ag, context)
                     agent_results_map[ag] = res  # noqa: B023 - `queue` and `agent_results_map` are assigned once in the enclosing scope before this loop and never rebound inside it, so there is no late binding to bind.
-                    await queue.put({"event": "agent_done", "data": {"agent": ag, "agent_name": ag, "status": "error", "result": res.get("result", {})}})  # noqa: B023 - `queue` and `agent_results_map` are assigned once in the enclosing scope before this loop and never rebound inside it, so there is no late binding to bind.
+                    await queue.put({"event": "agent_done", "data": {"agent": ag, "agent_name": ag, "status": res.get("status", "completed"), "result": res.get("result", {})}})  # noqa: B023 - `queue` and `agent_results_map` are assigned once in the enclosing scope before this loop and never rebound inside it, so there is no late binding to bind.
                     await queue.put({"event": "supervisor_agent_done", "data": res})  # noqa: B023 - `queue` and `agent_results_map` are assigned once in the enclosing scope before this loop and never rebound inside it, so there is no late binding to bind.
                     return
 

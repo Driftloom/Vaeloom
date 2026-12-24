@@ -1,8 +1,10 @@
 import { expect, type Locator, type Page, type Response } from '@playwright/test';
 
+// Defaults match e2e/api-launcher.py. Override both sides together for a
+// shared environment; the launcher reads the same TEST_* variables.
 export const TEST_USER = {
-  email: 'audit@vaeloom.test',
-  password: 'AuditPass123!',
+  email: (process.env['TEST_EMAIL'] ?? 'audit@vaeloom.test').trim().toLowerCase(),
+  password: process.env['TEST_PASSWORD'] ?? 'AuditPass123!',
 };
 
 /**
@@ -12,15 +14,36 @@ export const TEST_USER = {
  * from the same session is not a cross-account probe.
  */
 export const SECOND_USER = {
-  email: 'demo@vaeloom.app',
-  password: 'demo1234',
+  email: (process.env['DEMO_EMAIL'] ?? 'demo@vaeloom.app').trim().toLowerCase(),
+  password: process.env['DEMO_PASSWORD'] ?? 'demo1234',
 };
 
-/** UI login against the real backend; resolves to the workspace id. */
-export async function login(
-  page: Page,
-  user: { email: string; password: string } = TEST_USER,
-): Promise<string> {
+/**
+ * A principal that stays in its own tenant (see E2E_USERS in
+ * e2e/api-launcher.py). Organization authorization has a documented
+ * workspace-admin fallback scoped to the organization's tenant, so a
+ * same-tenant non-member who owns a workspace is an org admin by design. The
+ * only caller the tenant boundary can refuse is one from another tenant, which
+ * is what the cross-tenant denial assertions need.
+ */
+export const OUTSIDER_USER = {
+  email: (process.env['OUTSIDER_EMAIL'] ?? 'outsider@vaeloom.test').trim().toLowerCase(),
+  password: process.env['OUTSIDER_PASSWORD'] ?? 'OutsiderPass123!',
+};
+
+/**
+ * Dedicated principal for the onboarding wizard specs (see E2E_USERS in
+ * e2e/api-launcher.py). The wizard is destructive: `reset` wipes the
+ * enrollment, and an unfinished enrollment wins over the workspace on the next
+ * login. Sharing TEST_USER meant one failed step sent every later spec to
+ * /onboarding.
+ */
+export const ONBOARDING_USER = {
+  email: (process.env['ONBOARDING_EMAIL'] ?? 'onboarding@vaeloom.test').trim().toLowerCase(),
+  password: process.env['ONBOARDING_PASSWORD'] ?? 'OnboardPass123!',
+};
+
+async function fillLoginForm(page: Page, user: { email: string; password: string }): Promise<void> {
   await page.goto('/login', { waitUntil: 'domcontentloaded' });
   // Wait for React hydration signal so event listeners are active
   await page
@@ -37,14 +60,46 @@ export async function login(
     await page.fill('#email', user.email);
     await page.fill('#password', user.password);
   }
+}
+
+async function submitLogin(
+  page: Page,
+  waitFor: string | RegExp | ((url: URL) => boolean),
+): Promise<void> {
   await Promise.all([
-    page.waitForURL(/\/workspace\/[^/]+/, { timeout: 45_000 }),
+    page.waitForURL(waitFor, { timeout: 45_000 }),
     page.click('button[type="submit"]'),
   ]);
+}
+
+/** UI login against the real backend; resolves to the workspace id. */
+export async function login(
+  page: Page,
+  user: { email: string; password: string } = TEST_USER,
+): Promise<string> {
+  await fillLoginForm(page, user);
+  await submitLogin(page, /\/workspace\/[^/]+/);
   const m = page.url().match(/\/workspace\/([^/?]+)/);
   const wsId = m?.[1];
   if (!wsId) throw new Error('login did not land in a workspace');
   return wsId;
+}
+
+/**
+ * UI login that accepts any post-auth destination.
+ *
+ * A fresh enrollment lands on /onboarding; a grandfathered account (no
+ * enrollment row) lands in its workspace. Specs that exercise the wizard must
+ * accept both without knowing which state the fixture is in, so the only
+ * assertion here is that the login form was actually left.
+ */
+export async function loginAnywhere(
+  page: Page,
+  user: { email: string; password: string } = TEST_USER,
+): Promise<URL> {
+  await fillLoginForm(page, user);
+  await submitLogin(page, (url) => url.pathname !== '/login');
+  return new URL(page.url());
 }
 
 export async function gotoWorkspace(page: Page, wsId: string, seg = ''): Promise<void> {

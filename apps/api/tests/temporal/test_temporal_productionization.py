@@ -1205,10 +1205,35 @@ def _temporal_test_app(db_session):
     return app
 
 
-def _mint(uid, tenant=None):
+async def _mint(uid, db_session, tenant=None):
+    """Mint a bearer token for ``uid`` inside an ACTIVE tenant.
+
+    A4's tenant-status gate reads the tenant row and fails closed: an
+    unknown tenant is treated as not active. A token whose ``tenant_id``
+    names no tenant therefore earns ``403 tenant_suspended`` from every
+    authenticated request, and these API tests would measure the gate
+    instead of the behaviour under test (disabled -> 503, malformed
+    workspace -> 400, foreign workspace -> 404, ...).
+
+    The tenant is provisioned here, with the status a live tenant has, and
+    committed so the middleware's separate session can see it.
+    """
     import time as _time
     import jwt as _jwt
-    return _jwt.encode({"sub": str(uid), "tenant_id": str(tenant or uuid.uuid4()),
+    from api.models.schema import Tenant
+
+    tenant_id = str(tenant or uuid.uuid4())
+    db_session.add(
+        Tenant(
+            id=uuid.UUID(tenant_id),
+            name="Temporal Test Tenant",
+            slug=f"temporal-{tenant_id.replace('-', '')[:16]}",
+            status="ACTIVE",
+            plan="enterprise",
+        )
+    )
+    await db_session.commit()
+    return _jwt.encode({"sub": str(uid), "tenant_id": tenant_id,
                         "exp": int(_time.time()) + 3600},
                        settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
@@ -1275,7 +1300,7 @@ async def test_API01_disabled_503(db_session, monkeypatch):
     async with ac:
         r = await ac.post("/api/v1/temporal/workflows/durable-agent",
                           json={"workspace_id": str(uuid.uuid4())},
-                          headers={"Authorization": f"Bearer {_mint(str(uuid.uuid4()))}"})
+                          headers={"Authorization": f"Bearer {await _mint(str(uuid.uuid4()), db_session)}"})
         assert r.status_code == 503, r.text
 
 
@@ -1295,7 +1320,7 @@ async def test_API03_malformed_workspace_400(db_session, monkeypatch):
     async with ac:
         r = await ac.post("/api/v1/temporal/workflows/durable-agent",
                           json={"workspace_id": "not-a-uuid", "input": {}},
-                          headers={"Authorization": f"Bearer {_mint(uid)}"})
+                          headers={"Authorization": f"Bearer {await _mint(uid, db_session)}"})
         assert r.status_code == 400, (r.status_code, r.text)
 
 
@@ -1306,7 +1331,7 @@ async def test_API04_foreign_workspace_404(db_session, monkeypatch):
     async with ac:
         r = await ac.post("/api/v1/temporal/workflows/durable-agent",
                           json={"workspace_id": str(uuid.uuid4()), "input": {}},
-                          headers={"Authorization": f"Bearer {_mint(uid)}"})
+                          headers={"Authorization": f"Bearer {await _mint(uid, db_session)}"})
         assert r.status_code == 404, (r.status_code, r.text)
 
 
@@ -1320,7 +1345,7 @@ async def test_API05_unsafe_request_id_400(db_session, monkeypatch):
         for evil in ("a:b:c", "../escape", "x" * 65, "semi;colon"):
             r = await ac.post("/api/v1/temporal/workflows/durable-agent",
                               json={"workspace_id": ws, "input": {}, "request_id": evil},
-                              headers={"Authorization": f"Bearer {_mint(uid)}"})
+                              headers={"Authorization": f"Bearer {await _mint(uid, db_session)}"})
             assert r.status_code == 400, (evil, r.status_code, r.text)
 
 
@@ -1337,7 +1362,7 @@ async def test_API06_accepted_202(db_session, monkeypatch):
         r = await ac.post("/api/v1/temporal/workflows/durable-agent",
                           json={"workspace_id": ws, "input": {"message": "hi"},
                                 "request_id": "abc123"},
-                          headers={"Authorization": f"Bearer {_mint(uid, tenant)}"})
+                          headers={"Authorization": f"Bearer {await _mint(uid, db_session, tenant)}"})
         assert r.status_code == 202, (r.status_code, r.text)
         body = r.json()
         assert body["status"] == "accepted" and body["workflow_id"].endswith(":abc123"), body
@@ -1364,7 +1389,7 @@ async def test_API07_duplicate_already_started(db_session, monkeypatch):
     async with ac:
         r = await ac.post("/api/v1/temporal/workflows/durable-agent",
                           json={"workspace_id": ws, "input": {}, "request_id": "dup01"},
-                          headers={"Authorization": f"Bearer {_mint(uid)}"})
+                          headers={"Authorization": f"Bearer {await _mint(uid, db_session)}"})
         assert r.status_code in (200, 202), (r.status_code, r.text)
         assert r.json()["status"] == "already_started", r.text
 
@@ -1382,7 +1407,7 @@ async def test_API08_unreachable_503(db_session, monkeypatch):
         async with ac:
             r = await ac.post("/api/v1/temporal/workflows/durable-agent",
                               json={"workspace_id": ws, "input": {}, "request_id": "zz99"},
-                              headers={"Authorization": f"Bearer {_mint(uid)}"})
+                              headers={"Authorization": f"Bearer {await _mint(uid, db_session)}"})
             assert r.status_code == 503, (r.status_code, r.text)
     finally:
         _client_mod._client = None
@@ -1399,7 +1424,7 @@ async def test_API09_signal_binding(db_session, monkeypatch):
     wid = f"approval:{ws}:{aid}"
     ac = await _api_client(db_session)
     async with ac:
-        hdr = {"Authorization": f"Bearer {_mint(uid)}"}
+        hdr = {"Authorization": f"Bearer {await _mint(uid, db_session)}"}
         forged = await ac.post(f"/api/v1/temporal/workflows/{wid}/signal/decision",
                                json={"decision": "APPROVED", "approval_id": "wrong-id",
                                      "actor": "mallory"},
@@ -1429,7 +1454,7 @@ async def test_API10_cancel_and_status(db_session, monkeypatch):
     wid = f"durable_run:{ws}:{uid}:abc"
     ac = await _api_client(db_session)
     async with ac:
-        hdr = {"Authorization": f"Bearer {_mint(uid)}"}
+        hdr = {"Authorization": f"Bearer {await _mint(uid, db_session)}"}
         c = await ac.post(f"/api/v1/temporal/workflows/{wid}/cancel", headers=hdr)
         assert c.status_code == 200 and c.json()["status"] == "cancel_requested", c.text
         assert fake.handles[wid].cancelled is True
@@ -1613,7 +1638,7 @@ async def test_ADV08_secret_signal_rejected(db_session, monkeypatch):
         r = await ac.post(f"/api/v1/temporal/workflows/{wid}/signal/decision",
                           json={"decision": "APPROVED", "approval_id": aid,
                                 "api_key": "sk-evil"},
-                          headers={"Authorization": f"Bearer {_mint(uid)}"})
+                          headers={"Authorization": f"Bearer {await _mint(uid, db_session)}"})
         assert r.status_code == 400, (r.status_code, r.text)
     assert fake.handles.get(wid) is None or fake.handles[wid].signals == []
 
@@ -1655,20 +1680,85 @@ async def test_ADV09_workflow_determinism_source_scan():
 
 async def test_ADV10_temporal_bypass_scan():
     """CODE-ONLY: Temporal layer owns no second auth/tool/model/memory
-    system — allowlisted canonical imports only."""
+    system — allowlisted canonical imports only.
+
+    The ``memory_service`` marker moved from "forbidden" to "allowed in
+    ``activities.py``" on 2026-12-08, and the reason is the point of this
+    guard. The activity used to build its own ``Memory`` rows inline -- a
+    second memory system, in the temporal layer, with none of the domain-pack
+    validation the canonical path performs. The marker check did not catch
+    that, because the activity never mentioned ``memory_service``: it was
+    allowed to own a second memory system precisely because it did it
+    itself.
+
+    So the marker list is now a statement about *which* subsystem the
+    temporal layer may call, and a separate assertion below does the work the
+    marker could not: the temporal layer must not construct ``Memory`` rows
+    itself. The canonical import is the fix; the inline ORM write was the
+    defect.
+    """
     base = pathlib.Path(__file__).resolve().parents[2] / "src" / "api" / "temporal"
-    allow = {"ApprovalManager": {"activities.py"}}
+    allow = {
+        "ApprovalManager": {"activities.py"},
+        # The canonical memory builder. The activity's own inline ORM writes
+        # were the second memory system this guard is about; replacing them
+        # with `build_memory` is what makes the import legitimate.
+        "memory_service": {"activities.py"},
+    }
     hits: list[str] = []
     for fname in ("workflows.py", "activities.py", "schedules.py", "queues.py",
                   "client.py", "worker.py", "quota.py"):
         text = (base / fname).read_text(encoding="utf-8")
         for marker in ("execute_tool", "AgentCard", "llm_service", "consolidate_trajectory",
                        "memory_service", "model_router", "_assemble_rag_context"):
-            if marker in text:
+            if marker in text and fname not in allow.get(marker, set()):
                 hits.append(f"{fname}: {marker}")
         if "ApprovalManager" in text and fname not in allow.get("ApprovalManager", set()):
             hits.append(f"{fname}: ApprovalManager")
     assert hits == [], hits
+
+
+async def test_ADV10_temporal_does_not_own_a_second_memory_writer():
+    """The temporal layer must not build ``Memory`` rows itself.
+
+    This is the assertion the marker check above could not make. It failed for
+    the wrong reason before: the temporal layer was allowed to own a second
+    memory system because it never mentioned ``memory_service`` -- it built
+    the ORM rows inline, with no domain-pack validation and no pack
+    provenance, and the guard was satisfied.
+
+    Alias-aware, because an aliased import is exactly how the inline write
+    was spelled (``from ..models.schema import Memory as _Memory``).
+    """
+    import ast
+
+    base = pathlib.Path(__file__).resolve().parents[2] / "src" / "api" / "temporal"
+    offenders: list[str] = []
+    for fname in ("workflows.py", "activities.py", "schedules.py", "queues.py",
+                  "client.py", "worker.py", "quota.py"):
+        path = base / fname
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        bound: dict[str, str] = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                if not node.module or not node.module.endswith("models.schema"):
+                    continue
+                for alias in node.names:
+                    if alias.name in {"Memory", "MemoryRecord"}:
+                        bound[alias.asname or alias.name] = alias.name
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else (
+                func.attr if isinstance(func, ast.Attribute) else None
+            )
+            if name in bound:
+                offenders.append(f"{fname}:{node.lineno} {bound[name]}")
+    assert offenders == [], (
+        "the temporal layer must use the canonical memory builder, not build "
+        f"Memory rows itself: {offenders}"
+    )
 
 
 async def test_ADV11_no_mock_runtime_switch():

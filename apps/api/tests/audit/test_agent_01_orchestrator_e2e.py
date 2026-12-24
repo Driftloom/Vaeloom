@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 import uuid
 import jwt
 import pytest
+import pytest_asyncio
 from httpx import AsyncClient
 
 from api.config import settings
@@ -37,21 +38,59 @@ pytestmark = pytest.mark.asyncio
 class TestAgent01OrchestratorZeroTrustAudit:
     """Comprehensive Enterprise Zero-Trust Audit Test Suite for Agent 01."""
 
-    @pytest.fixture
-    def auth_context(self):
-        user_id = str(uuid.uuid4())
-        tenant_id = str(uuid.uuid4())
+    @pytest_asyncio.fixture
+    async def auth_context(self, db_session):
+        """A signed token for a *real* tenant and user.
+
+        A4 put a tenant lifecycle gate in front of every authenticated
+        request: a token whose tenant cannot be resolved counts as a
+        suspended tenant, because a session for a tenant that no longer
+        exists must not keep serving rows. This fixture used to mint a token
+        for a random tenant id that never existed, which the gate correctly
+        refused — every assertion below then measured the gate instead of the
+        behaviour under test.
+
+        The tenant is therefore created here, with the status a live tenant
+        has, and the user is created inside it.
+        """
+        from api.models.schema import Tenant, User
+
+        tenant_id = uuid.uuid4()
+        user_id = uuid.uuid4()
+
+        db_session.add(
+            Tenant(
+                id=tenant_id,
+                name="Audit Tenant",
+                slug=f"audit-{tenant_id.hex[:12]}",
+                status="ACTIVE",
+                plan="enterprise",
+            )
+        )
+        db_session.add(
+            User(
+                id=user_id,
+                email=f"audit_{user_id.hex[:10]}@vaeloom.test",
+                display_name="Audit User",
+                password_hash="!",
+                tenant_id=tenant_id,
+                status="ACTIVE",
+                email_verified=True,
+            )
+        )
+        await db_session.commit()
+
         payload = {
-            "sub": user_id,
-            "tenant_id": tenant_id,
+            "sub": str(user_id),
+            "tenant_id": str(tenant_id),
             "exp": datetime.now(timezone.utc) + timedelta(hours=1),
             "role": "authenticated",
         }
         token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
         return {
             "headers": {"Authorization": f"Bearer {token}"},
-            "user_id": user_id,
-            "tenant_id": tenant_id,
+            "user_id": str(user_id),
+            "tenant_id": str(tenant_id),
             "token": token,
         }
 

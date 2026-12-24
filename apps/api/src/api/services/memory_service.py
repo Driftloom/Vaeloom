@@ -8,6 +8,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 from sqlalchemy import and_, desc, func, or_, select
+from sqlalchemy import text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models.schema import AgentAction, Memory
@@ -21,7 +22,7 @@ from ..schemas.memory import (
 )
 from ..utils.sanitize import sanitize_text
 from .llm_service import LLMProviderError, llm_service
-from .memory_type_packs import validate_memory_type
+from .memory_type_packs import PackMatch, validate_memory_type
 
 
 def _to_uuid(value: str | uuid.UUID | None) -> uuid.UUID | None:
@@ -34,6 +35,290 @@ def _to_uuid(value: str | uuid.UUID | None) -> uuid.UUID | None:
         return uuid.UUID(value)
     except (ValueError, TypeError):
         return None
+
+
+def _context_tenant_id() -> uuid.UUID | None:
+    """The tenant of the current request or worker context, if there is one.
+
+    Read from ``TenantContext``, which ``TenantMiddleware`` populates on every
+    request path and the queue worker and Temporal activities populate for
+    their own scopes.
+    """
+    return _context_identity("tenant_id")
+
+
+def _context_workspace_id() -> uuid.UUID | None:
+    """The workspace of the current request or worker context, if there is one."""
+    return _context_identity("workspace_id")
+
+
+def _context_user_id() -> uuid.UUID | None:
+    """The user of the current request or worker context, if there is one."""
+    return _context_identity("user_id")
+
+
+def _context_identity(key: str) -> uuid.UUID | None:
+    try:
+        from ..middleware.tenant import TenantContext
+
+        getter = {
+            "tenant_id": TenantContext.get_tenant_id,
+            "workspace_id": TenantContext.get_workspace_id,
+            "user_id": TenantContext.get_user_id,
+        }
+        return _to_uuid(getter[key]())
+    except Exception:
+        # No context is not an error here: the caller may be running outside a
+        # request (a script, a test) and the row simply carries no identity.
+        return None
+
+
+async def _session_tenant_id(db: AsyncSession) -> uuid.UUID | None:
+    """The tenant the session's RLS scope is currently set to, if any.
+
+    The last fallback, for the caller that has neither an explicit tenant nor a
+    request context: the worker and tool-executor paths open their sessions
+    through ``database.scoped_session``, which resolves the tenant and puts it
+    in the ``app.tenant_id`` GUC without touching ``TenantContext`` -- the
+    contextvar is a request-path concept and those paths do not have one.
+
+    This matters because the ``memories`` row-level policy (migration 0036)
+    compares the row's ``tenant_id`` against that same GUC. A row written under
+    a scope whose tenant it does not carry is rejected by the policy, so
+    reading the GUC is the difference between a row that lands and one that
+    does not.
+
+    PostgreSQL only, and best-effort: SQLite has no ``current_setting``, and a
+    session double has no dialect. Neither is an error -- it just means there
+    is no scope to read and the row carries the tenant the caller stated.
+    """
+    try:
+        if db.bind.dialect.name != "postgresql":
+            return None
+        row = (
+            await db.execute(sa_text("SELECT current_setting('app.tenant_id', true)"))
+        ).first()
+    except Exception:
+        return None
+    if not row:
+        return None
+    return _to_uuid(row[0])
+
+
+def _embedding_provider() -> str:
+    """Effective embedding provider, mirroring ``generate_embedding``'s own
+    dispatch derivation (``llm_service.py``) so key resolution outside the
+    timeout targets the same provider the request will use."""
+    if llm_service.embedding_model.startswith(
+        "gemini"
+    ) or llm_service.embedding_model.startswith("models/embedding") or llm_service.provider in ("google", "gemini"):
+        return "google"
+    if llm_service.provider == "anthropic":
+        return "anthropic"
+    return "openai"
+
+
+async def _best_effort_embedding(
+    db: AsyncSession,
+    memory_type: str,
+    fields: dict[str, Any],
+    user_id: uuid.UUID | None,
+    workspace_id: uuid.UUID | None,
+) -> Any:
+    """Embed a builder-supplied row, or return ``None`` and say so.
+
+    Mirrors ``create_memory``'s contract: 3s cap, broad except, warning log
+    -- a provider outage degrades the row to keyword-only search instead of
+    failing the caller's write. Two deviations, both deliberate:
+
+    * Text selection is ``content or title or summary`` (``create_memory``'s
+      order), so entity rows with only a name still embed meaningfully.
+    * Key resolution runs **outside** the timeout and the timed call gets
+      ``db=None`` + an explicit key override. BYOK resolution flushes the
+      caller's session (``provider_key_service.mark_used``); if the timeout
+      cancelled that flush, SQLAlchemy would roll back the caller's whole
+      transaction -- earlier writes included. The timeout here must only
+      ever cancel the provider HTTP request.
+
+    ``eeo_vault`` rows embed title/summary only: their ``content`` is a
+    demographics JSON payload, and blindly embedding it would ship EEO
+    self-id data to the provider. The warning log carries the memory type
+    and error class only -- titles can contain names (``Profile: Alice``).
+    """
+    if memory_type == "eeo_vault":
+        text = fields.get("title") or fields.get("summary") or ""
+    else:
+        text = fields.get("content") or fields.get("title") or fields.get("summary") or ""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    try:
+        prov = _embedding_provider()
+        _, key = await llm_service._resolve_api_key(
+            prov,
+            user_id=str(user_id) if user_id else None,
+            workspace_id=str(workspace_id) if workspace_id else None,
+            db=db,
+        )
+        return await asyncio.wait_for(
+            llm_service.generate_embedding(
+                text,
+                user_id=str(user_id) if user_id else None,
+                workspace_id=str(workspace_id) if workspace_id else None,
+                db=None,
+                provider_override=prov,
+                api_key_override=key or None,
+            ),
+            timeout=3.0,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Embedding generation failed for %s memory (%s); storing without a vector",
+            memory_type,
+            type(exc).__name__,
+        )
+        return None
+
+
+async def publish_memory_vector(db: AsyncSession, memory: Memory) -> bool:
+    """Publish one memory's vector to the index primary search reads.
+
+    The ``memories.embedding`` column alone is only reached by the cosine
+    fallback, which runs solely when the vector store returns nothing --
+    so a column-only row is invisible whenever any other indexed memory
+    hits. Callers that know the row id before INSERT (``build_memory`` with
+    an explicit ``id=``) publish pre-flush in the caller's transaction;
+    callers whose id is minted at INSERT (memory-agent handler, temporal
+    activities) call this after their flush. Metadata mirrors
+    ``create_memory``'s upsert exactly. Best-effort: returns ``False`` and
+    logs at debug on any store failure, never raising into the caller.
+    """
+    if not getattr(memory, "embedding", None) or getattr(memory, "id", None) is None:
+        return False
+    try:
+        from ..infrastructure.vector_store import VectorRecord, get_vector_store
+
+        # Savepoint: on PostgreSQL a failed INSERT aborts the whole
+        # transaction, and catching the exception does not un-abort it --
+        # without begin_nested, an index outage would discard the caller's
+        # memory/entity writes too, not just skip indexing. The savepoint
+        # rolls back only the upsert; the caller's transaction survives.
+        async with db.begin_nested():
+            await get_vector_store().upsert(
+                [
+                    VectorRecord(
+                        id=str(memory.id),
+                        vector=memory.embedding,
+                        metadata={
+                            "source_type": "memory",
+                            "source_id": str(memory.id),
+                            "workspace_id": str(memory.workspace_id) if memory.workspace_id else "",
+                            "tenant_id": str(memory.tenant_id) if memory.tenant_id else "",
+                            "title": memory.title or "",
+                        },
+                    )
+                ],
+                session=db,
+            )
+        return True
+    except Exception as exc:
+        logger.debug("Vector store upsert bypassed or failed: %s", type(exc).__name__)
+        return False
+
+
+async def build_memory(
+    db: AsyncSession,
+    *,
+    memory_type: str,
+    user_id: str | uuid.UUID | None = None,
+    workspace_id: str | uuid.UUID | None = None,
+    tenant_id: str | uuid.UUID | None = None,
+    pack_match: PackMatch | None = None,
+    **fields: Any,
+) -> Memory:
+    """Construct a ``Memory`` whose type is legal under an active domain pack.
+
+    THE ONLY SANCTIONED WAY TO BUILD A ``Memory`` OUTSIDE THIS MODULE.
+
+    Migration 0068 dropped ``ck_memories_type_valid``, so the registry lookup
+    below is the only guard on ``memories.type``. Until this helper existed
+    that guard was reachable from exactly one place -- ``create_memory`` -- and
+    twenty-two other production writers built ``Memory(...)`` directly and
+    bypassed it. Any string could reach the column, and the rows those writers
+    created carried no ``type_pack_slug``, so they were unattributable to the
+    pack that should have legalised them.
+
+    Calling this instead of the constructor gives every writer the same three
+    guarantees: the type is legal under an active pack, the row names the pack
+    that legalised it, and a caller-supplied status is inside the declared
+    vocabulary. The third matters because a status outside the vocabulary does
+    not merely mislabel a row -- it hides it from every filtered read, whose
+    default admits only the declared values. A typo there is silent data loss,
+    which is worth a rejection rather than a bad label.
+
+    The identity falls back to the request context when the caller does not
+    state it, and then to the session's own RLS scope. That matters for the
+    ``memories`` row-level policy (migration 0036), which compares
+    ``tenant_id`` against the session's ``app.tenant_id`` GUC: a row that
+    carries the tenant its session was scoped under matches the scope the
+    write is evaluated under, by construction.
+
+    This helper deliberately does **not** set the RLS session variables. The
+    session's scope is the caller's business, established before the service
+    was reached; a row builder that could widen it would let a caller write
+    outside the scope its own request was admitted under. A row whose identity
+    disagrees with the session scope is rejected by the policy -- fail-closed,
+    which is the right outcome.
+
+    ``pack_match`` is for the one caller that has already resolved the pack --
+    ``import_memories``, which validates the whole batch before writing any of
+    it so a bad type cannot leave a partial import behind. Every other caller
+    leaves it unset and the type is validated here.
+    """
+    match = pack_match if pack_match is not None else await validate_memory_type(db, memory_type)
+    supplied_status = fields.get("status")
+    if supplied_status is not None:
+        # Refuse, do not coerce. A caller that says "ACTIVE" believes it is
+        # writing an active row; quietly rewriting it would hide the caller's
+        # own bug behind a working write. No default is added here either --
+        # when no status is supplied the column default applies, exactly as
+        # before this guarantee existed.
+        fields["status"] = _validate_status(supplied_status)
+    resolved_tenant = (
+        _to_uuid(tenant_id)
+        or _context_tenant_id()
+        or await _session_tenant_id(db)
+    )
+    resolved_workspace = _to_uuid(workspace_id) or _context_workspace_id()
+    resolved_user = _to_uuid(user_id) or _context_user_id()
+    # Fourth guarantee (added 2026-12-09): a caller that supplies no
+    # ``embedding=`` gets a best-effort vector, generated here -- after
+    # validation, so an illegal type never costs a provider call. Callers
+    # that already embedded (ingestion pipeline, import_memories) pass the
+    # kwarg explicitly, including ``None`` to decline, and are respected.
+    # Without this, 22 of 25 writers produced vectorless rows that the
+    # primary vector search silently misses (see README "Known limits").
+    if "embedding" not in fields:
+        fields["embedding"] = await _best_effort_embedding(
+            db, memory_type, fields, resolved_user, resolved_workspace
+        )
+    memory = Memory(
+        type=memory_type,
+        tenant_id=resolved_tenant,
+        user_id=resolved_user,
+        workspace_id=resolved_workspace,
+        # Provenance from the pack that legalised the type -- never a literal
+        # slug, or every row would be attributed to the career pack after a
+        # second domain ships.
+        type_pack_slug=match.slug,
+        type_pack_version=match.version,
+        **fields,
+    )
+    # Publish pre-flush when the caller supplied the id (the builder cannot
+    # know an id the column default will mint at INSERT -- those callers
+    # publish post-flush via publish_memory_vector themselves).
+    if fields.get("id") is not None:
+        await publish_memory_vector(db, memory)
+    return memory
 
 
 # The status vocabulary the system itself writes (``active`` from create,
@@ -1030,19 +1315,24 @@ class MemoryService:
 
         # Validate the whole batch before writing any of it.
         #
-        # The loop below builds `Memory(...)` directly, so without this an import
-        # could carry a type no active pack declares and the registry's guarantee
-        # would hold only for the three non-import write paths. Validating first is
-        # also what makes the batch atomic: validating as we go would leave
-        # partial rows behind whenever a later item failed, which is worse than
-        # refusing the whole batch -- the caller can retry the good rows knowing
-        # nothing landed.
+        # The loop below builds each row through `build_memory`, so without this
+        # an import could carry a type no active pack declares and the
+        # registry's guarantee would hold only for the three non-import write
+        # paths. Validating first is also what makes the batch atomic:
+        # validating as we go would leave partial rows behind whenever a later
+        # item failed, which is worse than refusing the whole batch -- the
+        # caller can retry the good rows knowing nothing landed.
+        #
+        # The matches are kept, not discarded: they are the pack that legalised
+        # each type, and stamping them on the row is what makes an imported
+        # memory attributable to a pack revision rather than to nothing.
         #
         # Raises `MemoryTypeRejected`, which the router maps to 422. A batch with
         # one bad type is a client mistake and must not burn the error budget.
+        pack_matches: dict[str, PackMatch] = {}
         for item in batch.memories:
             if item.type:
-                await validate_memory_type(db, item.type)
+                pack_matches[item.type] = await validate_memory_type(db, item.type)
 
         existing_hashes = set()
         if batch.deduplicate_by_hash and ws_uuid:
@@ -1074,9 +1364,14 @@ class MemoryService:
                             db=db,
                         )
 
-                mem = Memory(
+                mem = await build_memory(
+                    db,
+                    memory_type=item.type or "note",
+                    # Already validated above, in one batch-wide pass.
+                    pack_match=pack_matches.get(item.type or "note"),
+                    user_id=user_id,
+                    workspace_id=ws_uuid,
                     id=uuid.uuid4(),
-                    type=item.type or "note",
                     domain=item.domain,
                     status="active",
                     title=title,
@@ -1088,8 +1383,6 @@ class MemoryService:
                     metadata_=dict(item.metadata or {}),
                     tags=list(item.tags or []),
                     tenant_id=_to_uuid(tenant_id) if tenant_id else None,
-                    user_id=_to_uuid(user_id) if user_id else None,
-                    workspace_id=ws_uuid,
                     source_type=item.source_type or "import",
                     source_label=item.source_label or "Batch Import",
                 )

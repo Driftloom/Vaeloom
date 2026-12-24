@@ -87,7 +87,7 @@
 | Term             | Definition                                                                                                                                                |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 66 phase prompts | Governing execution contract — 3 tracks x 22 phases under `docs/prompts/vaeloom-66-independent-end-to-end-phase-prompts/`; start at `00-master-index.md`. |
-| ADR              | Architecture Decision Record — `docs/adr/ADR-001..ADR-044` (44 total).                                                                                    |
+| ADR              | Architecture Decision Record — `docs/adr/ADR-001..ADR-049` (49 total).                                                                                    |
 | ENT track        | Enterprise track phases (`ent-p00..p21`, not started) — SAML wiring, SOC 2 evidence, mobile audit execution.                                              |
 | Finding 39       | Known full-suite xdist hang/crash — use per-file runs, serial (`-o addopts=""`, ~8-10min), or `--dist loadfile` (~2-3min, needs 32GB).                    |
 | Gate             | Weighted pass/fail review ending each phase (GO / CONDITIONAL GO / NO-GO).                                                                                |

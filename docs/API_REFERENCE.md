@@ -3,7 +3,9 @@
 Base URL: `https://api.vaeloom.dev` (production) or `http://localhost:8000`
 (local)
 
-Version: `0.2.0` — **284 paths / 351 operations** (live, 2026-10-03)
+Version: `0.2.0` — **352 paths / 439 operations** in the committed enterprise
+spec (`ENTERPRISE_ROUTES_ENABLED=1`); the default process mounts 296 paths
+(generated 2026-12-05)
 
 - **Machine-readable contract (SPEC):**
   [`specs/api/openapi.yaml`](../specs/api/openapi.yaml) (regen via
@@ -14,8 +16,10 @@ Version: `0.2.0` — **284 paths / 351 operations** (live, 2026-10-03)
   [`specs/api/REST-Standards.md`](../specs/api/REST-Standards.md),
   [`specs/api/Error-Standards.md`](../specs/api/Error-Standards.md)
 
-> 10 enterprise-gated routers are excluded from this reference unless
-> `enterprise_routes_enabled` — by design, not missing coverage.
+> The committed spec includes the 10 enterprise-gated routers (mounted only when
+> `ENTERPRISE_ROUTES_ENABLED=1`). The default app mounts a 296-path subset; see
+> [Local enterprise profile](./enterprise/Local-Enterprise-Profile.md) to run
+> the full surface.
 
 ## Authentication
 

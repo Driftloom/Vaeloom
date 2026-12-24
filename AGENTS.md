@@ -80,15 +80,36 @@ Use `pnpm dev:web` or `pnpm dev:be`.
 
 ---
 
-## Five things that WILL break
+## Six things that WILL break
 
-### 1. Pydantic does not read `.env` & Remote DDL is Guarded
+### 1. `.env` IS loaded at import time & Remote DDL is Guarded
 
 `model_config = {"env_prefix": "", "case_sensitive": False}` in
-`apps/api/src/api/config.py:276` has **no `env_file`**. A `.env` row is
-invisible to settings. Set environment variables directly in your shell, and
-note the double underscore for nested settings: `DATABASE__URL` maps to
-`database__url`.
+`apps/api/src/api/config.py:280` has **no `env_file`** — but that is only half
+the story. `config.py:6-21` calls `load_dotenv()` **at import time** for the
+root `.env` and `apps/api/.env`, so **a `.env` row IS visible to settings**.
+Export the variable in your shell when you need to override one, and note the
+double underscore for nested settings: `DATABASE__URL` maps to `database__url`.
+
+**Why this bites the backend suite.** `apps/api/tests/conftest.py:9-11`
+neutralizes `DATABASE__URL`, `DATABASE_URL` and `DATABASE_MIGRATION__URL` with
+`os.environ.setdefault(...)` — but it does **not** neutralize
+`VAELOOM_TARGET_URL`. `api/database.py:82-85` falls back to that variable when
+the migration URL is empty, so a `.env` pointing `VAELOOM_TARGET_URL` at a
+remote database makes `get_migration_engine()` return a real remote engine and
+`api/main.py:131-132` run `Base.metadata.create_all` against it — **outside**
+the Alembic remote-DDL guard below. Point all four at sqlite to run
+hermetically:
+
+```powershell
+$env:DATABASE__URL="sqlite+aiosqlite:///./test_dev.db"
+$env:DATABASE_URL="sqlite+aiosqlite:///./test_dev.db"
+$env:DATABASE_MIGRATION__URL="sqlite+aiosqlite:///./test_dev.db"
+$env:VAELOOM_TARGET_URL="sqlite+aiosqlite:///./test_dev.db"
+```
+
+Setting them to `""` does **not** work from PowerShell — `$env:X=""` _removes_
+the variable, so `load_dotenv` refills it from `.env`.
 
 **Remote DDL Guard**: `apps/api/alembic/env.py` strictly blocks running
 migrations against any non-local/cloud database (e.g. Supabase, AWS RDS) from a
@@ -141,6 +162,34 @@ endpoints (`POST /resumes/{id}/compile`) raise an error and return **HTTP 503**.
 Install it once locally using:
 `uv run --project apps/api playwright install chromium`.
 
+### 6. Trigger tasks need a service credential, and there is ONE call path
+
+The Trigger.dev tasks in `apps/web/src/trigger/` call the backend as a service.
+There is no browser session in a worker, so they present an API key as
+`X-API-Key`; the backend resolves it to a user id and tenant
+(`apps/api/src/api/middleware/auth.py:84-142`), so the route's own workspace
+checks still apply. The key must be `vael_`-prefixed and at least 20 characters.
+
+- The credential comes from `VAELOOM_SERVICE_API_KEY` (`BACKEND_API_KEY` is an
+  alias). Without it, a task **refuses to make the request** rather than calling
+  unauthenticated and reporting a 401 as a failure.
+- The key needs a **write-capable** identity. The routes these tasks call are
+  gated on write roles, so a viewer-role key gets a 403.
+- `apps/web/src/trigger/service-call.ts` is the **only** place that resolves the
+  credential, attaches the header, encodes path segments and parses FastAPI
+  error bodies. Every task goes through `callBackend`. A task that hand-rolls
+  its own `fetch` can silently omit the key — which is exactly the defect that
+  made two tasks report success while doing nothing.
+- `apps/web/src/trigger/__tests__/trigger-credential-guard.test.ts` enforces
+  that structurally: every task file must import `./service-call` and call
+  `callBackend(`, and no task file may contain an `X-API-Key` header literal. A
+  new task that bypasses the helper fails that suite.
+- The workspace goes in the `X-Workspace-ID` header **only** for routes that
+  read it from `request.state.workspace_id` (`get_workspace_id`,
+  `apps/api/src/api/dependencies.py:45` — `TenantMiddleware` populates it from
+  that header). Routes that take the workspace as a query parameter, or that
+  verify it themselves, must not get the header.
+
 ---
 
 ## Running the servers
@@ -171,12 +220,31 @@ managed by `uv`. Always run commands through `uv run --project apps/api`.
 `apps/web/next.config.js:20` sets `output: 'standalone'` only when
 `CI === 'true'` **and** platform isn't win32 — local builds stay fast.
 
-**Test accounts**:
+**Test accounts (local/e2e fixtures only — never seeded into a deployed DB)**:
 
 - `audit@vaeloom.test` / `AuditPass123!` (auto-seeded for e2e through
   `apps/web/e2e/api-launcher.py`)
-- `demo@vaeloom.app` / `demo1234` (demo DB seed; present only on seeded DBs)
+- `demo@vaeloom.app` / `demo1234` (seeded by the demo script and by the e2e
+  launcher; in e2e it keeps its own workspace but shares the audit account's
+  tenant, because an organization invitation is only redeemable inside the
+  inviter's tenant)
+- `outsider@vaeloom.test` / `OutsiderPass123!` (e2e only; stays in its own
+  tenant, which is what the cross-tenant denial assertions need)
+- `onboarding@vaeloom.test` / `OnboardPass123!` (dedicated to the destructive
+  onboarding wizard specs, so their resets cannot strand the shared accounts)
 - Or sign up locally at `http://localhost:3000/signup`.
+- Both seed paths refuse a non-local `DATABASE__URL` unless
+  `ALLOW_REMOTE_SEED=1`. Passwords are overridable with `DEMO_PASSWORD` /
+  `TEST_PASSWORD` / `ONBOARDING_PASSWORD` / `OUTSIDER_PASSWORD`; emails with
+  `DEMO_EMAIL` / `TEST_EMAIL` / `ONBOARDING_EMAIL` / `OUTSIDER_EMAIL`.
+- The e2e launcher makes two **local-process-only** overrides, both gated on
+  `is_local_database`: it blanks `REDIS_URL` / `REDIS__URL` /
+  `RATE_LIMIT_REDIS_URL` (blank, not deleted — `load_dotenv(override=False)`
+  refills a deleted variable) so the in-memory backends CI uses are selected,
+  and it raises `POST /api/v1/auth/login` from 10/min to 1,000/min because one
+  suite run exceeds the brute-force budget and the 429 surfaces as an unrelated
+  navigation timeout. Removing either reintroduces a starved event loop or a
+  flaky login; `apps/api/tests/test_seed_script_guard.py` pins both.
 
 ---
 
@@ -266,6 +334,66 @@ Run them with `-o addopts=""`.
 - HNSW indexes already exist (`apps/api/alembic/versions/0011_hnsw_index.py`,
   both `vector_cosine_ops`). The ORM `__table_args__` lists only B-tree indexes
   and is not the complete DB state.
+- **An organization membership is a tenant-scoped edge.**
+  `OrganizationService.add_member` refuses a `user_id` whose `tenant_id` differs
+  from the caller's tenant, and answers `404 not_found` — the _same_ answer it
+  gives for an unknown id, because a `403` would be a cross-tenant account
+  oracle. The member list publishes every member's name and email, so accepting
+  a foreign id was a cross-tenant PII disclosure. An organization invitation is
+  bound to a tenant too: a cross-tenant redeemer gets
+  `403 invitation_tenant_mismatch`, and the workspace-invitation flow is the
+  only adoption path into a tenant. The workspace-admin fallback in
+  `check_org_permission` / `require_org_permission` is scoped to the
+  organization's tenant — an unscoped `workspace_users` lookup let a workspace
+  administrator in tenant B inherit owner authority over an organization in
+  tenant A.
+
+---
+
+## Workspace-access invariants
+
+- **There is ONE workspace-access decision.**
+  `apps/api/src/api/workspace_access.py::authorize_workspace(db, workspace_id, user_id, *, minimum_role=None, require_ownership=False, tenant_id=None)`.
+  Call it; do not re-implement it. The audit (P0-2) consolidated the
+  router-local copies of the "may this caller touch this workspace?" predicate
+  onto it: **15 router files, 130 call sites**, no local copy left behind. A new
+  copy is a regression, and `apps/api/tests/test_workspace_access_parity.py`
+  fails the build when one appears — in the router layer _and_ in the service
+  and middleware layers (`KNOWN_ROUTER_WORKSPACE_GUARDS` /
+  `KNOWN_NON_ROUTER_WORKSPACE_GUARDS`).
+- **The denial family is fixed**: 401 unauthenticated, 403 authenticated but not
+  permitted (including cross-tenant), 404 the workspace does not exist (or the
+  id is not a usable id), 503 the store could not be consulted. There is no 400
+  in that family — a malformed workspace id is a 404, because an id that cannot
+  name a workspace names no workspace. The helper **raises**; it does not return
+  a bool, so a caller cannot invent its own status code.
+- **`require_ownership=True` means `workspaces.user_id`,** not "a member whose
+  stored role says owner". `routers/applications.py` and
+  `routers/capabilities.py` were owner-only and stay owner-only.
+- **`minimum_role` is a hierarchy, not a list.** It uses
+  `api.roles.has_minimum_role` / `normalize_role`, so a role the vocabulary
+  folds onto a tier (`lead` → `editor`) satisfies `"editor"`.
+- **The tenant boundary is enforced even when the caller supplies no
+  `tenant_id`.** It is derived from the stored rows: the caller's
+  `users.tenant_id` and the owner's must agree, so a `workspace_users`
+  membership that crosses a tenant boundary confers nothing. Supply `tenant_id=`
+  when the request knows it; the explicit check is then applied too.
+- **Three things that are deliberately NOT router-local copies.**
+  `api.middleware.tenant.check_user_workspace_access` is middleware
+  infrastructure — it primes the session's RLS GUCs before it queries, and
+  `routers/orchestrator.py` uses it for that reason. And
+  `routers/temporal.py::_verify_workflow_workspace_access` is an eighteenth copy
+  the audit's inventory missed; it is workflow-scoped (it parses a workspace out
+  of a deterministic workflow id and answers 404 "Workflow not found"), so
+  folding it into the canonical helper was not authorised. It is listed in
+  `KNOWN_ROUTER_WORKSPACE_GUARDS` in the parity suite so the gap stays visible.
+  `api.services.agent_service.AgentService._require_workspace_member` is a
+  **service-layer** copy the router-only inventory missed too. It raises
+  `ValueError` (the route maps it to 404) and answers 404 for both "no such
+  workspace" and "not a member", so it still enforces the anti-enumeration rule
+  the router helper no longer does. Folding it in would change what the
+  agent-run endpoints answer (404 → 403), which was not authorised; it is listed
+  in `KNOWN_NON_ROUTER_WORKSPACE_GUARDS` instead.
 
 ---
 
@@ -353,11 +481,12 @@ Enforced here, not aspirational.
 
 ## Known open gaps — do not silently "fix" these
 
-- **Golden retrieval `r15`** — `apps/api/tests/eval/golden_retrieval.json`
-  expects `job_search` for _"generate weekly digest of my job search activity"_;
-  the router (`apps/api/src/api/orchestrator/router.py`) returns `reflection`.
-  The drift is between `router.py` and the fixture. Reconcile one of them
-  deliberately; do not edit the fixture silently.
+- **Golden retrieval `r15` is reconciled (2026-12-09).** The fixture was right:
+  cadence words ("weekly", "digest") are no longer anchors in
+  `orchestrator/router.py`, so _"generate weekly digest of my job search
+  activity"_ routes to `job_search` as expected.
+  `tests/eval/test_golden_retrieval.py` passes (2 passed, verified this
+  session). The previous "known gap" note described the pre-fix router.
 - **Preference learning is workspace-scoped since 0069.**
   `recommendation_feedback` has a nullable `workspace_id` and is deliberately
   NOT backfilled - the parent `recommendations` table has no workspace either,
@@ -369,12 +498,29 @@ Enforced here, not aspirational.
   authenticated context - never from a body.** `POST /feedback` and
   `POST /index` both enforce that the caller is the subject (403 otherwise), and
   `POST /index` takes `workspace_id` from context.
-- **Enterprise auth is partial** — SAML exists in
-  `apps/api/src/api/services/saml.py` with real `signxml` but is not wired to
-  the router; RBAC is a dependency-injection helper, not middleware.
-- **~25 tables carry `USING (true)` service policies** covering `vaeloom_app`
-  (migration 0047). For the app role those rely on app-layer scoping only — see
-  `docs/security/RLS-SERVICE-POLICY-EXPOSURE.md`.
+- **Enterprise auth is partial** — SAML 2.0 SP is wired to the router
+  (`/saml/metadata`, `/saml/login`, `/saml/callback` in `routers/auth.py`,
+  `signxml` verification in `services/saml.py`, replay rejection via
+  `services/saml_request_cache.py`). Unprovisioned behavior differs per
+  endpoint: `/saml/metadata` still returns SP XML, while `/saml/login` answers
+  503 without an IdP SSO URL and `/saml/callback` answers 503 without an IdP
+  certificate. RBAC is a dependency-injection helper, not middleware.
+- **12 tables still carry `USING (true)` service policies** covering
+  `vaeloom_app`, and they are **scopeless** — no `tenant_id`, no `workspace_id`,
+  no foreign key that could supply one (measured at head 0074; see
+  `docs/security/RLS-SERVICE-POLICY-EXPOSURE.md` §7). Migrations 0075–0078
+  closed the six **tenant-bearing** tables that had the same unconditional
+  grant; those now carry a tenant-scoped policy. The remaining eight operational
+  tables have live application call sites, so the app role keeps its access —
+  that is an accepted risk, not an oversight. The marketplace pair is public by
+  design.
+  - `outbox_events` is the one tenant-scoped table with a second branch:
+    `current_setting('app.background_relay', true) = 'on'`, set only by
+    `database.background_relay_session`. A tenant-scoped policy with no relay
+    branch would stall the outbox rather than isolate it.
+  - `public.rls_scope_classification` records every table's category, policies
+    and call site. `public.rls_scope_backfill_report` records the A5.2 backfill.
+    Both are service-role readable.
 - **`prometheus-fastapi-instrumentator` is gone.** Metrics are recorded by the
   hand-rolled `MetricsMiddleware` in
   `apps/api/src/api/infrastructure/metrics.py`; do not re-add pfi.
@@ -406,6 +552,7 @@ archive/
   integrations-legacy-ts/  legacy TS packages: calendar, email, github, google-drive, notion, slack (ADR-048)
   connectors-legacy-ts/    legacy TS packages: graphql, rest (ADR-048)
   connectors-mcp-ts/       legacy TS MCP connector under mcp/ (ADR-036/048)
+  agents/                  27 archived root agent scaffold stubs (active agents/career-agent kept at root)
   skills/                  legacy skill transpiler root (claude/codex/qwen mirrors, compiler/, transpiler.py)
 sdk/
   typescript/           Public TypeScript client SDK (@vaeloom/sdk)
@@ -416,16 +563,16 @@ plugins/
 
 **Where to look**
 
-| Thing                            | Path                                                                         |
-| -------------------------------- | ---------------------------------------------------------------------------- |
-| Phase contracts (governing spec) | `specs/phase-contracts/` — start `00-master-index.md`                        |
-| Execution status                 | `specs/phase-contracts/EXECUTION-STATUS.md`                                  |
-| Phase evidence, gates, handoffs  | `evidence/phases/<track>/<track>-pXX/`                                       |
-| Architecture decisions           | `docs/adr/ADR-001…ADR-048`                                                   |
-| Coding guidelines                | `docs/coding-guidelines/GUIDELINES.md` & `EXAMPLES.md`                       |
-| Language standards               | `docs/engineering/Coding-Standards.md`                                       |
-| OpenAPI (generated, committed)   | `specs/api/openapi.yaml`, `docs/backend/openapi.yaml`                        |
-| Migrations                       | `apps/api/alembic/versions/` — head is `0070_vault_sync_conflict_history.py` |
+| Thing                            | Path                                                                                            |
+| -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Phase contracts (governing spec) | `specs/phase-contracts/` — start `00-master-index.md`                                           |
+| Execution status                 | `specs/phase-contracts/EXECUTION-STATUS.md`                                                     |
+| Phase evidence, gates, handoffs  | `evidence/phases/<track>/<track>-pXX/`                                                          |
+| Architecture decisions           | `docs/adr/ADR-001…ADR-049`                                                                      |
+| Coding guidelines                | `docs/coding-guidelines/GUIDELINES.md` & `EXAMPLES.md`                                          |
+| Language standards               | `docs/engineering/Coding-Standards.md`                                                          |
+| OpenAPI (generated, committed)   | `specs/api/openapi.yaml`, `docs/backend/openapi.yaml`                                           |
+| Migrations                       | `apps/api/alembic/versions/` — 80 revisions, head is `0080_memory_type_pack_ingestion_types.py` |
 
 A knowledge graph of the codebase lives in `graphify-out/` — useful for "who
 calls this" / "what depends on that" before you grep.

@@ -4,7 +4,6 @@ from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
@@ -15,7 +14,6 @@ from ..dependencies import (
     get_workspace_id,
 )
 from ..middleware.rate_limit import rate_limit
-from ..models.schema import Workspace, WorkspaceUser
 from ..schemas.connector_ext import (
     ConnectorResponse,
     CreateConnectorRequest,
@@ -27,6 +25,7 @@ from ..schemas.connector_ext import (
 )
 from ..services.audit_service import audit_service
 from ..services.connector_ext_service import connector_ext_service
+from ..workspace_access import authorize_workspace, caller_id
 
 logger = logging.getLogger(__name__)
 
@@ -81,28 +80,6 @@ async def _record_connector_audit(
         logger.warning("Failed to record connector audit event '%s': %s", action, e)
 
 
-async def check_user_workspace_access(
-    db: AsyncSession, user_id: str, workspace_id: str | uuid.UUID
-) -> bool:
-    """Validate that the user owns or is an active member of the specified workspace."""
-    try:
-        uid = uuid.UUID(str(user_id))
-        wid = uuid.UUID(str(workspace_id))
-    except (ValueError, TypeError):
-        return False
-    r1 = await db.execute(
-        select(Workspace.id).where(Workspace.id == wid, Workspace.user_id == uid)
-    )
-    if r1.scalar_one_or_none() is not None:
-        return True
-    r2 = await db.execute(
-        select(WorkspaceUser.id).where(
-            WorkspaceUser.workspace_id == wid, WorkspaceUser.user_id == uid
-        )
-    )
-    return r2.scalar_one_or_none() is not None
-
-
 async def _get_authorized_connector(
     connector_id: uuid.UUID,
     user_id: str | None,
@@ -112,9 +89,7 @@ async def _get_authorized_connector(
 ):
     connector = await connector_ext_service.get(connector_id, tenant_id, db, workspace_id=workspace_id)
     if user_id:
-        has_access = await check_user_workspace_access(db, user_id, connector.workspace_id)
-        if not has_access:
-            raise HTTPException(404, "Connector not found")
+        await authorize_workspace(db, connector.workspace_id, user_id)
     return connector
 
 
@@ -130,12 +105,10 @@ async def create_connector(
         raise HTTPException(401, "Not authenticated")
     user_id = _get_user_id(current_user)
     if workspace_id and user_id:
-        has_access = await check_user_workspace_access(db, user_id, workspace_id)
-        if not has_access:
-            raise HTTPException(403, "Access denied to workspace")
+        await authorize_workspace(db, workspace_id, user_id)
     if bool((dto.config or {}).get("allow_insecure")) and workspace_id and user_id:
         # Separation of duties: explicit TLS-bypass flags need workspace admin.
-        await _require_workspace_admin(str(workspace_id), current_user, db)
+        await authorize_workspace(db, str(workspace_id), caller_id(current_user), minimum_role="admin")
     connector = await connector_ext_service.create(dto, user_id, tenant_id, db, workspace_id=workspace_id)
     await _record_connector_audit(
         db,
@@ -166,9 +139,7 @@ async def list_connectors(
         raise HTTPException(401, "Not authenticated")
     user_id = _get_user_id(current_user)
     if workspace_id and user_id:
-        has_access = await check_user_workspace_access(db, user_id, workspace_id)
-        if not has_access:
-            raise HTTPException(403, "Access denied to workspace")
+        await authorize_workspace(db, workspace_id, user_id)
     connectors = await connector_ext_service.list_all(
         page, page_size, type, tenant_id, db, workspace_id=workspace_id, user_id=user_id
     )
@@ -283,63 +254,6 @@ async def sync_composio_tools(
     }
 
 
-async def _require_workspace_member(workspace_id: str, current_user: dict, db: AsyncSession) -> None:
-    """Owner-or-member guard for workspace-scoped Composio actions (IDOR guard).
-
-    Returns 404 (not 403) to avoid workspace existence enumeration.
-    """
-    try:
-        ws_uuid = uuid.UUID(str(workspace_id))
-        uid = uuid.UUID(str(current_user.get("sub") or current_user.get("user_id") or current_user.get("id")))
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid ID format")
-    try:
-        r1 = await db.execute(select(Workspace).where(Workspace.id == ws_uuid, Workspace.user_id == uid))
-        if r1.scalar_one_or_none():
-            return
-        r2 = await db.execute(
-            select(WorkspaceUser).where(WorkspaceUser.workspace_id == ws_uuid, WorkspaceUser.user_id == uid)
-        )
-        if r2.scalar_one_or_none():
-            return
-        raise HTTPException(status_code=404, detail="Workspace not found")
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=503, detail="Authorization check failed")
-
-
-async def _require_workspace_admin(workspace_id: str, current_user: dict, db: AsyncSession) -> None:
-    """Owner-or-admin guard for destructive and insecure connector operations.
-
-    Separation of duties: ordinary members may manage standard connectors, but
-    only workspace owners and admins may delete connectors or create ones with
-    explicit `allow_insecure` transport flags. Members get 403; outsiders get
-    404 via the membership check first (callers must run it before this).
-    """
-    try:
-        ws_uuid = uuid.UUID(str(workspace_id))
-        uid = uuid.UUID(str(current_user.get("sub") or current_user.get("user_id") or current_user.get("id")))
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid ID format")
-    try:
-        owner = await db.execute(select(Workspace).where(Workspace.id == ws_uuid, Workspace.user_id == uid))
-        if owner.scalar_one_or_none():
-            return
-        role_res = await db.execute(
-            select(WorkspaceUser.role).where(
-                WorkspaceUser.workspace_id == ws_uuid, WorkspaceUser.user_id == uid
-            )
-        )
-        if (role_res.scalar_one_or_none() or "").upper() in ("ADMIN", "OWNER"):
-            return
-        raise HTTPException(status_code=403, detail="Forbidden: workspace admin role required")
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=503, detail="Authorization check failed")
-
-
 @router.post("/composio/disconnect")
 @rate_limit(max_requests=10, window_seconds=60)
 async def disconnect_composio_app(
@@ -355,7 +269,7 @@ async def disconnect_composio_app(
     wid = str(workspace_id or (payload or {}).get("workspace_id", ""))
     if not app_name or not wid:
         raise HTTPException(400, "app and workspace_id are required")
-    await _require_workspace_member(wid, current_user, db)
+    await authorize_workspace(db, wid, caller_id(current_user))
 
     from ..services.composio_service import composio_service
 
@@ -386,7 +300,7 @@ async def refresh_composio_connection(
     wid = str(workspace_id or (payload or {}).get("workspace_id", ""))
     if not app_name or not wid:
         raise HTTPException(400, "app and workspace_id are required")
-    await _require_workspace_member(wid, current_user, db)
+    await authorize_workspace(db, wid, caller_id(current_user))
 
     from ..services.composio_service import composio_service
 
@@ -521,7 +435,7 @@ async def delete_connector(
         raise HTTPException(401, "Not authenticated")
     user_id = _get_user_id(current_user)
     connector = await _get_authorized_connector(connector_id, user_id, tenant_id, workspace_id, db)
-    await _require_workspace_admin(str(connector.workspace_id), current_user, db)
+    await authorize_workspace(db, str(connector.workspace_id), caller_id(current_user), minimum_role="admin")
     await connector_ext_service.remove(connector_id, tenant_id, db, workspace_id=workspace_id)
     await _record_connector_audit(
         db,

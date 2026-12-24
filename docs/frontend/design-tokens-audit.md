@@ -56,10 +56,10 @@ Single direction. The stylesheet is hand-edited; the JSON is an artifact.
 
 | Measure                                               | Value                                           |
 | ----------------------------------------------------- | ----------------------------------------------- |
-| Custom properties in `globals.css`                    | 89 (76 token system + 13 `--landing-*`)         |
-| Colour names per theme in the JSON                    | 57, identical across all three                  |
-| Runtime-derived (traceable to `globals.css`)          | 40                                              |
-| Design-record-only (no runtime counterpart)           | 17                                              |
+| Custom properties in `globals.css`                    | 114 unique (101 token system + 13 `--landing-*`) |
+| Colour names per theme in the JSON                    | 57, identical across all three                   |
+| Runtime-derived (traceable to `globals.css`)          | 55 (`gen_tokens.py --check`, 2026-12-09)         |
+| Design-record-only (no runtime counterpart)           | 2 (`--color-bg-scrim`, `--color-text-inverse`)   |
 | Radius/elevation names shared with `globals.css`      | 17, all value-identical                         |
 | Namespaces the JSON models but `globals.css` does not | `--space-*`, `--font-size-*`, `--font-weight-*` |
 

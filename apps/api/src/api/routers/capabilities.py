@@ -16,7 +16,7 @@ from ..config import settings
 from ..database import get_db
 from ..dependencies import get_current_user, get_tenant_id, get_workspace_id
 from ..middleware.rate_limit import rate_limit
-from ..models.schema import Plugin, Workspace, WorkspaceCapability, WorkspaceUser
+from ..models.schema import Plugin, WorkspaceCapability
 from ..schemas.capability_draft import (
     CapabilityDraftRequest,
     CapabilityDraftValidationResponse,
@@ -34,6 +34,8 @@ from ..services.skill_catalog_service import (
     get_catalog_entry,
     is_bundled_skill,
     list_catalog,
+    normalize_bundled_skill_config,
+    resolve_skill_markdown,
     tool_scope_vocabulary,
 )
 from ..services.skill_injection import WORKSPACE_AUTHORED_TRUST
@@ -46,6 +48,7 @@ from ..tools.executor import (
     register_dynamic_tool,
     unregister_dynamic_tools,
 )
+from ..workspace_access import authorize_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -182,100 +185,6 @@ def _get_user_id(current_user: dict | None) -> str | None:
     return current_user.get("id") or current_user.get("sub") or None
 
 
-async def _verify_workspace_access(
-    db: AsyncSession, user_id: str | None, workspace_id: str | uuid.UUID | None
-) -> uuid.UUID:
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required",
-        )
-
-    try:
-        uid = uuid.UUID(str(user_id))
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid user identity",
-        )
-
-    if not workspace_id:
-        # Fail closed.
-        #
-        # This used to silently substitute the caller's first workspace by
-        # `created_at`. A client that dropped the `X-Workspace-Id` header then
-        # operated on a workspace it never selected and received a 200 to prove
-        # it worked. A cross-tenant write looks identical from the caller's side
-        # when they own more than one workspace.
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Workspace ID is required (X-Workspace-Id header or parameter)",
-        )
-
-    try:
-        wid = uuid.UUID(str(workspace_id))
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid workspace ID format",
-        )
-
-    # Check ownership or membership
-    r1 = await db.execute(
-        select(Workspace.id).where(Workspace.id == wid, Workspace.user_id == uid)
-    )
-    if r1.scalar_one_or_none() is not None:
-        return wid
-
-    r2 = await db.execute(
-        select(WorkspaceUser.id).where(
-            WorkspaceUser.workspace_id == wid, WorkspaceUser.user_id == uid
-        )
-    )
-    if r2.scalar_one_or_none() is not None:
-        return wid
-
-    raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="User does not have access to this workspace",
-    )
-
-
-async def _require_workspace_owner(
-    db: AsyncSession, user_id: str | None, workspace_id: str | uuid.UUID | None
-) -> uuid.UUID:
-    """Resolve the workspace and require that the caller owns it.
-
-    Ownership, not a role, is the privilege boundary available today.
-    ``services.auth_service._create_jwt`` does not put a ``roles`` claim in the
-    token, so ``dependencies.require_role`` would reject every real user with
-    403 -- the routes it guards today (``admin_console``, ``iam``, ``gdpr``)
-    are enterprise-only and mostly dormant. ``workspaces.user_id`` is real,
-    enforced data, so privileged capability operations gate on it.
-
-    Members keep read access and workspace-scoped configuration writes; the
-    owner alone can destroy a capability or dispatch its code.
-    """
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
-    try:
-        uid = uuid.UUID(str(user_id))
-    except (ValueError, TypeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid user identity",
-        )
-
-    res = await db.execute(
-        select(Workspace.id).where(Workspace.id == wid, Workspace.user_id == uid)
-    )
-    if res.scalar_one_or_none() is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the workspace owner may perform this operation",
-        )
-    return wid
-
-
 def _iso(value) -> str | None:
     return value.isoformat() if value else None
 
@@ -361,21 +270,29 @@ def _config_autonomy(config: dict[str, Any]) -> str | None:
     return value if value in AUTONOMY_VALUES else None
 
 
-def _effective_trust_class(config: dict[str, Any], catalog) -> str | None:
+def _effective_trust_class(
+    config: dict[str, Any],
+    catalog,
+    *,
+    is_workspace_authored: bool | None = None,
+) -> str | None:
     """The trust class the runtime will actually apply to this row.
 
     ``services/skill_injection.py`` downgrades to ``community`` whenever the
-    workspace supplied ``config["markdown_doc"]``, even when the row name still
-    matches a bundled catalog slug. Reporting ``core_trusted`` here instead made
-    the API's trust badge a statement about a document the runtime quarantines.
+    workspace authored custom ``config["markdown_doc"]``, even when the row name
+    still matches a bundled catalog slug. Unedited current or historical bundled
+    catalog documents inherit the live catalog entry and its trust class.
     """
     declared = config.get("trust_class")
     if isinstance(declared, str) and declared.strip():
         return declared
-    workspace_authored = isinstance(config.get("markdown_doc"), str) and bool(
-        config["markdown_doc"].strip()
-    )
-    if catalog and not workspace_authored:
+    if is_workspace_authored is None:
+        if catalog is not None:
+            _, is_workspace_authored = resolve_skill_markdown(catalog.slug, config)
+        else:
+            raw_doc = config.get("markdown_doc")
+            is_workspace_authored = isinstance(raw_doc, str) and bool(raw_doc.strip())
+    if catalog and not is_workspace_authored:
         return catalog.trust_class
     return WORKSPACE_AUTHORED_TRUST
 
@@ -384,13 +301,22 @@ def _to_list_item(c: WorkspaceCapability) -> SkillListItem:
     base = _serialize_cap(c)
     config = dict(c.config or {})
     catalog = get_catalog_entry(c.name) if c.category == "skill" else None
+    if c.category == "skill":
+        resolved_doc, is_workspace_authored = resolve_skill_markdown(c.name, config)
+        markdown_doc = resolved_doc or None
+        trust_class = _effective_trust_class(
+            config, catalog, is_workspace_authored=is_workspace_authored
+        )
+    else:
+        markdown_doc = config.get("markdown_doc") or None
+        trust_class = _effective_trust_class(config, None)
     return SkillListItem(
         **base.model_dump(),
         installed=True,
         tags=_as_tags(config.get("tags")),
-        markdown_doc=config.get("markdown_doc") or (catalog.markdown_doc if catalog else None),
+        markdown_doc=markdown_doc,
         required_scope=config.get("required_scope") or (catalog.required_scope if catalog else None),
-        trust_class=_effective_trust_class(config, catalog),
+        trust_class=trust_class,
         autonomy=_config_autonomy(config),
         triggers=_as_tags(config.get("triggers")) or (list(catalog.triggers) if catalog else []),
         bundled=catalog.bundled if catalog else False,
@@ -1050,7 +976,7 @@ async def validate_capability_draft(
     whether a capability of some name exists in a workspace they cannot see.
     """
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     name = payload.name.strip()
     category = payload.category.strip().lower()
@@ -1167,7 +1093,7 @@ async def list_capabilities(
     sees the returned, possibly truncated rows.
     """
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     query = select(WorkspaceCapability).where(WorkspaceCapability.workspace_id == wid)
     cat_clean = (category or "").strip().lower()
@@ -1333,7 +1259,7 @@ async def create_capability(
 ):
     """Register a new persistent sovereign workspace capability."""
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     category = payload.category.strip().lower()
     if category not in VALID_CATEGORIES:
@@ -1386,6 +1312,11 @@ async def create_capability(
             tid = uuid.UUID(str(tenant_id))
 
     _validate_config_claims(category, payload.config)
+    config_to_store = (
+        normalize_bundled_skill_config(name, payload.config)
+        if category == "skill"
+        else payload.config
+    )
 
     cap = WorkspaceCapability(
         id=uuid.uuid4(),
@@ -1400,7 +1331,7 @@ async def create_capability(
         author=payload.author or (current_user.get("name") or current_user.get("email") or "Workspace Member"),
         type=payload.type,
         runtime=payload.runtime,
-        config=payload.config,
+        config=config_to_store,
     )
 
     # A row for a name that a built-in tool already owns is a POLICY row, not a
@@ -1545,7 +1476,7 @@ async def get_capability(
 ):
     """Retrieve details for a single capability."""
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     res = await db.execute(
         select(WorkspaceCapability).where(
@@ -1572,7 +1503,7 @@ async def update_capability(
 ):
     """Update or toggle a capability's enabled state or configuration."""
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     res = await db.execute(
         select(WorkspaceCapability).where(
@@ -1668,6 +1599,8 @@ async def update_capability(
     if config_patch:
         merged_cfg = dict(cap.config or {})
         merged_cfg.update(config_patch)
+        if cap.category == "skill" and "markdown_doc" in config_patch:
+            merged_cfg = normalize_bundled_skill_config(cap.name, merged_cfg)
         cap.config = merged_cfg
 
     await db.commit()
@@ -1711,7 +1644,7 @@ async def delete_capability(
 ):
     """Delete a custom workspace capability."""
     user_id = _get_user_id(current_user)
-    wid = await _require_workspace_owner(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id, require_ownership=True)).id
 
     res = await db.execute(
         select(WorkspaceCapability).where(
@@ -1802,7 +1735,7 @@ async def test_capability(
     plugins) validate and do not execute, so those never needed the boundary.
     """
     user_id = _get_user_id(current_user)
-    wid = await _verify_workspace_access(db, user_id, workspace_id)
+    wid = (await authorize_workspace(db, workspace_id, user_id)).id
 
     res = await db.execute(
         select(WorkspaceCapability).where(
@@ -1828,7 +1761,7 @@ async def test_capability(
     # code. Skills, agents and plugins take the validation-only branches below,
     # which execute nothing and stay open to ordinary members.
     if cap.category == "tool":
-        await _require_workspace_owner(db, user_id, workspace_id)
+        await authorize_workspace(db, workspace_id, user_id, require_ownership=True)
 
     # Skill message-probes are dry runs and must not move `usage_count`: a probe
     # that counted would answer "what would happen on a real turn" with a lie.
@@ -1954,7 +1887,7 @@ async def test_capability(
         if cap.category == "skill":
             cfg = cap.config or {}
             catalog_entry = get_catalog_entry(cap.name)
-            doc = cfg.get("markdown_doc") or (catalog_entry.markdown_doc if catalog_entry else "")
+            doc, is_workspace_authored = resolve_skill_markdown(cap.name, cfg)
             scope = cfg.get("required_scope") or (catalog_entry.required_scope if catalog_entry else "")
             triggers = cfg.get("triggers") or (list(catalog_entry.triggers) if catalog_entry else [])
             tags = cfg.get("tags") or (list(catalog_entry.tags) if catalog_entry else [])
@@ -2002,12 +1935,18 @@ async def test_capability(
                 required_scope=scope,
                 tags=tuple(tags),
                 triggers=tuple(triggers),
-                trust_class=str(
-                    cfg.get("trust_class")
-                    or (catalog_entry.trust_class if catalog_entry else "community")
+                trust_class=(
+                    _effective_trust_class(
+                        cfg, catalog_entry, is_workspace_authored=is_workspace_authored
+                    )
+                    or WORKSPACE_AUTHORED_TRUST
                 ),
                 version=str(cap.version or "1.0.0"),
-                source=str(cap.type or "custom"),
+                source=(
+                    "workspace"
+                    if is_workspace_authored
+                    else ("catalog" if catalog_entry else str(cap.type or "custom"))
+                ),
                 capability_id=str(cap.id),
             )
             trigger_matched, trigger_detail = (
@@ -2240,7 +2179,7 @@ async def sync_github_skills(
     outbound fetches, so it is not a workspace-member operation.
     """
     user_id = _get_user_id(current_user)
-    await _require_workspace_owner(db, user_id, workspace_id)
+    await authorize_workspace(db, workspace_id, user_id, require_ownership=True)
 
     from ..services.github_skills_sync import sync_skills_from_github
 

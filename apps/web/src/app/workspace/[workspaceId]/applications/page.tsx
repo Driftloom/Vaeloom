@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/shared/StatusBadge';
 import { Modal } from '@vaeloom/ui-kit';
 import { applicationApi } from '@/lib/api-client';
 import type { ApplicationResponse, ApplicationUpdateOutcomeRequest } from '@/lib/api-client';
+import { normalizeApplication } from '@/lib/normalize-application';
 import type { StatusVariant } from '@/components/shared/StatusBadge';
 import { useToast } from '@/components/shared/Toast';
 
@@ -75,7 +76,7 @@ export default function ApplicationsPage() {
       let allApps: ApplicationResponse[] = [];
       while (true) {
         const batch = await applicationApi.list(workspaceId, { page, page_size: PAGE_SIZE });
-        allApps = allApps.concat(batch);
+        allApps = allApps.concat(batch.map(normalizeApplication));
         if (batch.length < PAGE_SIZE) break;
         page++;
       }

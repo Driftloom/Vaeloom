@@ -47,12 +47,16 @@ async def test_create_github_issue_not_configured_without_token(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_draft_outlook_mail_not_configured(monkeypatch):
-    # GraphClient() returns a client whose create_draft returns None when unconfigured
+    # The double must accept the same constructor keywords the production call
+    # passes -- GraphClient now takes workspace_id so a rotated refresh token
+    # can be persisted (P2-6).
     class MockClient:
         async def create_draft(self, **kwargs):
             return None
 
-    monkeypatch.setattr("api.clients.graph_client.GraphClient", lambda: MockClient())
+    monkeypatch.setattr(
+        "api.clients.graph_client.GraphClient", lambda **kwargs: MockClient()
+    )
     result = await _execute_draft_outlook_mail(
         {"to": "a@b.com", "subject": "s", "body": "b"}, "ws-1"
     )
@@ -65,7 +69,9 @@ async def test_create_outlook_calendar_event_not_configured(monkeypatch):
         async def create_event(self, **kwargs):
             return None
 
-    monkeypatch.setattr("api.clients.graph_client.GraphClient", lambda: MockClient())
+    monkeypatch.setattr(
+        "api.clients.graph_client.GraphClient", lambda **kwargs: MockClient()
+    )
     result = await _execute_create_outlook_calendar_event(
         {"title": "Standup", "start_time": "2025-01-01T09:00:00Z"}, "ws-1"
     )

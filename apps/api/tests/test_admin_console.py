@@ -12,7 +12,7 @@ from api.routers.admin_console import router as admin_router
 pytestmark = pytest.mark.asyncio
 
 
-def _build_app(db_session, user_override: dict | None = None):
+def _build_app(db_session, user_override: dict | None = None, membership_roles: list[str] | None = None):
     app = FastAPI()
     app.include_router(admin_router)
 
@@ -22,8 +22,10 @@ def _build_app(db_session, user_override: dict | None = None):
 
     user = user_override or {"sub": "admin-id", "roles": ["admin"], "tenant_id": None}
 
-    from api.dependencies import get_current_user
+    from api.dependencies import get_current_user, get_membership_roles
     app.dependency_overrides[get_current_user] = lambda: user
+    roles = ["admin"] if membership_roles is None else membership_roles
+    app.dependency_overrides[get_membership_roles] = lambda: roles
 
     return app
 

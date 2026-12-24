@@ -3026,7 +3026,7 @@ export const TOOL_FALLBACK: readonly CapabilityItem[] = [
       "System",
       "First Party"
     ],
-    "description": "Approval-gated Python/JavaScript execution for coding problems (same-host subprocess with pattern filter + timeout + tmp cwd; NOT an OS sandbox \u2014 treat output as untrusted)",
+    "description": "Approval-gated Python/JavaScript execution for coding problems (same-host subprocess with pattern filter + timeout + tmp cwd; NOT an OS sandbox \u2014 treat output as untrusted; disabled unless CODE_EXECUTION_ENABLED is set)",
     "enabled": true,
     "source": "built-in",
     "usageCount": 0,
@@ -3074,7 +3074,7 @@ export const TOOL_FALLBACK: readonly CapabilityItem[] = [
         }
       }
     },
-    "markdownDoc": "# execute_code_sandbox\n\nApproval-gated Python/JavaScript execution for coding problems (same-host subprocess with pattern filter + timeout + tmp cwd; NOT an OS sandbox \u2014 treat output as untrusted)\n\n### Permissions\n\nRequires `system.sandbox_exec`.\n"
+    "markdownDoc": "# execute_code_sandbox\n\nApproval-gated Python/JavaScript execution for coding problems (same-host subprocess with pattern filter + timeout + tmp cwd; NOT an OS sandbox \u2014 treat output as untrusted; disabled unless CODE_EXECUTION_ENABLED is set)\n\n### Permissions\n\nRequires `system.sandbox_exec`.\n"
   },
   {
     "id": "tool-query-notebooklm",

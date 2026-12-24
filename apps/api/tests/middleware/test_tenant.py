@@ -135,12 +135,27 @@ class TestDefaultSessionFactory:
 
         used = {"factory": None}
 
+        class _Result:
+            """The tenant-status read the A4 gate performs.
+
+            The middleware now asks the default factory for the caller's
+            tenant status before it resolves the workspace, so the fake
+            session has to answer that query. A live tenant is reported as
+            ACTIVE, which is the case this test is about.
+            """
+
+            def one_or_none(self):
+                return ("ACTIVE", "free", {})
+
         class _Session:
             async def __aenter__(self):
-                return object()
+                return self
 
             async def __aexit__(self, *a):
                 return False
+
+            async def execute(self, *args, **kwargs):
+                return _Result()
 
         class _Factory:
             def __call__(self):

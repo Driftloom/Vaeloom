@@ -18,10 +18,12 @@ gate is discriminating rather than blanket-denying:
    would reject every real user with 403. ``workspaces.user_id`` is real,
    enforced data.
 
-3. ``_verify_workspace_access`` silently substituted the caller's first
-   workspace when ``X-Workspace-Id`` was absent. A caller who owned two
+3. The capabilities router's workspace guard silently substituted the caller's
+   first workspace when ``X-Workspace-Id`` was absent. A caller who owned two
    workspaces and dropped the header wrote to one it never selected and got a
-   200 proving it worked.
+   200 proving it worked. The guard is now
+   ``api.workspace_access.authorize_workspace``, which fails closed: an
+   absent or unusable workspace id is a 404, never a substitute.
 
 Plus: credential-bearing ``config`` keys are redacted on read.
 """
@@ -42,6 +44,44 @@ GATED_TOOL = "draft_email"
 # positive control: if this stops working too, the gate is over-broad rather
 # than correctly discriminating.
 UNGATED_TOOL = "search_documents"
+
+
+@pytest.fixture(autouse=True)
+def captured_invitations(monkeypatch) -> list[dict]:
+    """Capture invitation emails instead of touching a provider.
+
+    A2 replaced the old "invite" endpoint -- which inserted a membership row
+    directly -- with a real invitation: a row, an email, and an acceptance.
+    The tests below only use an invitation to *set up* a member, so they
+    follow the real flow: the owner records an invitation, the invitee signs
+    up presenting the token, and the membership is written by the signup.
+    """
+    captured: list[dict] = []
+
+    async def fake_send(
+        to_email: str,
+        workspace_name: str,
+        inviter_name: str,
+        invite_url: str,
+        role: str = "member",
+        expires_days: int = 7,
+    ) -> dict:
+        captured.append(
+            {
+                "to_email": to_email,
+                "workspace_name": workspace_name,
+                "inviter_name": inviter_name,
+                "invite_url": invite_url,
+                "role": role,
+                "expires_days": expires_days,
+            }
+        )
+        return {"success": True, "simulated": False}
+
+    from api.services.email_service import email_service
+
+    monkeypatch.setattr(email_service, "send_workspace_invitation", fake_send)
+    return captured
 
 
 async def _signup(client: AsyncClient, label: str) -> tuple[str, dict]:
@@ -65,17 +105,40 @@ async def _make_owner(client: AsyncClient, label: str) -> tuple[dict, str]:
     return {**auth, "X-Workspace-Id": wid}, wid
 
 
-async def _make_member(client: AsyncClient, label: str, owner_headers: dict, wid: str) -> dict:
-    """A second, non-owner user who is a member of the owner's workspace."""
-    token, auth = await _signup(client, label)
-    email = auth_email(token)
+async def _make_member(
+    client: AsyncClient,
+    label: str,
+    owner_headers: dict,
+    wid: str,
+    invitations: list[dict],
+) -> dict:
+    """A second, non-owner user who is a member of the owner's workspace.
+
+    The invitation is the authority: the invitee is created in the owner's
+    tenant and gets the membership by accepting at signup.
+    """
+    email = f"capsec_{label}_{uuid.uuid4().hex[:8]}@test.com"
     res = await client.post(
-        f"/api/v1/workspaces/{wid}/invites",
-        json={"email": email, "role": "MEMBER"},
+        f"/api/v1/workspaces/{wid}/invitations",
+        json={"email": email, "role": "member"},
         headers=owner_headers,
     )
-    assert res.status_code == 201, res.text
-    return {**auth, "X-Workspace-Id": wid}
+    assert res.status_code == 202, res.text
+    assert invitations, "no invitation email was delivered"
+    invite_token = invitations[-1]["invite_url"].rsplit("/", 1)[-1]
+
+    signup = await client.post(
+        "/api/v1/auth/signup",
+        json={
+            "email": email,
+            "password": "TestPassword123!",
+            "name": f"{label} Tester",
+            "invitation_token": invite_token,
+        },
+    )
+    assert signup.status_code == 201, signup.text
+    token = signup.json()["access_token"]
+    return {"Authorization": f"Bearer {token}", "X-Workspace-Id": wid}
 
 
 def auth_email(token: str) -> str:
@@ -142,9 +205,13 @@ class TestApprovalGateBypass:
 class TestOwnerBoundary:
     """S3: privileged operations had no privilege boundary."""
 
-    async def test_member_cannot_dispatch_a_tool(self, client: AsyncClient):
+    async def test_member_cannot_dispatch_a_tool(
+        self, client: AsyncClient, captured_invitations: list[dict]
+    ):
         owner_headers, wid = await _make_owner(client, "own-dispatch")
-        member = await _make_member(client, "member-dispatch", owner_headers, wid)
+        member = await _make_member(
+            client, "member-dispatch", owner_headers, wid, captured_invitations
+        )
         cap_id = await _create(client, owner_headers, UNGATED_TOOL, "tool")
 
         res = await client.post(
@@ -154,9 +221,13 @@ class TestOwnerBoundary:
         )
         assert res.status_code == 403
 
-    async def test_member_cannot_delete_a_capability(self, client: AsyncClient):
+    async def test_member_cannot_delete_a_capability(
+        self, client: AsyncClient, captured_invitations: list[dict]
+    ):
         owner_headers, wid = await _make_owner(client, "own-delete")
-        member = await _make_member(client, "member-delete", owner_headers, wid)
+        member = await _make_member(
+            client, "member-delete", owner_headers, wid, captured_invitations
+        )
         cap_id = await _create(client, owner_headers, "member-delete-target", "tool")
 
         res = await client.delete(f"/api/v1/capabilities/{cap_id}", headers=member)
@@ -166,9 +237,13 @@ class TestOwnerBoundary:
         owner_res = await client.delete(f"/api/v1/capabilities/{cap_id}", headers=owner_headers)
         assert owner_res.status_code == 204
 
-    async def test_member_cannot_run_the_github_sweep(self, client: AsyncClient):
+    async def test_member_cannot_run_the_github_sweep(
+        self, client: AsyncClient, captured_invitations: list[dict]
+    ):
         owner_headers, wid = await _make_owner(client, "own-ghsync")
-        member = await _make_member(client, "member-ghsync", owner_headers, wid)
+        member = await _make_member(
+            client, "member-ghsync", owner_headers, wid, captured_invitations
+        )
 
         res = await client.post(
             "/api/v1/capabilities/sync-github",
@@ -177,14 +252,18 @@ class TestOwnerBoundary:
         )
         assert res.status_code == 403
 
-    async def test_member_can_still_read_and_configure(self, client: AsyncClient):
+    async def test_member_can_still_read_and_configure(
+        self, client: AsyncClient, captured_invitations: list[dict]
+    ):
         """Negative control for the owner boundary.
 
         The gate is scoped to privileged operations. A member losing read or
         workspace-scoped configuration write would be over-restriction.
         """
         owner_headers, wid = await _make_owner(client, "own-config")
-        member = await _make_member(client, "member-config", owner_headers, wid)
+        member = await _make_member(
+            client, "member-config", owner_headers, wid, captured_invitations
+        )
         cap_id = await _create(client, owner_headers, "member-config-target", "tool")
 
         listed = await client.get("/api/v1/capabilities", headers=member)
@@ -208,9 +287,16 @@ class TestWorkspaceFailClosed:
 
         # No X-Workspace-Id. This used to fall back to the first workspace by
         # created_at and return 200.
+        #
+        # The status is now 404 rather than the 400 this route used to
+        # answer. The workspace-access denial family (audit decision D2)
+        # has no 400: an absent workspace id names no workspace, so it is
+        # a "not found" rather than a malformed request. The refusal
+        # itself -- no workspace is guessed -- is unchanged and is what
+        # this test pins.
         res = await client.get("/api/v1/capabilities", headers=auth)
-        assert res.status_code == 400
-        assert "Workspace ID is required" in res.json()["detail"]
+        assert res.status_code == 404
+        assert "Workspace not found" in res.json()["detail"]
 
     async def test_second_workspace_is_not_silently_substituted(self, client: AsyncClient):
         token, auth = await _signup(client, "twows")
@@ -229,7 +315,7 @@ class TestWorkspaceFailClosed:
 
         # Dropping the header must not reach the second workspace.
         listed = await client.get("/api/v1/capabilities", headers=auth)
-        assert listed.status_code == 400
+        assert listed.status_code == 404
 
         # And the row must not have landed in the first workspace either.
         first_list = await client.get(

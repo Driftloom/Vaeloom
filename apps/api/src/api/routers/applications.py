@@ -1,28 +1,14 @@
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
 from ..dependencies import get_current_user
-from ..models.schema import Workspace
 from ..schemas.application import ApplicationCreate, ApplicationResponse, ApplicationUpdateOutcome
 from ..services.application_service import application_service
+from ..workspace_access import authorize_workspace
 
 router = APIRouter()
-
-
-async def _verify_workspace_access(workspace_id: str, user_id: str, db: AsyncSession) -> None:
-    """Verify user owns this workspace. Raises 404 if not."""
-    try:
-        wid = UUID(workspace_id)
-        uid = UUID(user_id)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=400, detail="Invalid ID format")
-    result = await db.execute(select(Workspace).where(Workspace.id == wid, Workspace.user_id == uid))
-    if not result.scalar_one_or_none():
-        raise HTTPException(status_code=404, detail="Workspace not found")
 
 
 @router.get("", response_model=list[ApplicationResponse])
@@ -40,7 +26,7 @@ async def list_applications(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id, require_ownership=True)
     apps, total = await application_service.find_all(workspace_id, db, page, page_size)
     return [ApplicationResponse.model_validate(a) for a in apps]
 
@@ -55,7 +41,7 @@ async def create_application(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id, require_ownership=True)
     application = await application_service.create(workspace_id, dto, db)
     return ApplicationResponse.model_validate(application)
 
@@ -70,7 +56,7 @@ async def get_application(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id, require_ownership=True)
     application = await application_service.find_one(workspace_id, application_id, db)
     if not application:
         raise HTTPException(status_code=404, detail="Application not found")
@@ -88,7 +74,7 @@ async def update_application_outcome(
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("user_id")
-    await _verify_workspace_access(workspace_id, user_id, db)
+    await authorize_workspace(db, workspace_id, user_id, require_ownership=True)
     application = await application_service.update_outcome(
         workspace_id, application_id, dto.status, outcome=dto.outcome, db=db
     )

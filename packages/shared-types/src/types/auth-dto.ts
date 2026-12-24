@@ -25,6 +25,14 @@ export interface SignupRequest {
   password: string;
   displayName?: string;
   termsAccepted?: boolean;
+  /**
+   * Workspace invitation token.
+   *
+   * When present the account joins the inviting tenant instead of creating a
+   * personal one, and the invitation is consumed as part of the signup. The
+   * server is the only authority on whether the token is valid.
+   */
+  invitationToken?: string;
 }
 
 export interface LoginRequest {
@@ -62,4 +70,12 @@ export interface MeResponse {
   workspaces: Workspace[];
   /** Optional for compatibility with backends that predate the capabilities payload. */
   capabilities?: MeCapabilities;
+  /**
+   * True when the account has an unfinished onboarding enrollment.
+   * Accounts that predate onboarding have no enrollment row and report false,
+   * so they are never forced back through first-run setup.
+   */
+  onboardingRequired?: boolean;
+  /** True when onboarding is finished, or when the account predates it. */
+  onboardingCompleted?: boolean;
 }

@@ -79,7 +79,18 @@ class TestAgentsRouterCoverage:
         assert res.status_code == 404
 
     async def test_chat_cross_workspace_denied(self, client: AsyncClient):
-        """User B must get 404 on user A's workspace (IDOR regression)."""
+        """User B must be refused on user A's workspace (IDOR regression).
+
+        The status is 403. The old router-local guard answered 404 for
+        "not a member"; the canonical workspace-access decision (audit
+        decision D2) answers 403 for "authenticated but not permitted" and
+        404 for "no such resource". The workspace above *exists*, so the
+        answer is 403.
+
+        The sibling test above still expects 404, because that one names a
+        workspace that does not exist at all -- which is the case 404 is
+        for.
+        """
         headers_a = await self._auth_header(client)
         ws = await client.post("/api/v1/workspaces", json={"name": "ws-a"}, headers=headers_a)
         assert ws.status_code == 201, ws.text
@@ -92,7 +103,7 @@ class TestAgentsRouterCoverage:
         denied = await client.post("/api/v1/agents/chat", json={
             "message": "hello", "workspaceId": ws_id,
         }, headers=headers_b)
-        assert denied.status_code == 404, denied.text
+        assert denied.status_code == 403, denied.text
         # Owner still works
         ok = await client.post("/api/v1/agents/chat", json={
             "message": "hello", "workspaceId": ws_id,

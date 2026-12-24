@@ -145,9 +145,6 @@ export default function DashboardPage() {
         </Text>
       </header>
 
-      {workspaceId && <MorningBriefingCard workspaceId={workspaceId} />}
-      {workspaceId && <AnticipationFeed workspaceId={workspaceId} />}
-
       {(agentCount === 0 || memoryCount === 0) && <OnboardingChecklist workspaceId={workspaceId} />}
 
       {pendingCount > 0 && (
@@ -204,6 +201,9 @@ export default function DashboardPage() {
           <div className="metric-number">{deadlineEvents.length || 0}</div>
         </Card>
       </div>
+
+      {workspaceId && <MorningBriefingCard workspaceId={workspaceId} />}
+      {workspaceId && <AnticipationFeed workspaceId={workspaceId} />}
 
       {/* Dual Workbench: Recent Activity & Deadlines */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

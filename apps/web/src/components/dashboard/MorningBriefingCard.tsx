@@ -129,7 +129,7 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
           <div className="flex items-center gap-2">
             <span className="flex h-2.5 w-2.5 rounded-full bg-success animate-pulse" />
             <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-              PIOS Morning Briefing
+              Vaeloom Morning Briefing
             </span>
             <span className="text-xs text-text-muted">·</span>
             <span className="text-xs text-text-muted">{briefing.briefingDate}</span>
@@ -175,7 +175,6 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
                 return (
                   <label
                     key={idx}
-                    onClick={() => togglePriority(idx)}
                     className={`flex items-start gap-3 p-3 rounded-lg border transition-all cursor-pointer ${
                       checked
                         ? 'bg-surface-50 border-border text-text-muted line-through'
@@ -185,7 +184,7 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={() => {}}
+                      onChange={() => togglePriority(idx)}
                       className="mt-0.5 h-4 w-4 rounded border-border text-primary focus:ring-accent"
                     />
                     <span className="text-sm font-medium leading-snug">{priority}</span>

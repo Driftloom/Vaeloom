@@ -63,7 +63,7 @@ class DriveAgent(BaseAgent):
         # Check if OneDrive was specifically requested
         if "onedrive" in msg_lower or "microsoft" in msg_lower:
             from api.clients.graph_client import GraphClient
-            graph = GraphClient()
+            graph = GraphClient(workspace_id=ws_id)
             if graph._configured:
                 if "search" in msg_lower:
                     query = msg.replace("search", "").replace("onedrive", "").replace("for", "").strip()
@@ -91,7 +91,7 @@ class DriveAgent(BaseAgent):
             # Fallback to OneDrive if Google Drive is not configured
             try:
                 from api.clients.graph_client import GraphClient
-                graph = GraphClient()
+                graph = GraphClient(workspace_id=ws_id)
                 if graph._configured:
                     files = await graph.list_files(page_size=20)
                     if files is not None:

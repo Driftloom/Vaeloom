@@ -14,6 +14,7 @@ from ..schemas.conversation import (
     MessageCreate,
     MessageResponse,
 )
+from ..workspace_access import authorize_workspace, caller_id
 
 # Mounted at `/api/v1/workspaces/{workspace_id}/conversations`, NOT at the bare
 # `/api/v1/workspaces` prefix the workspaces router uses. workspaces.router
@@ -26,39 +27,14 @@ from ..schemas.conversation import (
 router = APIRouter()
 
 
-async def _verify_workspace_access(workspace_id: str, current_user: dict, db: AsyncSession) -> None:
-    """Verify caller owns or is member of workspace — fail-closed (IDOR guard).
-
-    Returns 404 (not 403) to avoid workspace existence enumeration.
-    Matches temporal.py _verify_workflow_workspace_access pattern.
-    """
-    from sqlalchemy import select as _sel
-
-    from ..models.schema import Workspace, WorkspaceUser
-
-    try:
-        from uuid import UUID as _UUID
-
-        ws_uuid = _UUID(str(workspace_id))
-        uid = _UUID(str(current_user.get("sub") or current_user.get("user_id")))
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid ID format")
-    try:
-        r1 = await db.execute(_sel(Workspace).where(Workspace.id == ws_uuid, Workspace.user_id == uid))
-        if r1.scalar_one_or_none():
-            return
-        r2 = await db.execute(_sel(WorkspaceUser).where(WorkspaceUser.workspace_id == ws_uuid, WorkspaceUser.user_id == uid))
-        if r2.scalar_one_or_none():
-            return
-        raise HTTPException(status_code=404, detail="Workspace not found")
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=503, detail="Authorization check failed")
-
-
 def _uuid_pair(workspace_id: str, conversation_id: str) -> tuple:
-    """Parse both path UUIDs; a malformed one is a 400, matching the guard above."""
+    """Parse both path UUIDs; a malformed one is a 400.
+
+    The workspace id is already parsed by the canonical guard before this
+    runs (``authorize_workspace`` answers 404 for an id that cannot name a
+    workspace), so by the time this is reached a malformed value here is the
+    *conversation* id -- a malformed request parameter, which is a 400.
+    """
     import uuid as _uuid
 
     try:
@@ -80,7 +56,7 @@ async def list_conversations(
 ):
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, current_user, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     from ..services.conversation_service import conversation_service
     from ..utils.pagination import resolve_page_params
@@ -111,7 +87,7 @@ async def create_conversation(
 ):
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, current_user, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     from ..services.conversation_service import conversation_service
 
@@ -130,7 +106,7 @@ async def get_conversation(
 ):
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, current_user, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     from ..services.conversation_service import conversation_service
 
@@ -162,7 +138,7 @@ async def update_conversation(
 ):
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, current_user, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     from ..services.conversation_service import conversation_service
 
@@ -183,7 +159,7 @@ async def delete_conversation(
 ):
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, current_user, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     from ..services.conversation_service import conversation_service
 
@@ -215,7 +191,7 @@ async def create_message(
     """
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, current_user, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     from ..services.conversation_service import conversation_service
 
@@ -240,7 +216,7 @@ async def clear_messages(
 ):
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, current_user, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     from ..services.conversation_service import conversation_service
 
@@ -264,7 +240,7 @@ async def pin_message_to_memory(
     """Pin a chat message turn into the workspace Memory vault for durable grounding."""
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, current_user, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     import uuid as _uuid
 
@@ -332,7 +308,7 @@ async def compact_conversation_history(
     """Compact older turns of the conversation into an episodic summary while preserving recent turns."""
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(workspace_id, current_user, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     from ..orchestrator.compactor import compact_conversation
 

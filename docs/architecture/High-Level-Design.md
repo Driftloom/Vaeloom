@@ -2,7 +2,7 @@
 
 > **Purpose:** High-level architectural design for Vaeloom **Status:** ✅
 > Upgraded to enterprise quality **Canonical source:**
-> [`/docs/Vaeloom-Complete-Documentation.md#4-system-architecture`](../../docs/Vaeloom-Complete-Documentation.md#4-system-architecture)
+> [`vaeloom-complete-documentation.md`](../../archive/monoliths/vaeloom-complete-documentation.md#4-system-architecture)
 
 ## System Context
 
@@ -69,9 +69,9 @@ graph TD
 
 ## Goals
 
-- Define the high-level service decomposition into frontend, API, and AI tiers
-- Establish communication patterns between services to ensure clean boundaries
-- Set security guidelines that prevent unauthorized inter-service access
+- Document the modular monolith boundary between frontend (`apps/web`) and backend (`apps/api`)
+- Establish communication patterns between components to ensure clean boundaries
+- Set security guidelines that prevent unauthorized tenant or route access
 - Define performance expectations for each architectural layer
 - Document architectural invariants that must not be violated during development
 
@@ -79,12 +79,12 @@ graph TD
 
 | In Scope                                             | Out of Scope                                                          |
 | ---------------------------------------------------- | --------------------------------------------------------------------- |
-| Two-service decomposition (web, backend)             | Detailed class-level design and implementation                        |
-| Inter-service communication protocols and patterns   | Database schema design and indexing strategy                          |
-| High-level security boundaries between service zones | Specific encryption algorithm configuration                           |
-| Performance guidelines per service type              | Exact auto-scaling thresholds and instance sizing                     |
+| Two-tier architecture (`apps/web` + `apps/api`)      | Detailed class-level design and implementation                        |
+| Client-to-API communication and internal module boundaries | Multi-region Kubernetes/Kafka topology (`TODOS.md`)             |
+| High-level security boundaries (CSRF, JWT, FORCE RLS) | Specific encryption algorithm configuration                          |
+| Performance guidelines per layer                     | Exact auto-scaling thresholds and instance sizing                     |
 | Architectural decision records and rationale         | CI/CD pipeline and deployment workflow specifics                      |
-| Web Application UI & REST/SSE API                    | Desktop Companion & VS Code Extension (Phase 2 Post-MVP / Enterprise) |
+| Web Application UI & REST/SSE API                    | Desktop Companion & VS Code Extension (Deferred / Post-MVP)           |
 
 ## Functional Requirements
 
@@ -115,16 +115,11 @@ graph TD
 
 ## Data Flow
 
-1. User initiates a request from the browser which hits the CDN edge and is
-   forwarded to the Web Frontend
-2. Web Frontend authenticates the session via the API Gateway, which validates
-   tokens with the Auth Provider
-3. For AI operations, the API Gateway forwards authorized requests to the AI
-   Service via internal RPC with mTLS
-4. AI Service retrieves relevant context from PostgreSQL (entities +
-   embeddings), constructs agent prompts, and calls the external Model API
-5. The response flows back through the AI Service → API Gateway → Web Frontend,
-   with structured logging at every hop
+1. User initiates a request from the browser (`apps/web`, Next.js 15 App Router)
+2. `apps/web` forwards REST or SSE requests with Bearer JWT, `X-CSRF-Token`, and `X-Workspace-ID` to `apps/api` (FastAPI modular monolith)
+3. `TenantMiddleware` verifies workspace membership and binds `app.tenant_id`, `app.workspace_id`, and `app.user_id` session GUCs
+4. For agentic operations, the Orchestrator (`router.py` / `supervisor.py` / `loop.py`) retrieves grounded context from PostgreSQL (`pgvector` + relational KG) or local `demo.db`, runs the Plan-Act-Observe loop, and validates outputs via `_qa_gate_output()`
+5. Responses stream via SSE (`POST /api/v1/agents/chat/stream`) or return JSON with `--no-server-header`, while domain mutations record transactional rows in `outbox_events` (`services/outbox.py`)
 
 ## Scalability
 
@@ -139,10 +134,10 @@ graph TD
 
 | Error Scenario                               | Detection                           | Mitigation                                                   | Recovery                                     |
 | -------------------------------------------- | ----------------------------------- | ------------------------------------------------------------ | -------------------------------------------- |
-| Frontend fails to reach API Gateway          | Network error in browser            | Exponential backoff retry with cached UI state               | Retry on connectivity restoration            |
-| API Gateway authentication service timeout   | Auth provider unreachable           | Fall back to cached session validation                       | Re-authenticate when auth service recovers   |
-| AI Service internal error propagating to API | Error response from internal RPC    | Return generic 503 to frontend; log full error internally    | Auto-restart AI service; notify operations   |
-| External model API unavailable               | Model call returns connection error | Queue agent task for later retry; return "processing" status | Retry with backoff; switch to fallback model |
+| Frontend fails to reach `apps/api`           | Network error in browser            | SWR retry and visible degraded state banner                  | Retry on connectivity restoration            |
+| Auth token expired or CSRF mismatch          | 401 / 403 response from middleware  | Refresh token rotation or CSRF token refresh (`GET /csrf-token`) | Re-authenticate cleanly via `/login`     |
+| Orchestrator QA gate blocks unsafe output    | `_CRITICAL_MARKERS` match in gate   | Fail closed (`HTTP 500`, zero raw marker disclosure)         | Log correlation ID for incident inspection   |
+| External model API unavailable               | Provider timeout / HTTP error       | `LoopSafetyTracker` budget enforcement and honest fallback message | Retry or switch configured model provider |
 
 ## Monitoring
 
@@ -157,64 +152,60 @@ graph TD
 
 | Variable              | Purpose                                        | Default | Required |
 | --------------------- | ---------------------------------------------- | ------- | -------- |
-| `NEXT_PUBLIC_API_URL` | Public-facing API endpoint URL                 | —       | Yes      |
-| `INTERNAL_API_URL`    | Internal API service URL for server-side calls | —       | Yes      |
-| `AI_SERVICE_URL`      | AI service internal RPC endpoint               | —       | Yes      |
-| `AUTH_PROVIDER_URL`   | Authentication provider base URL               | —       | Yes      |
-| `SESSION_SECRET`      | Secret key for session token encryption        | —       | Yes      |
+| `NEXT_PUBLIC_API_URL` | Public-facing FastAPI (`apps/api`) endpoint    | `http://localhost:8000` | Yes |
+| `DATABASE__URL`       | PostgreSQL 16 + pgvector or local SQLite demo DB | `sqlite+aiosqlite:///./demo.db` | Yes |
+| `JWT_SECRET`          | Signing secret for access/refresh JWTs         | —       | Yes      |
+| `ENCRYPTION_KEY`      | Fernet key for encrypted connector secrets     | —       | Yes      |
+| `ENTERPRISE_ROUTES_ENABLED` | Enable enterprise portal routes (`/admin`, `/billing`) | `false` | No |
 
 ## Risks
 
 | Risk                                                        | Likelihood | Impact   | Mitigation                                                         |
 | ----------------------------------------------------------- | ---------- | -------- | ------------------------------------------------------------------ |
-| Frontend bypassing API Gateway to reach services directly   | Low        | Critical | Network policies blocking direct access; API-only service exposure |
-| Two-service backend split introducing coordination overhead | Medium     | Medium   | Well-defined API contracts with versioning; shared schema package  |
-| Auth provider single point of failure                       | Medium     | High     | Short-lived session cache; token refresh queue                     |
-| AI service dependency slowing down non-AI API operations    | Low        | Medium   | Separate API-only paths that don't require AI service calls        |
+| Cross-tenant data access bypassing application filters      | Low        | Critical | Fail-closed PostgreSQL FORCE RLS (`0077`/`0078`) on tenant tables  |
+| Monolith growth increasing domain coupling                  | Medium     | Medium   | Strict tier boundaries checked in CI by `scripts/verify_architecture.py` |
+| Auth provider or token refresh failure                      | Medium     | High     | Refresh rotation, cookie-backed CSRF, structured error handling    |
+| Blocking synchronous work inside request threads            | Low        | Medium   | Transactional outbox (`outbox_events`) + `api.workers.queue_worker` |
 
 ## Limitations
 
 | Limitation                                            | Impact                                | Workaround                                   | Future Resolution                             |
 | ----------------------------------------------------- | ------------------------------------- | -------------------------------------------- | --------------------------------------------- |
-| Two-service backend requires documented API contracts | Development coordination overhead     | Shared OpenAPI schema between services       | Auto-generated client libraries from schema   |
-| Frontend SSR limited to content pages                 | Interactive pages have TTI delay      | Use CSR for chat, workspace, and graph views | Islands architecture with selective hydration |
-| No offline support for web application                | User cannot work without connectivity | Desktop companion for offline operations     | PWA with service worker and IndexedDB sync    |
+| Single modular monolith deployment unit               | API and orchestrator scale together   | Scale `apps/api` and `queue_worker` horizontally | Extract bottleneck domains only when needed |
+| SQLite `demo.db` intended for single-user local demos | Not safe for concurrent public hosts  | Require PostgreSQL 16 + pgvector + RLS in prod | Managed PostgreSQL + read replicas (`TODOS.md`) |
+| No offline PWA client mutation queue                  | Requires network access to `apps/api` | Export compiled resume PDF / Markdown artifacts | Add OPFS offline queue only if demanded       |
 
 ## Examples
 
-### Service context diagram
+### Architecture Boundary Verification
 
 ```bash
-Vaeloom arch diagram --scope services --format mermaid
+python scripts/verify_architecture.py
 ```
 
-### API → AI service RPC call
-
-```typescript
-const result = await Vaeloom.internalRpc.call({
-  service: 'ai-service',
-  method: 'agent.run',
-  payload: { agent: 'resume', action: 'update' },
-});
-```
-
-### Check service health
+### Generate OpenAPI & TypeScript SDK Types
 
 ```bash
-Vaeloom health --services api,ai-service,worker
+pnpm gen:openapi && pnpm check:sdk-types
+```
+
+### Start Local Modular Monolith Stack
+
+```bash
+pnpm demo
 ```
 
 ## Future Improvements
 
-| Improvement                                          | Priority | Complexity | Timeline |
-| ---------------------------------------------------- | -------- | ---------- | -------- |
-| Adopt GraphQL for frontend API queries               | Medium   | Medium     | Q4 2026  |
-| Implement edge-side rendering for global low latency | Medium   | High       | Q1 2027  |
-| Add read-only API tier for public content access     | Low      | Low        | Q3 2026  |
-| Replace internal RPC with gRPC for typed contracts   | Low      | Medium     | Q4 2026  |
+| Improvement                                          | Priority | Trigger Reference | Status |
+| ---------------------------------------------------- | -------- | ----------------- | ------ |
+| Multi-region Kubernetes + Istio service mesh         | Deferred | [`../../TODOS.md`](../../TODOS.md) | Tracked |
+| Dedicated Kafka / Debezium event streaming           | Deferred | [`../../TODOS.md`](../../TODOS.md) | Tracked |
+| Read-replica query routing + PgBouncer pooling       | Deferred | [`../../TODOS.md`](../../TODOS.md) | Tracked |
 
 ## Related Documents
 
-- [System Design.md](./System-Design.md)
-- [Low Level Design.md](./Low-Level-Design.md)
-- [`/docs/Vaeloom-Complete-Documentation.md#4-system-architecture`](../../docs/Vaeloom-Complete-Documentation.md#4-system-architecture)
+- [`System-Design.md`](./System-Design.md)
+- [`Low-Level-Design.md`](./Low-Level-Design.md)
+- [`C4-Architecture.md`](./C4-Architecture.md)
+- [`../../archive/monoliths/vaeloom-complete-documentation.md`](../../archive/monoliths/vaeloom-complete-documentation.md#4-system-architecture)

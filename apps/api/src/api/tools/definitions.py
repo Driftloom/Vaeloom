@@ -1211,7 +1211,8 @@ EXECUTE_CODE_SANDBOX = ToolDefinition(
     description=(
         "Approval-gated Python/JavaScript execution for coding problems "
         "(same-host subprocess with pattern filter + timeout + tmp cwd; "
-        "NOT an OS sandbox — treat output as untrusted)"
+        "NOT an OS sandbox — treat output as untrusted; "
+        "disabled unless CODE_EXECUTION_ENABLED is set)"
     ),
     input_schema={
         "type": "object",

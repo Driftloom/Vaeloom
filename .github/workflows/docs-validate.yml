@@ -6,6 +6,8 @@ on:
       - 'specs/**'
       - 'docs/**'
       - 'evidence/**'
+      - 'scripts/check_doc_links.py'
+      - 'README.md'
 
 jobs:
   validate:
@@ -30,6 +32,9 @@ jobs:
           globs: |
             specs/**/*.md
             docs/**/*.md
+
+      - name: Check Maintained Doc Links
+        run: python scripts/check_doc_links.py
 
       - name: Check Broken Links
         uses: lycheeverse/lychee-action@v1

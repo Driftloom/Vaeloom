@@ -39,7 +39,15 @@ class CacheService:
     async def set(self, key: str, value: Any, ttl: int = 300) -> None:
         await self._ensure_redis()
         if self._redis:
-            await self._redis.setex(key, ttl, json.dumps(value))
+            if ttl:
+                await self._redis.setex(key, ttl, json.dumps(value))
+            else:
+                # Redis rejects SETEX with a zero (or negative) TTL --
+                # "invalid expire time in setex" -- so a ttl of 0 has to be
+                # written as a plain SET. A zero TTL means "no expiry" here;
+                # the in-memory branch below has always meant exactly that,
+                # and the two paths must agree.
+                await self._redis.set(key, json.dumps(value))
         else:
             self._store[key] = (value, time.time() + ttl if ttl else 0)
 

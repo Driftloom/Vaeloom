@@ -105,6 +105,10 @@ export const authApi = {
       password: body.password,
       display_name: body.displayName,
       terms_accepted: body.termsAccepted ?? true,
+      // Present only when the signup came from a workspace invitation link.
+      // The server decides whether the token is valid; a bad token is
+      // rejected, never silently ignored.
+      invitation_token: body.invitationToken,
     };
     return apiClient.post<AuthResponse>('/auth/signup', payload);
   },
@@ -174,7 +178,32 @@ export const workspaceApi = {
   connectors(workspaceId: string): Promise<Connector[]> {
     return apiClient.get<Connector[]>(`/workspaces/${workspaceId}/connectors`);
   },
+  /**
+   * Accept a workspace invitation addressed to the signed-in account.
+   *
+   * The server is the only authority on whether the token is valid, unexpired,
+   * unrevoked and addressed to this account: a bad token is rejected, never
+   * silently ignored.
+   */
+  acceptInvitation(token: string): Promise<WorkspaceInvitationAcceptance> {
+    return apiClient.post<WorkspaceInvitationAcceptance>(
+      `/workspaces/invitations/${encodeURIComponent(token)}/accept`,
+    );
+  },
+  declineInvitation(token: string): Promise<{ status: string }> {
+    return apiClient.post<{ status: string }>(
+      `/workspaces/invitations/${encodeURIComponent(token)}/decline`,
+    );
+  },
 };
+
+/** Result of accepting a workspace invitation. */
+export interface WorkspaceInvitationAcceptance {
+  status: 'accepted';
+  workspace_id: string;
+  tenant_id: string;
+  role: string;
+}
 
 // ─── Memory ─────────────────────────────────────────────────────────────────
 
@@ -3383,10 +3412,17 @@ export const billingApi = {
   invoices(): Promise<InvoiceResponse[]> {
     return apiClient.get<InvoiceResponse[]>('/billing/invoices');
   },
-  downloadInvoice(invoiceId: string): Promise<{ invoice_id: string; download_url: string }> {
-    return apiClient.get<{ invoice_id: string; download_url: string }>(
-      `/billing/invoices/${invoiceId}/download`,
-    );
+  downloadInvoice(invoiceId: string): Promise<{
+    invoice_id: string;
+    download_url: string;
+    amount?: number;
+    currency?: string;
+    status?: string;
+    // Present while PDF generation is a stub (see routers/billing.py):
+    // callers must surface it instead of pretending a PDF was delivered.
+    note?: string;
+  }> {
+    return apiClient.get(`/billing/invoices/${invoiceId}/download`);
   },
 };
 

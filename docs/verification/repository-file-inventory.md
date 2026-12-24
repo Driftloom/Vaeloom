@@ -199,8 +199,7 @@
 | `apps/api/src/api/infrastructure/context_budget.py`                        | source        |   6.5 KB | Python             | Core service              |       5 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/infrastructure/data_isolation.py`                        | source        |   2.1 KB | Python             | Core service              |       6 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/infrastructure/database_router.py`                       | source        |   2.4 KB | Python             | Core service              |       7 |           0 | `IMPLEMENTED` |
-| `apps/api/src/api/infrastructure/log.py`                                   | source        |   1.9 KB | Python             | Core service              |       6 |           0 | `IMPLEMENTED` |
-| `apps/api/src/api/infrastructure/logging.py`                               | source        |   4.8 KB | Python             | Core service              |      11 |           0 | `IMPLEMENTED` |
+| `apps/api/src/api/infrastructure/logging.py`                               | source        |   5.5 KB | Python             | Core service              |      11 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/infrastructure/metrics.py`                               | source        |   1.3 KB | Python             | Core service              |       5 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/infrastructure/opentelemetry.py`                         | source        |   2.1 KB | Python             | Core service              |       8 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/infrastructure/reflection_scheduler.py`                  | source        |   7.9 KB | Python             | Core service              |       7 |           0 | `IMPLEMENTED` |
@@ -219,7 +218,7 @@
 | `apps/api/src/api/integrations/providers/example/__init__.py`              | source        |      0 B | Python             | Core service              |       0 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/integrations/providers/example/provider.py`              | source        |    863 B | Python             | Core service              |       1 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/integrations/registry.py`                                | source        |   6.1 KB | Python             | Core service              |       7 |           0 | `IMPLEMENTED` |
-| `apps/api/src/api/logging.py`                                              | source        |   1.3 KB | Python             | Core service              |       3 |           0 | `IMPLEMENTED` |
+| `apps/api/src/api/logging.py`                                              | source        |   1.6 KB | Python             | Core service              |       3 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/main.py`                                                 | source        |  18.9 KB | Python             | Core service              |      48 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/mcp_servers/__init__.py`                                 | source        |     35 B | Python             | Core service              |       0 |           0 | `IMPLEMENTED` |
 | `apps/api/src/api/mcp_servers/job_search_mcp.py`                           | source        |   5.3 KB | Python             | Core service              |       8 |           0 | `IMPLEMENTED` |

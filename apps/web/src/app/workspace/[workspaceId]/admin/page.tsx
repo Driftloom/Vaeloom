@@ -71,17 +71,17 @@ export default function AdminPage() {
     isLoading: iamLoading,
     error: iamError,
   } = useSWR(
-    'admin-iam-users',
+    enterpriseEnabled ? 'admin-iam-users' : null,
     () => iamApi.listUsers({ page: 1, page_size: 20 }).catch(() => null),
     { revalidateOnFocus: false },
   );
   const { data: auditRes, isLoading: auditLoading } = useSWR(
-    'admin-audit-events',
+    enterpriseEnabled ? 'admin-audit-events' : null,
     () => auditApi.queryEvents({ page: 1, page_size: 20 }).catch(() => null),
     { revalidateOnFocus: false },
   );
   const { data: healthRes, isLoading: healthLoading } = useSWR(
-    'admin-health',
+    enterpriseEnabled ? 'admin-health' : null,
     () => adminApi.servicesHealth().catch(() => null),
     { revalidateOnFocus: false },
   );

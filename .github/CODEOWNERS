@@ -11,10 +11,12 @@
 
 # Infrastructure
 /.github/ @vaeloom/devops
-/Dockerfile* @vaeloom/devops
+/infra/docker/ @vaeloom/devops
+/apps/*/Dockerfile* @vaeloom/devops
 /docker-compose* @vaeloom/devops
-/terraform/ @vaeloom/devops
+/infra/terraform/ @vaeloom/devops
+/infra/kubernetes/ @vaeloom/devops
 
 # Documentation
-/Docs/ @vaeloom/docs
+/docs/ @vaeloom/docs
 /*.md @vaeloom/docs

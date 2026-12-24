@@ -36,6 +36,12 @@ def _guarded(body: str) -> bool:
         "require_role" in body
         or "require_permission" in body
         or "get_current_user" in body
+        # The canonical workspace-access decision (audit P0-2). The two
+        # router-local copies it replaced -- "_verify_workspace_access"
+        # and "check_user_workspace_access" -- are listed as well so the
+        # scan keeps working if one is ever reintroduced; the parity
+        # suite is what forbids that.
+        or "authorize_workspace" in body
         or "_verify_workspace_access" in body
         or "check_user_workspace_access" in body
     )

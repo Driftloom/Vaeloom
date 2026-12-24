@@ -67,6 +67,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from api.config import settings
 from api.database import Base, get_db
 from api.middleware.auth import AuthMiddleware
 from api.middleware.exception_handler import (
@@ -75,7 +76,7 @@ from api.middleware.exception_handler import (
     unified_exception_handler,
 )
 from api.services.llm_service import LLMProviderError
-from api.services.memory_type_packs import CAREER_TYPES
+from api.services.memory_type_packs import CAREER_PACK_VERSION, CAREER_TYPES
 
 
 def _build_test_app(db_session):
@@ -180,6 +181,14 @@ async def db_session(db_path):
     @event.listens_for(engine.sync_engine, "connect")
     def _register_sqlite_functions(dbapi_connection, _connection_record):
         dbapi_connection.create_function("cosine_distance", 2, lambda a, b: 0.0)
+        # PostgreSQL's set_config, as a no-op shim. The signup path sets
+        # `app.lookup_slug` before it reads the tenant row (the row is behind
+        # an RLS policy that admits a tenant only when the session names it),
+        # and the tenant-status gate binds `app.tenant_id` before it reads
+        # the status. SQLite has neither RLS nor set_config, so without this
+        # shim every signup in this suite dies with "no such function:
+        # set_config". Mirrors tests/conftest.py and tests/security/conftest.py.
+        dbapi_connection.create_function("set_config", 3, lambda a, b, c: b)
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -200,19 +209,28 @@ async def db_session(db_path):
         for q in raw_sql_queries:
             await conn.execute(text(q))
 
-        # The career domain pack -- migration 0068's seed. `upgrade()` returns
-        # early off PostgreSQL, so without this row the registry is *empty*, and
-        # empty is not a fallback case: it means "no pack is active" and rejects
-        # every memory type, so every memory write in this suite fails. Full
-        # rationale in tests/conftest.py.
+        # The career domain pack -- migrations 0068 + 0079's seed. `upgrade()`
+        # returns early off PostgreSQL, so without this row the registry is
+        # *empty*, and empty is not a fallback case: it means "no pack is active"
+        # and rejects every memory type, so every memory write in this suite
+        # fails. Full rationale in tests/conftest.py.
+        #
+        # The version is the current pack revision, not a literal: it is what
+        # gets stamped on every memory as `type_pack_version`, so a row claiming
+        # revision 1 while carrying revision 2's vocabulary is a false
+        # provenance claim.
         await conn.execute(
             text(
                 "INSERT INTO memory_type_packs "
                 "(id, slug, version, label, types, is_active) "
-                "VALUES (:id, 'career', 1, 'Career', :types, 1) "
+                "VALUES (:id, 'career', :version, 'Career', :types, 1) "
                 "ON CONFLICT (slug) DO NOTHING"
             ),
-            {"id": str(uuid.uuid4()), "types": json.dumps(list(CAREER_TYPES))},
+            {
+                "id": str(uuid.uuid4()),
+                "version": CAREER_PACK_VERSION,
+                "types": json.dumps(list(CAREER_TYPES)),
+            },
         )
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -260,6 +278,50 @@ async def mock_llm(monkeypatch, request):
     if request.node.get_closest_marker("live_provider"):
         return
     from api.services.llm_service import LLMService
+
+    # `_try_react_loop`'s `has_llm` guard checks SIX sources, not one:
+    # `settings.llm_api_key`, `settings.ollama_api_key`,
+    # `settings.groq_api_key`, and the `OLLAMA_API_KEY` / `GROQ_API_KEY` /
+    # `OPENAI_API_KEY` environment variables. Clearing only
+    # `settings.llm_api_key` leaves `has_llm` True on any machine whose
+    # `.env` carries an Ollama key, so the ReAct ladder runs and the static
+    # dispatch path (the one most tests assert against) is never reached.
+    for _k in (
+        "llm_api_key",
+        "ollama_api_key",
+        "groq_api_key",
+        "openai_api_key",
+        "anthropic_api_key",
+        "gemini_api_key",
+    ):
+        if hasattr(settings, _k):
+            monkeypatch.setattr(settings, _k, "")
+    for _env in (
+        "LLM_API_KEY",
+        "OLLAMA_API_KEY",
+        "GROQ_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+    ):
+        monkeypatch.setenv(_env, "")
+
+    # The TypeSafe AI Jev gateway is a separate provider from the LLM service
+    # and `apps/api/.env` usually carries a `JEV_API_KEY`. Without this guard
+    # a non-`live_provider` test makes a live network call to
+    # `api.typesafe.ai`, so its result depends on the vendor's model of the
+    # minute rather than on the code under test. Clearing the key leaves
+    # `JevService` on its deterministic local fallback -- the same path CI
+    # exercises, because CI sets no `JEV_API_KEY`.
+    if hasattr(settings, "jev_api_key"):
+        monkeypatch.setattr(settings, "jev_api_key", "")
+    monkeypatch.setenv("JEV_API_KEY", "")
+    try:
+        from api.services.jev_service import jev_service
+
+        monkeypatch.setattr(jev_service, "api_key", "")
+    except Exception:
+        pass
 
     fake_embedding = [0.1] * 1536
 

@@ -3,6 +3,7 @@ import logging
 import sys
 import time
 import uuid
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
@@ -11,9 +12,28 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from ..config import settings
-from ..logging import _redact, correlation_id_var, tenant_id_var, user_id_var
+
+# Single source of truth for secret detection lives in temporal.validation so
+# redaction, workflow-history validation, and graph-state validation never drift.
+from ..temporal.validation import SECRET_KEYS as _REDACT_KEYS
+from ..utils.path_redaction import safe_request_path
+
+correlation_id_var: ContextVar[str] = ContextVar("correlation_id", default="")
+tenant_id_var: ContextVar[str] = ContextVar("tenant_id", default="")
+user_id_var: ContextVar[str] = ContextVar("user_id", default="")
 
 logger = logging.getLogger("vaeloom-api.infrastructure.logging")
+
+
+def _redact(obj):
+    if isinstance(obj, dict):
+        return {
+            k: "[REDACTED]" if k.lower() in _REDACT_KEYS else _redact(v)
+            for k, v in obj.items()
+        }
+    if isinstance(obj, (list, tuple)):
+        return [_redact(item) for item in obj]
+    return obj
 
 
 class StructuredJsonFormatter(logging.Formatter):
@@ -138,7 +158,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         logger.info(
             "request  method=%s  path=%s  status=%d  duration=%.3f  correlation_id=%s",
             request.method,
-            request.url.path,
+            safe_request_path(request),
             response.status_code,
             duration,
             cid,

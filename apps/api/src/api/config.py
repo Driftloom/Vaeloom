@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     service_environment: str = "local"
 
     database__url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/vaeloom"
+    # SQL echo follows the environment by default (on in `local`, off everywhere
+    # else). Set DATABASE__ECHO=false to keep local startup output readable —
+    # `pnpm demo` does, because the ORM emits several hundred lines per boot.
+    database__echo: bool | None = None
     redis__url: str = "redis://localhost:6379/0"
     # OP-RLS-01: owner/migrator connection used ONLY for DDL + boot
     # migrations (create_all, alembic) and for the startup role guard.
@@ -115,6 +119,8 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = ["http://localhost:3000", "http://localhost:5173", "http://127.0.0.1:3000"]
     log_level: str = "INFO"
     log_format: str = ""
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.0
 
     rate_limit_redis_url: str = ""
     rate_limit_requests: int = 60
@@ -221,6 +227,10 @@ class Settings(BaseSettings):
     # quota-limited per workspace (sliding hour window).
     browser_tools_enabled: bool = True
     scrape_quota_per_hour: int = 20
+    # execute_code_sandbox runs a host subprocess behind a substring
+    # blacklist -- it is NOT an OS/container sandbox (FM-10). Default OFF;
+    # enable only where the API process itself is disposable/isolated.
+    code_execution_enabled: bool = False
 
     # ── Temporal durable execution (ADR-038) ──────────────────────────
     temporal_enabled: bool = False

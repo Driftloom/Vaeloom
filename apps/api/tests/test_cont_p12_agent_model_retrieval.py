@@ -9,10 +9,10 @@ from api.services.model_router import model_router, MODEL_CATALOG
 from api.config import settings
 
 
-def test_memory_taxonomy_22_types():
-    # 6 canonical + 16 enterprise = 22 + 2 legacy aliases = 24 literals but 22 canonical enterprise
+def test_memory_taxonomy_34_types():
+    # 6 canonical + 28 enterprise = 34 + 2 legacy aliases = 36 literals but 34 canonical enterprise
     assert len(CANONICAL_6) == 6
-    assert len(ENTERPRISE_MEMORY_TYPES) == 16
+    assert len(ENTERPRISE_MEMORY_TYPES) == 28
     # All enterprise types should be distinct from canonical
     assert CANONICAL_6.isdisjoint(ENTERPRISE_MEMORY_TYPES)
     # The type vocabulary itself is NOT asserted here. `MemoryType` is `str`

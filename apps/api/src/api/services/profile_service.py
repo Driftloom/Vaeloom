@@ -39,6 +39,7 @@ from ..schemas.profile import (
     UpdateScreeningQuestionsRequest,
 )
 from ..utils.sanitize import sanitize_text
+from .memory_service import build_memory
 
 logger = logging.getLogger(__name__)
 
@@ -574,23 +575,25 @@ class ProfileService:
 
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.title = f"Profile: {user.display_name}"
             mem.updated_at = datetime.now(UTC)
         else:
-            new_mem = Memory(
+            new_mem = await build_memory(
+                db,
+                memory_type="profile",
+                user_id=u_uuid,
+                workspace_id=ws_uuid,
                 id=uuid.uuid4(),
-                type="profile",
                 domain="profile",
-                status="ACTIVE",
+                status="active",
                 title=f"Profile: {user.display_name}",
                 summary=f"User profile for {user.display_name}",
                 content=content_str,
                 content_hash=hashlib.sha256(content_str.encode()).hexdigest(),
                 size=len(content_str),
-                user_id=u_uuid,
-                workspace_id=ws_uuid,
             )
             db.add(new_mem)
 
@@ -633,21 +636,23 @@ class ProfileService:
         content_str = json.dumps(content)
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
         else:
-            mem = Memory(
+            mem = await build_memory(
+                db,
+                memory_type="profile",
+                user_id=u_uuid,
+                workspace_id=ws_uuid,
                 id=uuid.uuid4(),
-                type="profile",
                 domain="profile",
-                status="ACTIVE",
+                status="active",
                 title="User Profile & Skills",
                 content=content_str,
                 content_hash=hashlib.sha256(content_str.encode()).hexdigest(),
                 size=len(content_str),
-                user_id=u_uuid,
-                workspace_id=ws_uuid,
             )
             db.add(mem)
 
@@ -718,21 +723,23 @@ class ProfileService:
         content_str = json.dumps(content)
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
         else:
-            mem = Memory(
+            mem = await build_memory(
+                db,
+                memory_type="profile",
+                user_id=u_uuid,
+                workspace_id=ws_uuid,
                 id=uuid.uuid4(),
-                type="profile",
                 domain="profile",
-                status="ACTIVE",
+                status="active",
                 title="User Profile & Skills",
                 content=content_str,
                 content_hash=hashlib.sha256(content_str.encode()).hexdigest(),
                 size=len(content_str),
-                user_id=u_uuid,
-                workspace_id=ws_uuid,
             )
             db.add(mem)
 
@@ -792,6 +799,7 @@ class ProfileService:
             content["verified_skills"] = verified_skills
             content_str = json.dumps(content)
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
@@ -838,21 +846,23 @@ class ProfileService:
 
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
         else:
-            mem = Memory(
+            mem = await build_memory(
+                db,
+                memory_type="preference",
+                user_id=u_uuid,
+                workspace_id=ws_uuid,
                 id=uuid.uuid4(),
-                type="preference",
                 domain="preference",
-                status="ACTIVE",
+                status="active",
                 title="Job & Career Preferences",
                 content=content_str,
                 content_hash=hashlib.sha256(content_str.encode()).hexdigest(),
                 size=len(content_str),
-                user_id=u_uuid,
-                workspace_id=ws_uuid,
             )
             db.add(mem)
 
@@ -1004,21 +1014,23 @@ class ProfileService:
             content_str = json.dumps(content)
             if mem:
                 mem.content = content_str
+                mem.embedding = None
                 mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
                 mem.size = len(content_str)
                 mem.updated_at = datetime.now(UTC)
             else:
-                mem = Memory(
+                mem = await build_memory(
+                    db,
+                    memory_type="profile",
+                    user_id=u_uuid,
+                    workspace_id=ws_uuid,
                     id=uuid.uuid4(),
-                    type="profile",
                     domain="profile",
-                    status="ACTIVE",
+                    status="active",
                     title="User Profile & Skills",
                     content=content_str,
                     content_hash=hashlib.sha256(content_str.encode()).hexdigest(),
                     size=len(content_str),
-                    user_id=u_uuid,
-                    workspace_id=ws_uuid,
                 )
                 db.add(mem)
 
@@ -1067,20 +1079,22 @@ class ProfileService:
             )
             cm = existing_career.scalars().first()
             if not cm:
-                db.add(Memory(
-                    id=uuid.uuid4(),
-                    workspace_id=ws_uuid,
+                new_cm = await build_memory(
+                    db,
+                    memory_type="career",
                     user_id=u_uuid,
-                    type="career",
+                    workspace_id=ws_uuid,
+                    id=uuid.uuid4(),
                     domain="career",
-                    status="ACTIVE",
+                    status="active",
                     title=f"{role} at {company}",
                     summary=f"Career role: {role} at {company}",
                     content=career_content_str,
                     content_hash=hashlib.sha256(career_content_str.encode()).hexdigest(),
                     size=len(career_content_str),
                     metadata_={"confidence": 0.95},
-                ))
+                )
+                db.add(new_cm)
 
         await self._sync_profile_to_memory(user_id, workspace_id, user, db)
         await db.flush()
@@ -1178,21 +1192,23 @@ class ProfileService:
         content_str = json.dumps(content)
         if mem:
             mem.content = content_str
+            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
         else:
-            mem = Memory(
+            mem = await build_memory(
+                db,
+                memory_type="profile",
+                user_id=u_uuid,
+                workspace_id=ws_uuid,
                 id=uuid.uuid4(),
-                type="profile",
                 domain="profile",
-                status="ACTIVE",
+                status="active",
                 title="User Profile & Skills",
                 content=content_str,
                 content_hash=hashlib.sha256(content_str.encode()).hexdigest(),
                 size=len(content_str),
-                user_id=u_uuid,
-                workspace_id=ws_uuid,
             )
             db.add(mem)
 
@@ -1482,9 +1498,12 @@ class ProfileService:
         content_str = json.dumps(mem_content)
         content_hash = f"career_{uuid.uuid4().hex[:12]}"
 
-        mem = Memory(
+        mem = await build_memory(
+            db,
+            memory_type="career",
+            workspace_id=ws_uuid,
+            user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
             id=uuid.uuid4(),
-            type="career",
             domain="career",
             status="active",
             title=f"{data.role} at {data.company}",
@@ -1493,8 +1512,6 @@ class ProfileService:
             content_hash=content_hash,
             size=len(content_str),
             metadata_={"confidence": 1.0, "source": "user", "verified": True},
-            workspace_id=ws_uuid,
-            user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
         )
         db.add(mem)
 
@@ -1565,6 +1582,7 @@ class ProfileService:
 
             content_str = json.dumps(curr_content)
             mem.content = content_str
+            mem.embedding = None
             mem.size = len(content_str)
 
         ent_stmt = select(Entity).where(
@@ -1694,9 +1712,12 @@ class ProfileService:
             "honors": [sanitize_text(h) for h in data.honors if h],
         }
         content_str = json.dumps(mem_content)
-        mem = Memory(
+        mem = await build_memory(
+            db,
+            memory_type="education",
+            workspace_id=ws_uuid,
+            user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
             id=uuid.uuid4(),
-            type="education",
             domain="education",
             status="active",
             title=f"{data.degree} at {data.institution}",
@@ -1705,8 +1726,6 @@ class ProfileService:
             content_hash=f"edu_{uuid.uuid4().hex[:12]}",
             size=len(content_str),
             metadata_={"confidence": 1.0, "source": "user", "verified": True},
-            workspace_id=ws_uuid,
-            user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
         )
         db.add(mem)
 
@@ -1773,6 +1792,7 @@ class ProfileService:
                 content["honors"] = [sanitize_text(h) for h in data.honors if h]
 
             target.content = json.dumps(content)
+            target.embedding = None
             target.title = f"{content.get('degree', 'Degree')} at {content.get('institution', 'Institution')}"
             target.summary = f"{content.get('degree')} in {content.get('fieldOfStudy')} from {content.get('institution')}"
             target.updated_at = datetime.now(UTC)
@@ -1816,9 +1836,12 @@ class ProfileService:
             "featured": data.featured,
         }
         content_str = json.dumps(mem_content)
-        mem = Memory(
+        mem = await build_memory(
+            db,
+            memory_type="project",
+            workspace_id=ws_uuid,
+            user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
             id=uuid.uuid4(),
-            type="project",
             domain="project",
             status="active",
             title=f"Project: {data.title}",
@@ -1827,8 +1850,6 @@ class ProfileService:
             content_hash=f"proj_{uuid.uuid4().hex[:12]}",
             size=len(content_str),
             metadata_={"confidence": 1.0, "source": "user", "featured": data.featured},
-            workspace_id=ws_uuid,
-            user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
         )
         db.add(mem)
         await db.flush()
@@ -1872,6 +1893,7 @@ class ProfileService:
                 content["featured"] = data.featured
 
             target.content = json.dumps(content)
+            target.embedding = None
             target.title = f"Project: {content.get('title', 'Project')}"
             target.summary = content.get('tagline') or f"Showcase project: {content.get('title')}"
             target.updated_at = datetime.now(UTC)
@@ -1926,9 +1948,12 @@ class ProfileService:
         content_str = json.dumps(vault_content)
 
         if not mem:
-            mem = Memory(
+            mem = await build_memory(
+                db,
+                memory_type="eeo_vault",
+                workspace_id=ws_uuid,
+                user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
                 id=uuid.uuid4(),
-                type="eeo_vault",
                 domain="vault",
                 status="active",
                 title="EEO & Application Vault",
@@ -1937,12 +1962,11 @@ class ProfileService:
                 content_hash=f"vault_{uuid.uuid4().hex[:12]}",
                 size=len(content_str),
                 metadata_={"policy": data.demographics_policy},
-                workspace_id=ws_uuid,
-                user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
             )
             db.add(mem)
         else:
             mem.content = content_str
+            mem.embedding = None
             mem.metadata_ = {"policy": data.demographics_policy}
             mem.updated_at = datetime.now(UTC)
 
@@ -1978,9 +2002,12 @@ class ProfileService:
         content_str = json.dumps(directives_content)
 
         if not mem:
-            mem = Memory(
+            mem = await build_memory(
+                db,
+                memory_type="agent_directives",
+                workspace_id=ws_uuid,
+                user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
                 id=uuid.uuid4(),
-                type="agent_directives",
                 domain="agent",
                 status="active",
                 title="Agent Directives & Autopilot Settings",
@@ -1988,12 +2015,11 @@ class ProfileService:
                 content=content_str,
                 content_hash=f"dir_{uuid.uuid4().hex[:12]}",
                 size=len(content_str),
-                workspace_id=ws_uuid,
-                user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
             )
             db.add(mem)
         else:
             mem.content = content_str
+            mem.embedding = None
             mem.summary = f"Autonomy Mode: {data.autonomy_mode} | Quota: {data.daily_application_quota}/day"
             mem.updated_at = datetime.now(UTC)
 
@@ -2024,9 +2050,12 @@ class ProfileService:
         if not mem:
             content = {"blacklist": [new_item]}
             content_str = json.dumps(content)
-            mem = Memory(
+            mem = await build_memory(
+                db,
+                memory_type="company_blacklist",
+                workspace_id=ws_uuid,
+                user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
                 id=uuid.uuid4(),
-                type="company_blacklist",
                 domain="preferences",
                 status="active",
                 title="Company Blacklist & Excluded Employers",
@@ -2034,8 +2063,6 @@ class ProfileService:
                 content=content_str,
                 content_hash=f"bl_{uuid.uuid4().hex[:12]}",
                 size=len(content_str),
-                workspace_id=ws_uuid,
-                user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
             )
             db.add(mem)
         else:
@@ -2046,6 +2073,7 @@ class ProfileService:
                 bl_list.append(new_item)
             content["blacklist"] = bl_list
             mem.content = json.dumps(content)
+            mem.embedding = None
             mem.updated_at = datetime.now(UTC)
 
         await db.flush()
@@ -2070,6 +2098,7 @@ class ProfileService:
             filtered = [b for b in bl_list if b.get("companyName", "").lower() != clean_name and b.get("id") != company_name]
             content["blacklist"] = filtered
             mem.content = json.dumps(content)
+            mem.embedding = None
             mem.updated_at = datetime.now(UTC)
 
         await db.flush()
@@ -2101,9 +2130,12 @@ class ProfileService:
         content_str = json.dumps(content)
 
         if not mem:
-            mem = Memory(
+            mem = await build_memory(
+                db,
+                memory_type="screening_questions",
+                workspace_id=ws_uuid,
+                user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
                 id=uuid.uuid4(),
-                type="screening_questions",
                 domain="application",
                 status="active",
                 title="Screening Question Auto-Answer Bank",
@@ -2111,12 +2143,11 @@ class ProfileService:
                 content=content_str,
                 content_hash=f"sq_{uuid.uuid4().hex[:12]}",
                 size=len(content_str),
-                workspace_id=ws_uuid,
-                user_id=uuid.UUID(user_id) if isinstance(user_id, str) else user_id,
             )
             db.add(mem)
         else:
             mem.content = content_str
+            mem.embedding = None
             mem.summary = f"Saved answers for {len(questions_list)} standard recruiter questions"
             mem.updated_at = datetime.now(UTC)
 
@@ -2208,11 +2239,12 @@ class ProfileService:
         mem = res.scalars().first()
         skill_content = json.dumps({"skills": skills, "source": "resume_import"})
         if not mem:
-            mem = Memory(
-                id=uuid.uuid4(),
+            mem = await build_memory(
+                db,
+                memory_type="skill_profile",
                 workspace_id=ws_uuid,
                 user_id=user_uuid,
-                type="skill_profile",
+                id=uuid.uuid4(),
                 domain="career",
                 status="active",
                 title="Imported Skills",
@@ -2224,6 +2256,7 @@ class ProfileService:
             db.add(mem)
         else:
             mem.content = skill_content
+            mem.embedding = None
             mem.summary = f"{len(skills)} skills imported from resume"
             mem.updated_at = datetime.now(UTC)
 
@@ -2290,11 +2323,12 @@ class ProfileService:
         career_count = 0
         for entry in career[:10]:
             content_str = json.dumps(entry)
-            mem = Memory(
-                id=uuid.uuid4(),
+            mem = await build_memory(
+                db,
+                memory_type="career_history",
                 workspace_id=ws_uuid,
                 user_id=user_uuid,
-                type="career_history",
+                id=uuid.uuid4(),
                 domain="career",
                 status="active",
                 title=entry.get("role", "Imported Role"),
@@ -2310,11 +2344,12 @@ class ProfileService:
         edu_count = 0
         for entry in education[:5]:
             content_str = json.dumps(entry)
-            mem = Memory(
-                id=uuid.uuid4(),
+            mem = await build_memory(
+                db,
+                memory_type="education",
                 workspace_id=ws_uuid,
                 user_id=user_uuid,
-                type="education",
+                id=uuid.uuid4(),
                 domain="profile",
                 status="active",
                 title=entry.get("institution", "Imported Education"),
@@ -2418,11 +2453,12 @@ class ProfileService:
         )
         social_mem = res.scalars().first()
         if not social_mem:
-            social_mem = Memory(
-                id=uuid.uuid4(),
+            social_mem = await build_memory(
+                db,
+                memory_type="social_links",
                 workspace_id=ws_uuid,
                 user_id=user_uuid,
-                type="social_links",
+                id=uuid.uuid4(),
                 domain="profile",
                 status="active",
                 title="Social Links",
@@ -2439,6 +2475,7 @@ class ProfileService:
                 existing = {}
             existing["linkedin"] = url
             social_mem.content = json.dumps(existing)
+            social_mem.embedding = None
             social_mem.updated_at = datetime.now(UTC)
 
         # Upsert skills

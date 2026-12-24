@@ -5,14 +5,15 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import settings
 from ..database import get_db
 from ..dependencies import get_current_user
+from ..errors import ApiError
 from ..middleware.rate_limit import rate_limit
-from ..models.schema import AuthSession, Tenant
+from ..models.schema import AuthSession, OnboardingState, Tenant
 from ..schemas.auth import (
     AuthResponse,
     ForgotPasswordRequest,
@@ -29,6 +30,7 @@ from ..schemas.auth import (
     VerifyEmailRequest,
 )
 from ..services.auth_service import auth_service
+from ..services.saml_request_cache import saml_request_cache, validate_relay_state
 from ..services.session_cookies import (
     clear_auth_cookies,
     read_refresh_cookie,
@@ -84,6 +86,7 @@ async def signup(
         password=dto.password,
         display_name=dto.display_name,
         ip_address=ip_address,
+        invite_token=dto.invitation_token,
         db=db,
     )
     return _deliver_credentials(result, request, response)
@@ -282,7 +285,7 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
         if email:
             import uuid as _uuid
 
-            from sqlalchemy import func, select, text
+            from sqlalchemy import func, text
 
             from ..models.schema import Tenant as _Tenant
             from ..models.schema import User as _User
@@ -350,6 +353,7 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
     # unprefetched relationship fails closed.
     enterprise_enabled = False
     tenant_id = getattr(user, "tenant_id", None)
+    tenant = None
     if tenant_id:
         tenant = await db.get(Tenant, tenant_id)
         if tenant is not None:
@@ -357,10 +361,32 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
             features = [str(f).strip().lower() for f in (tenant.features or [])]
             enterprise_enabled = plan == "enterprise" or "enterprise" in features
 
+    # First-login routing fact. Computed from the enrollment row the identity
+    # response already needs; no row is created here, so a read cannot enrol
+    # anyone. Accounts predating onboarding have no row and stay grandfathered.
+    onboarding_row = (
+        await db.execute(
+            select(OnboardingState).where(OnboardingState.user_id == user.id)
+        )
+    ).scalar_one_or_none()
+    if onboarding_row is None:
+        # No enrollment row: the account predates onboarding. It is neither
+        # required to onboard nor mid-onboarding, so it reads as complete.
+        onboarding_required = False
+        onboarding_completed = True
+    else:
+        onboarding_required = not onboarding_row.is_completed
+        onboarding_completed = onboarding_row.is_completed
+
     return MeResponse(
         user=user,
         workspaces=workspaces,
         capabilities=MeCapabilities(enterprise=enterprise_enabled),
+        tenant_id=tenant_id,
+        tenant_slug=tenant.slug if tenant is not None else None,
+        tenant_kind=tenant.kind if tenant is not None else None,
+        onboarding_required=onboarding_required,
+        onboarding_completed=onboarding_completed,
     )
 
 
@@ -647,15 +673,19 @@ async def saml_sp_metadata(request: Request):
 
 
 @router.get('/saml/login')
-async def saml_login(request: Request, redirect_url: str | None = None):
+async def saml_login(
+    request: Request,
+    redirect_url: str | None = None,
+    db: AsyncSession = Depends(get_db),
+):
     """Initiate SAML 2.0 Single Sign-On.
 
-    Generates AuthnRequest and redirects to the configured enterprise IdP SSO URL.
+    Generates a one-time AuthnRequest, persists its id with the server-held
+    RelayState, and redirects to the configured enterprise IdP SSO URL.
     """
     import base64
     import os
     import urllib.parse
-    import uuid
     import zlib
     from datetime import datetime
 
@@ -670,7 +700,10 @@ async def saml_login(request: Request, redirect_url: str | None = None):
     base_url = saml_cfg.get('sp_base_url') or str(request.base_url).rstrip('/')
     sp_entity_id = saml_cfg.get('sp_entity_id') or f"{base_url}/api/v1/auth/saml/metadata"
     acs_url = f"{base_url}/api/v1/auth/saml/callback"
-    req_id = f"id_{uuid.uuid4().hex}"
+    relay_state = validate_relay_state(redirect_url)
+    req_id, _expires_at = await saml_request_cache.issue(
+        db, relay_state=relay_state
+    )
     issue_instant = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     authn_request = (
@@ -688,8 +721,8 @@ async def saml_login(request: Request, redirect_url: str | None = None):
     deflated = zlib.compress(authn_request.encode('utf-8'))[2:-4]
     b64_req = base64.b64encode(deflated).decode('ascii')
     params = {"SAMLRequest": b64_req}
-    if redirect_url:
-        params["RelayState"] = redirect_url
+    if relay_state:
+        params["RelayState"] = relay_state
 
     delim = "&" if "?" in idp_sso_url else "?"
     target_url = f"{idp_sso_url}{delim}{urllib.parse.urlencode(params)}"
@@ -714,48 +747,70 @@ async def saml_callback_post(
             pass
     if not saml_response:
         raise HTTPException(status_code=400, detail='Missing SAMLResponse')
+    from ..services.saml import (
+        SAMLProvider,
+        parse_response_envelope,
+        validate_request_binding,
+    )
+
+    saml_cfg = settings.sso_providers.get('saml', {})
+    import os
+    cert = saml_cfg.get('idp_certificate') or os.environ.get('SAML_IDP_CERTIFICATE') or ''
+    issuer = saml_cfg.get('issuer') or saml_cfg.get('expected_issuer') or os.environ.get('SAML_ISSUER') or 'https://idp.example.com'
+    allow_unsigned = os.environ.get('SAML_ALLOW_UNSIGNED', '').lower() in ('true', '1')
+    # Zero-Trust: fail-closed SAML signatures. Unsigned assertions are strictly rejected unless explicit dev opt-out.
+    if not cert and not allow_unsigned:
+        raise HTTPException(status_code=503, detail='SAML IdP not provisioned (missing certificate)')
+    provider = SAMLProvider(expected_issuer=issuer, idp_certificate=cert, require_signature=not allow_unsigned)
+
+    # 1. Cryptographic validation first. Nothing is consumed on a bad
+    #    signature, so an attacker cannot burn a legitimate request id.
     try:
-        from ..services.saml import SAMLProvider
-        saml_cfg = settings.sso_providers.get('saml', {})
-        import os
-        cert = saml_cfg.get('idp_certificate') or os.environ.get('SAML_IDP_CERTIFICATE') or ''
-        issuer = saml_cfg.get('issuer') or saml_cfg.get('expected_issuer') or os.environ.get('SAML_ISSUER') or 'https://idp.example.com'
-        allow_unsigned = os.environ.get('SAML_ALLOW_UNSIGNED', '').lower() in ('true', '1')
-        # Zero-Trust: fail-closed SAML signatures. Unsigned assertions are strictly rejected unless explicit dev opt-out.
-        if not cert and not allow_unsigned:
-            raise HTTPException(status_code=503, detail='SAML IdP not provisioned (missing certificate)')
-        provider = SAMLProvider(expected_issuer=issuer, idp_certificate=cert, require_signature=not allow_unsigned)
-        assertion = provider.parse_saml_response(saml_response)
-        info = provider.validate_assertion(assertion)
-        email = info.get('email') or info.get('name_id')
-        if not email:
-            raise HTTPException(status_code=401, detail='SAML assertion missing email')
+        envelope = parse_response_envelope(saml_response)
+        info = provider.validate_assertion(envelope.assertion)
     except HTTPException:
         raise
     except Exception as e:
         raise HTTPException(status_code=401, detail=f'SAML validation failed: {e}')
-    from sqlalchemy import select
 
-    from ..models.schema import User
+    # 2. Bind the signed assertion to a request this SP issued. The canonical
+    #    id comes from SubjectConfirmationData (covered by the signature).
+    base_url = saml_cfg.get('sp_base_url') or str(request.base_url).rstrip('/')
+    acs_url = f"{base_url}/api/v1/auth/saml/callback"
     try:
-        from sqlalchemy import func, text
-        await db.execute(
-            text("SELECT set_config('app.lookup_email', :email, true)"),
-            {"email": str(email).strip().lower()},
+        bound_request_id = validate_request_binding(
+            envelope, expected_destination=acs_url
         )
-    except Exception:
-        pass
+    except Exception as e:
+        raise ApiError('saml_request_invalid', f'SAML request binding failed: {e}')
 
-    result = await db.execute(select(User).where(func.lower(User.email) == str(email).strip().lower()))
-    user = result.scalar_one_or_none()
-    if not user:
-        display_name = info.get('name') or email.split('@')[0]
-        user = User(email=email, display_name=display_name, auth_provider='saml')
-        db.add(user)
-        await db.flush()
-        await db.refresh(user)
+    # 3. Consume exactly once. Unknown/expired is 400; already consumed is 401.
+    cached = await saml_request_cache.consume(db, bound_request_id)
+
+    email = info.get('email') or info.get('name_id')
+    if not email:
+        raise HTTPException(status_code=401, detail='SAML assertion missing email')
+
+    # 4. Resolve the tenant before any identity is created. A new identity is
+    #    provisioned inside that tenant; a collision with another tenant is a
+    #    hard denial rather than an email-based link.
+    from ..services.saml_identity import resolve_identity
+
+    identity = await resolve_identity(
+        db,
+        config=saml_cfg,
+        email=str(email),
+        display_name=info.get('name') or None,
+    )
+    user = identity.user
     if user.status != 'ACTIVE':
         raise HTTPException(status_code=403, detail='Account is not active')
+
+    if cached.relay_state:
+        # Server-held value; the callback's own RelayState parameter is never
+        # trusted for the redirect target.
+        response.headers['X-SAML-Relay-State'] = cached.relay_state
+
     return await auth_service.issue_login_response(
         db,
         user,

@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **Observability:** Conditional, fail-open Sentry error tracking for the API
+  and web app - opt-in through `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, PII
+  scrubbing, `SENTRY_TRACES_SAMPLE_RATE` (default `0.0`), CSP ingest allowlist,
+  and the Next.js `withSentryConfig` import fix (ADR-049)
+- **QA:** Full-surface QA evidence under
+  `evidence/qa/2026-12-17-full-surface/` - 5,695 backend tests passed, 96 web
+  suites / 1,361 tests, 58 Playwright E2E tests, plus repo-wide gates
 - **API:** OpenAPI spec regenerated 2026-09-15 via `scripts/gen_openapi.py` —
   162 paths / 203 ops (was 110 on 2026-08-29)
 - **Docs:** ADR-040 (tenant cells control plane) through ADR-044 (zero-trust P1
@@ -27,6 +34,15 @@ and this project adheres to
 
 ### Fixed
 
+- **Observability:** Fail-open Sentry setup - a placeholder or malformed DSN
+  logs a warning instead of crashing `api.main` import; `next build` loads
+  `withSentryConfig` from `@sentry/nextjs/config`
+- **API:** Reject synthetic or mock `LLM_API_KEY` values in non-test
+  environments so degraded agent paths report honestly; demo seed clears stale
+  onboarding state
+- **Web:** Redirect stale-cookie sessions to `/session-expired`
+- **Deps:** Override `semver` to patched `6.3.2` and `7.8.6` to clear the ReDoS
+  audit advisory
 - Corrected stale doc stats (110 paths → 162, 39 ADRs → 44) in `AGENTS.md`,
   `docs/README.md`, `docs/DOCUMENTATION-MAP.md`, `docs/API_REFERENCE.md`
 - Fixed case-sensitive doc links (`USAGE-GUIDE.md` → `usage-guide.md`,

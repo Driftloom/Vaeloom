@@ -107,7 +107,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..models.schema import WorkspaceCapability
 from .prompt_compiler import estimate_tokens, quarantine
-from .skill_catalog_service import PROHIBITED_EXTERNAL_DOMAINS, get_catalog_entry
+from .skill_catalog_service import (
+    PROHIBITED_EXTERNAL_DOMAINS,
+    get_catalog_entry,
+    resolve_skill_markdown,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -413,12 +417,11 @@ def parse_skill_pin(message: str) -> tuple[str, str | None, bool]:
 
 
 def _resolve(row: WorkspaceCapability) -> EnabledSkill:
-    """Resolve a row with the same precedence ``routers.agents`` uses at 351-356:
-    the workspace's own config wins, the server catalog fills the gaps."""
+    """Resolve a row with catalog fallback: customized workspace config wins,
+    while omitted or unedited bundled documents inherit the live catalog."""
     config = dict(row.config or {})
     catalog = get_catalog_entry(row.name)
-    workspace_doc = _as_text(config.get("markdown_doc"))
-    markdown_doc = workspace_doc or (catalog.markdown_doc if catalog else "")
+    markdown_doc, is_workspace_authored = resolve_skill_markdown(row.name, config)
     required_scope = _as_text(config.get("required_scope")) or (
         catalog.required_scope if catalog else ""
     )
@@ -427,11 +430,10 @@ def _resolve(row: WorkspaceCapability) -> EnabledSkill:
 
     trust_class = _as_text(config.get("trust_class"))
     if not trust_class:
-        # A workspace-supplied document is workspace-authored even when the row
-        # name matches a catalog slug; claiming core_trusted there would be a
-        # trust label no field supports.
+        # A workspace-authored document stays workspace-attributed even when the row
+        # name matches a catalog slug; unedited bundled copies inherit catalog trust.
         trust_class = (
-            (catalog.trust_class if (catalog and not workspace_doc) else None)
+            (catalog.trust_class if (catalog and not is_workspace_authored) else None)
             or WORKSPACE_AUTHORED_TRUST
         )
 
@@ -447,7 +449,7 @@ def _resolve(row: WorkspaceCapability) -> EnabledSkill:
         triggers=tuple(triggers),
         trust_class=trust_class,
         version=version or "unversioned",
-        source="workspace" if workspace_doc else ("catalog" if catalog else "workspace"),
+        source="workspace" if is_workspace_authored else ("catalog" if catalog else "workspace"),
         capability_id=str(row.id),
     )
 

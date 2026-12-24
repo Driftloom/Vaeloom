@@ -61,6 +61,21 @@ describe('Input, Select, Textarea, FormField validation wiring', () => {
     expect(screen.getByText('We never share it')).not.toBeNull();
   });
 
+  it('Input keeps checkbox wrappers content-sized and text-field wrappers full width', () => {
+    const { rerender } = render(<Input label="Accept terms" type="checkbox" />);
+    const checkbox = screen.getByRole('checkbox') as HTMLInputElement;
+    const checkboxWrapper = checkbox.parentElement as HTMLElement;
+    expect(checkboxWrapper.className).toContain('w-auto');
+    expect(checkboxWrapper.className).not.toContain('w-full');
+    expect(checkbox.className).not.toMatch(/\bw-full\b/);
+
+    rerender(<Input label="Work Email" />);
+    const textInput = screen.getByRole('textbox') as HTMLInputElement;
+    const textWrapper = textInput.parentElement as HTMLElement;
+    expect(textWrapper.className).toContain('w-full');
+    expect(textInput.className).toContain('w-full');
+  });
+
   it('Select reports a typed value and its error', () => {
     const onChange = jest.fn();
     render(

@@ -87,7 +87,17 @@ class TestDocuments:
             f"/api/v1/documents/{doc_id}?workspace_id={ws_id2}",
             headers=headers,
         )
-        assert res.status_code in (403, 404)
+        # 403, exactly -- and *not* the 404 the route's own guard would give.
+        # ``ws_id2`` names no workspace, but it arrives as a **query
+        # parameter**, and ``TenantMiddleware`` answers 403 itself for a
+        # query-supplied workspace it cannot authorize
+        # (``middleware/tenant.py:291``). It falls through only when the
+        # workspace id is the path address, so this request never reaches the
+        # canonical guard's "does this workspace exist?" 404. The refusal is
+        # the isolation either way; the code documents which layer refused.
+        # This assertion used to be ``in (403, 404)``, the loose form AGENTS.md
+        # bans, so it could not tell the two layers apart.
+        assert res.status_code == 403
 
     async def test_list_documents(self, client: AsyncClient):
         headers = await self._auth_header(client)

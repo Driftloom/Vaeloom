@@ -27,6 +27,7 @@ from ..schemas.memory import (
 )
 from ..services.memory_service import MemoryStatusRejected, memory_service
 from ..services.memory_type_packs import MemoryTypeRejected
+from ..workspace_access import authorize_workspace
 
 logger = logging.getLogger(__name__)
 
@@ -62,28 +63,6 @@ def _status_rejected(exc: MemoryStatusRejected) -> HTTPException:
     message echoes the accepted vocabulary so a client can self-correct.
     """
     return HTTPException(status_code=422, detail=str(exc))
-
-
-async def check_user_workspace_access(
-    db: AsyncSession, user_id: str, workspace_id: str | uuid.UUID
-) -> bool:
-    """Validate that the user owns or is an active member of the specified workspace."""
-    try:
-        uid = uuid.UUID(str(user_id))
-        wid = uuid.UUID(str(workspace_id))
-    except (ValueError, TypeError):
-        return False
-    r1 = await db.execute(
-        select(Workspace.id).where(Workspace.id == wid, Workspace.user_id == uid)
-    )
-    if r1.scalar_one_or_none() is not None:
-        return True
-    r2 = await db.execute(
-        select(WorkspaceUser.id).where(
-            WorkspaceUser.workspace_id == wid, WorkspaceUser.user_id == uid
-        )
-    )
-    return r2.scalar_one_or_none() is not None
 
 
 @router.get("", response_model=dict)
@@ -125,12 +104,7 @@ async def list_memories(
             detail="workspace_id is required for memory operations",
         )
     if user_id:
-        has_access = await check_user_workspace_access(db, user_id, target_ws)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, target_ws, user_id)
     memories, total = await memory_service.list_memories(db, query, tenant_id, target_ws)
     return {
         "memories": [MemoryResponse.model_validate(m) for m in memories],
@@ -162,12 +136,7 @@ async def get_agentic_feed(
 
     user_id = current_user.get("sub") or current_user.get("id") or current_user.get("user_id")
     if workspace_id and user_id:
-        has_access = await check_user_workspace_access(db, user_id, workspace_id)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, workspace_id, user_id)
 
     # Fetch memories for workspace
     mem_query = MemoryQuery(workspace_id=workspace_id, status="all", page=page, page_size=page_size)
@@ -290,12 +259,7 @@ async def get_memory_lineage(
         raise HTTPException(status_code=404, detail="Memory not found")
 
     if memory.workspace_id and user_id:
-        has_access = await check_user_workspace_access(db, user_id, memory.workspace_id)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, memory.workspace_id, user_id)
     if workspace_id and str(memory.workspace_id) != str(workspace_id):
         raise HTTPException(
             status_code=403,
@@ -405,8 +369,14 @@ async def create_memory(
         raise HTTPException(status_code=401, detail="Not authenticated")
     user_id = current_user.get("sub") or current_user.get("id") or current_user.get("user_id")
 
-    # Authoritative workspace validation:
+    # Workspace resolution, in order:
     # 1. If auth context workspace_id exists and client DTO specifies a different one -> 403
+    # 2. Else the header's workspace, else the DTO's.
+    # 3. Else fall back to the caller's first owned workspace, then their first
+    #    membership. This is a fallback, not an ownership proof: the request is
+    #    attributed to a workspace the caller can see, and authorize_workspace
+    #    below is what decides they may write to it. A caller with no workspace
+    #    at all gets a 400 -- the only case the message describes.
     if workspace_id and dto.workspace_id and str(dto.workspace_id) != str(workspace_id):
         raise HTTPException(status_code=403, detail="Forbidden: Mismatched workspace ID")
 
@@ -431,15 +401,13 @@ async def create_memory(
     if not target_ws:
         raise HTTPException(
             status_code=400,
-            detail="Workspace ID is required to create a memory. Workspace ownership is mandatory.",
+            detail=(
+                "Workspace ID is required to create a memory, and this account has no "
+                "workspace to fall back to. Create a workspace first, or send X-Workspace-Id."
+            ),
         )
     if user_id:
-        has_access = await check_user_workspace_access(db, user_id, target_ws)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, target_ws, user_id)
 
     target_ws_uuid = uuid.UUID(str(target_ws))
     try:
@@ -482,9 +450,7 @@ async def export_memories(
         raise HTTPException(status_code=400, detail="workspace_id is required for export")
 
     if user_id:
-        has_access = await check_user_workspace_access(db, user_id, target_ws)
-        if not has_access:
-            raise HTTPException(status_code=403, detail="Forbidden: User does not have access to specified workspace")
+        await authorize_workspace(db, target_ws, user_id)
 
     memories = await memory_service.export_memories(
         db, target_ws, tenant_id, include_superseded=include_superseded
@@ -528,9 +494,7 @@ async def import_memories(
         raise HTTPException(status_code=400, detail="workspace_id is required for import")
 
     if user_id:
-        has_access = await check_user_workspace_access(db, user_id, target_ws)
-        if not has_access:
-            raise HTTPException(status_code=403, detail="Forbidden: User does not have access to specified workspace")
+        await authorize_workspace(db, target_ws, user_id)
 
     batch.workspace_id = uuid.UUID(str(target_ws))
     try:
@@ -571,9 +535,7 @@ async def bulk_update_status(
     if not target_ws:
         raise HTTPException(status_code=400, detail="workspace_id is required for bulk operations")
     if user_id:
-        has_access = await check_user_workspace_access(db, user_id, target_ws)
-        if not has_access:
-            raise HTTPException(status_code=403, detail="Forbidden: User does not have access to specified workspace")
+        await authorize_workspace(db, target_ws, user_id)
 
     try:
         updated_ids = await memory_service.bulk_status(
@@ -608,9 +570,7 @@ async def bulk_update_tags(
     if not target_ws:
         raise HTTPException(status_code=400, detail="workspace_id is required for bulk operations")
     if user_id:
-        has_access = await check_user_workspace_access(db, user_id, target_ws)
-        if not has_access:
-            raise HTTPException(status_code=403, detail="Forbidden: User does not have access to specified workspace")
+        await authorize_workspace(db, target_ws, user_id)
 
     updated_ids = await memory_service.bulk_tag(
         db=db,
@@ -642,12 +602,7 @@ async def get_memory(
     if not memory:
         raise HTTPException(status_code=404, detail="Memory not found")
     if memory.workspace_id and user_id:
-        has_access = await check_user_workspace_access(db, user_id, memory.workspace_id)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, memory.workspace_id, user_id)
     if workspace_id and str(memory.workspace_id) != str(workspace_id):
         raise HTTPException(
             status_code=403,
@@ -672,12 +627,7 @@ async def update_memory(
     if not memory:
         raise HTTPException(status_code=404, detail="Memory not found")
     if memory.workspace_id and user_id:
-        has_access = await check_user_workspace_access(db, user_id, memory.workspace_id)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, memory.workspace_id, user_id)
     if workspace_id and str(memory.workspace_id) != str(workspace_id):
         raise HTTPException(
             status_code=403,
@@ -711,12 +661,7 @@ async def delete_memory(
     if not memory:
         raise HTTPException(status_code=404, detail="Memory not found")
     if memory.workspace_id and user_id:
-        has_access = await check_user_workspace_access(db, user_id, memory.workspace_id)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, memory.workspace_id, user_id)
     if workspace_id and str(memory.workspace_id) != str(workspace_id):
         raise HTTPException(
             status_code=403,
@@ -747,12 +692,7 @@ async def supersede_memory(
 
     target_ws = memory.workspace_id or workspace_id
     if target_ws and user_id:
-        has_access = await check_user_workspace_access(db, user_id, str(target_ws))
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, str(target_ws), user_id)
     if workspace_id and str(memory.workspace_id) != str(workspace_id):
         raise HTTPException(
             status_code=403,
@@ -792,12 +732,7 @@ async def get_memory_history(
     if not memory:
         raise HTTPException(status_code=404, detail="Memory not found")
     if memory.workspace_id and user_id:
-        has_access = await check_user_workspace_access(db, user_id, memory.workspace_id)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, memory.workspace_id, user_id)
     if workspace_id and str(memory.workspace_id) != str(workspace_id):
         raise HTTPException(
             status_code=403,
@@ -841,12 +776,7 @@ async def get_memory_chunks(
     if not memory:
         raise HTTPException(status_code=404, detail="Memory not found")
     if memory.workspace_id and user_id:
-        has_access = await check_user_workspace_access(db, user_id, memory.workspace_id)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, memory.workspace_id, user_id)
     if workspace_id and str(memory.workspace_id) != str(workspace_id):
         raise HTTPException(
             status_code=403,
@@ -912,12 +842,7 @@ async def search_memories(
             detail="workspace_id is required for memory operations",
         )
     if user_id:
-        has_access = await check_user_workspace_access(db, user_id, target_ws)
-        if not has_access:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: User does not have access to specified workspace",
-            )
+        await authorize_workspace(db, target_ws, user_id)
     results = await memory_service.search_memories(db, dto, tenant_id, target_ws)
     return [
         MemorySearchResult(memory=MemoryResponse.model_validate(mem), score=score)

@@ -8,12 +8,18 @@ Migration ``0068`` replaces the hard-coded memory taxonomy with a table of
 memory type legal, and which pack does it belong to?". The pack slug and version
 are the whole point of the registry, so they are returned rather than discarded.
 
-The seed lives in the migration, which is PostgreSQL-only DDL and never runs
+The seed lives in the migrations, which are PostgreSQL-only DDL and never run
 against the SQLite test database. Re-declaring the row inside this file would make
 the assertion below tautological, so the fixture instead reads the 24 literals
-*out of the migration source* and inserts them. The chain under test is then
+*out of* migration 0068 and the 9 it added *out of* migration 0079, and inserts
+the concatenation. The chain under test is then
 migration literal -> table row -> ``CAREER_TYPES`` -> literal list pinned by
 ``test_career_types_matches_source_order``, and drift at any link fails here.
+
+The vocabulary is owned by two revisions because it grew in two steps: 0068
+seeded the original 24, and 0079 appended the nine profile sub-domain types
+that production code had been writing without declaring them (audit finding
+P0-1). Both migrations are read here, so the guard spans the pair.
 
 Why half this file executes the migration
 -----------------------------------------
@@ -51,6 +57,7 @@ from sqlalchemy import select
 from api.models.schema import MemoryTypePack
 from api.services.memory_type_packs import (
     CAREER_PACK_SLUG,
+    CAREER_PACK_VERSION,
     CAREER_TYPES,
     MemoryTypeRejected,
     PackMatch,
@@ -70,6 +77,28 @@ _MIGRATION = (
     / "0068_memory_type_packs.py"
 )
 
+# The revision that extended the pack with the nine profile sub-domain types
+# (audit finding P0-1). The vocabulary of the pack is now owned by *three*
+# migrations: 0068 seeded the original 24, 0079 appended the nine that
+# production code had been writing without declaring them, and 0080 appended
+# the three that an alias-aware scan found in the two writers that import the
+# model under a local name. The drift guard therefore reads all three and
+# concatenates them -- the same shape as 0068's own guard, extended across the
+# revisions that now own the vocabulary between them.
+_MIGRATION_0079 = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "alembic"
+    / "versions"
+    / "0079_memory_type_pack_profile_types.py"
+)
+
+_MIGRATION_0080 = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "alembic"
+    / "versions"
+    / "0080_memory_type_pack_ingestion_types.py"
+)
+
 
 def _load_migration_module():
     """Import 0068 itself, to exercise the function that builds the seed payload.
@@ -80,6 +109,30 @@ def _load_migration_module():
     name.
     """
     spec = importlib.util.spec_from_file_location("migration_0068", _MIGRATION)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_migration_0079_module():
+    """Import 0079 itself, the same way 0068 is imported.
+
+    0079 has no DDL of its own -- it extends a data row -- so importing it is
+    side-effect free: the module body only assigns revision strings and
+    constants and defines functions.
+    """
+    spec = importlib.util.spec_from_file_location("migration_0079", _MIGRATION_0079)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_migration_0080_module():
+    """Import 0080 itself, the same way 0068 and 0079 are imported.
+
+    0080 also only extends a data row, so importing it is side-effect free.
+    """
+    spec = importlib.util.spec_from_file_location("migration_0080", _MIGRATION_0080)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -111,15 +164,87 @@ def _migration_seed_types() -> tuple[str, ...]:
     )
 
 
+def _migration_added_types() -> tuple[str, ...]:
+    """Return the ``_ADDED_TYPES`` tuple literal declared in migration 0079.
+
+    Read with :mod:`ast` for the same reason 0068's literal is: the point of the
+    fixture is to seed the database from the migration's *own* declaration, so
+    that a change to the migration and a change to the seed cannot drift apart.
+    """
+    tree = ast.parse(_MIGRATION_0079.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            targets = [node.target]
+            value = node.value
+        elif isinstance(node, ast.Assign):
+            targets = list(node.targets)
+            value = node.value
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == "_ADDED_TYPES" for t in targets):
+            return ast.literal_eval(value)
+    raise AssertionError(
+        f"{_MIGRATION_0079.name} no longer declares _ADDED_TYPES; the seed fixture "
+        "cannot verify the migration it is supposed to be checking"
+    )
+
+
+def _migration_added_types_0080() -> tuple[str, ...]:
+    """Return the ``_ADDED_TYPES`` tuple literal declared in migration 0080.
+
+    Read with :mod:`ast` for the same reason 0079's literal is: the point of the
+    fixture is to seed the database from the migration's *own* declaration, so
+    that a change to the migration and a change to the seed cannot drift apart.
+    """
+    tree = ast.parse(_MIGRATION_0080.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            targets = [node.target]
+            value = node.value
+        elif isinstance(node, ast.Assign):
+            targets = list(node.targets)
+            value = node.value
+        else:
+            continue
+        if any(isinstance(t, ast.Name) and t.id == "_ADDED_TYPES" for t in targets):
+            return ast.literal_eval(value)
+    raise AssertionError(
+        f"{_MIGRATION_0080.name} no longer declares _ADDED_TYPES; the seed fixture "
+        "cannot verify the migration it is supposed to be checking"
+    )
+
+
+def _chain_seed_types() -> tuple[str, ...]:
+    """The vocabulary the migration chain produces: 0068 + 0079 + 0080.
+
+    Append-only, because that is what 0079's and 0080's ``_merge`` do -- they
+    preserve the order of the types already in the pack and add the new ones
+    after them. Concatenating the three literals here reproduces that exactly,
+    so the fixture below seeds the row the chain would actually produce.
+    """
+    return (
+        _migration_seed_types()
+        + _migration_added_types()
+        + _migration_added_types_0080()
+    )
+
+
 @pytest.fixture
 async def seeded_packs(db_session):
-    """Materialise the migration's own seed row inside the test database.
+    """Materialise the migration chain's own seed row inside the test database.
 
     Replaces any row ``conftest`` already seeded. The whole point of this
     fixture is the migration-literal -> table-row link, so it must insert the
-    types parsed out of ``0068`` rather than reuse the constant the rest of the
-    suite gets; a delete-then-insert keeps that link honest while leaving the
-    database in the state a migrated deployment is in.
+    types parsed out of ``0068``, ``0079`` and ``0080`` rather than reuse the
+    constant the rest of the suite gets; a delete-then-insert keeps that link
+    honest while leaving the database in the state a migrated deployment is in.
+
+    The version is the chain's current revision -- 0068 seeded revision 1, 0079
+    bumped it to 2 when it appended the nine profile sub-domain types, and 0080
+    bumped it to 3 when it appended the three ingestion and entity-kind types. A
+    row claiming an older revision while carrying a newer vocabulary would be a
+    false provenance claim, and the version is what every memory written
+    against this row records as ``type_pack_version``.
     """
     existing = (
         await db_session.execute(
@@ -132,9 +257,9 @@ async def seeded_packs(db_session):
     db_session.add(
         MemoryTypePack(
             slug=CAREER_PACK_SLUG,
-            version=1,
+            version=CAREER_PACK_VERSION,
             label="Career",
-            types=list(_migration_seed_types()),
+            types=list(_chain_seed_types()),
             is_active=True,
         )
     )
@@ -142,8 +267,9 @@ async def seeded_packs(db_session):
     return db_session
 
 
-def test_career_types_has_exactly_24():
-    assert len(CAREER_TYPES) == 24
+def test_career_types_has_exactly_36():
+    """36: the pack's original 24, plus 0079's nine, plus 0080's three."""
+    assert len(CAREER_TYPES) == 36
 
 
 def test_career_types_matches_source_order():
@@ -152,7 +278,26 @@ def test_career_types_matches_source_order():
         "profile", "document", "career", "episodic", "preference", "working", "note", "fact",
         "project", "skill", "organization", "relationship", "event", "insight", "goal", "feedback",
         "decision", "knowledge", "reference", "contact", "financial", "health", "learning", "workflow",
+        "education", "skill_profile", "career_history", "social_links",
+        "eeo_vault", "agent_directives", "company_blacklist", "screening_questions",
+        "person",
+        "document_chunk", "tool", "language",
     )
+
+
+def test_career_types_is_the_chain_literal_plus_the_added_types():
+    """The constant is the three migrations' literals, in order.
+
+    This is the link that makes ``CAREER_TYPES`` a *derived* fact rather than a
+    second hand-maintained list: 0068 owns the first 24, 0079 owns the nine it
+    appended, 0080 owns the three it appended, and the constant is their
+    concatenation. A change to any of the three migrations that is not
+    mirrored in the constant fails here.
+    """
+    assert _chain_seed_types() == CAREER_TYPES
+    assert len(_migration_seed_types()) == 24
+    assert len(_migration_added_types()) == 9
+    assert len(_migration_added_types_0080()) == 3
 
 
 async def test_seeded_career_pack_matches_constant(seeded_packs):
@@ -164,7 +309,7 @@ async def test_seeded_career_pack_matches_constant(seeded_packs):
     ).scalars().all()
     assert len(packs) == 1
     assert tuple(packs[0].types) == CAREER_TYPES
-    assert packs[0].version == 1
+    assert packs[0].version == CAREER_PACK_VERSION
     assert packs[0].is_active is True
 
     # The literal PostgreSQL actually receives, not just the Python constant.
@@ -174,8 +319,42 @@ async def test_seeded_career_pack_matches_constant(seeded_packs):
     # seven other assertions in this module passed while the seed would have
     # failed at deploy. The `''` -> `'` step undoes the SQL string-literal
     # escaping `_type_list_sql` applies to the payload it embeds.
+    #
+    # 0068's own payload is the *original* 24, because 0068 is the revision that
+    # declared them; 0079 and 0080 extend the row afterwards. So the rendering
+    # check stays against 0068's literal, and the merge is checked separately
+    # below.
     payload = _load_migration_module()._type_list_sql().replace("''", "'")
-    assert tuple(json.loads(payload)) == CAREER_TYPES
+    assert tuple(json.loads(payload)) == _migration_seed_types()
+    assert len(json.loads(payload)) == 24
+
+
+async def test_seeded_career_pack_is_the_chain_merge(seeded_packs):
+    """The pack row carries what the chain produces: 24 + 9 + 3.
+
+    Neither 0079 nor 0080 overwrites the row -- they *merge* into it,
+    preserving anything an operator added by hand and the order of the types
+    already there. Replaying those merges against 0068's literal has to
+    reproduce the chain's vocabulary exactly, or the fixture above is seeding a
+    database no deployment would ever have.
+    """
+    after_0079 = _load_migration_0079_module()._merge(list(_migration_seed_types()))
+    merged = _load_migration_0080_module()._merge(list(after_0079))
+    assert tuple(merged) == CAREER_TYPES
+
+    # Each merge is idempotent on its own: a second run changes nothing.
+    assert _load_migration_0079_module()._merge(list(after_0079)) == after_0079
+    assert _load_migration_0080_module()._merge(list(merged)) == merged
+
+    # An operator's own type survives both merges, and keeps its position.
+    with_extra = _load_migration_0079_module()._merge(
+        [*_migration_seed_types(), "operator_type"]
+    )
+    assert "operator_type" in with_extra
+    assert with_extra.index("operator_type") == len(_migration_seed_types())
+    after_0080 = _load_migration_0080_module()._merge(list(with_extra))
+    assert "operator_type" in after_0080
+    assert after_0080.index("operator_type") == len(_migration_seed_types())
 
 
 async def test_validate_accepts_every_career_type(seeded_packs):
@@ -187,7 +366,9 @@ async def test_validate_accepts_every_career_type(seeded_packs):
     and each value reports the slug/version the caller is about to persist.
     """
     for t in CAREER_TYPES:
-        assert await validate_memory_type(seeded_packs, t) == PackMatch(CAREER_PACK_SLUG, 1)
+        assert await validate_memory_type(seeded_packs, t) == PackMatch(
+            CAREER_PACK_SLUG, CAREER_PACK_VERSION
+        )
 
 
 async def test_validate_rejects_unknown_type_naming_the_pack(seeded_packs):
@@ -199,10 +380,31 @@ async def test_validate_rejects_unknown_type_naming_the_pack(seeded_packs):
 
 
 async def test_validate_rejects_type_from_a_different_pack(seeded_packs):
-    """Review Focus #5: a type valid elsewhere must be rejected here."""
+    """Review Focus #5: a type valid elsewhere must be rejected here.
+
+    The value used to be ``"person"``, which the pack did not declare until
+    migration 0079 added it. It is now a member, so it can no longer stand for
+    "a type from another pack" -- a guard whose negative control has quietly
+    become a positive case is worse than no control at all, because it passes
+    for the wrong reason. ``"medical_record"`` is used instead: it is in no
+    pack, and it is the kind of name a second domain would contribute.
+    """
     with pytest.raises(ValueError) as exc:
-        await validate_memory_type(seeded_packs, "person")
+        await validate_memory_type(seeded_packs, "medical_record")
     assert "career" in str(exc.value)
+
+
+async def test_person_is_a_pack_member_now(seeded_packs):
+    """The negative control's replacement, asserted as a positive case.
+
+    ``person`` is the memory agent's own entity type. It was written to
+    ``memories.type`` for months without any pack declaring it (audit finding
+    P0-1); migration 0079 made it a member. This asserts that explicitly, so a
+    future change that drops it fails *here* with a clear message rather than
+    as an unexplained failure in the memory agent's own tests.
+    """
+    match = await validate_memory_type(seeded_packs, "person")
+    assert match == PackMatch(CAREER_PACK_SLUG, CAREER_PACK_VERSION)
 
 
 async def test_inactive_pack_types_are_not_valid(seeded_packs):
@@ -279,7 +481,7 @@ async def test_unreadable_registry_stays_at_debug(seeded_packs, caplog, monkeypa
         # An unreadable registry must still not break memory creation.
         assert await valid_types(seeded_packs) == set(CAREER_TYPES)
         assert await validate_memory_type(seeded_packs, "insight") == PackMatch(
-            CAREER_PACK_SLUG, 1
+            CAREER_PACK_SLUG, CAREER_PACK_VERSION
         )
         with pytest.raises(ValueError):
             await validate_memory_type(seeded_packs, "not_a_type")
@@ -413,7 +615,7 @@ async def test_create_memory_records_pack_provenance(db_session):
         workspace_id=str(uuid.uuid4()),
     )
     assert mem.type_pack_slug == CAREER_PACK_SLUG
-    assert mem.type_pack_version == 1
+    assert mem.type_pack_version == CAREER_PACK_VERSION
 
 
 async def test_create_memory_takes_provenance_from_the_second_pack(seeded_packs):
@@ -448,13 +650,23 @@ async def test_create_memory_takes_provenance_from_the_second_pack(seeded_packs)
     assert mem.type_pack_version == 3
 
 
-def test_enterprise_memory_types_is_still_the_same_sixteen():
-    """Pack-derived, but it must reproduce the literal 16 exactly.
+def test_enterprise_memory_types_is_still_the_same_twenty_eight():
+    """Pack-derived, but it must reproduce the literal 28 exactly.
 
     The constants are now computed from ``CAREER_TYPES`` so they cannot drift
     from the registry. Deriving them is only safe if the derivation is *equal* to
     what the hard-coded set said, and that equality is exactly what this asserts
     -- set equality, not a count, so a rename that kept the cardinality fails.
+
+    The set grew from 16 to 25 on 2026-12-07 (audit finding P0-1): nine profile
+    sub-domain types -- ``education``, ``skill_profile``, ``career_history``,
+    ``social_links``, ``eeo_vault``, ``agent_directives``, ``company_blacklist``,
+    ``screening_questions`` and ``person`` -- were being written to
+    ``memories.type`` by production code for months without any pack declaring
+    them. It grew to 28 on 2026-12-08, when the three types the alias-aware
+    scan found joined them (``document_chunk``, ``tool``, ``language``). They
+    are additive expand-contract members now, so the partition below still tiles
+    the pack exactly.
     """
     from api.schemas.memory import CANONICAL_6, ENTERPRISE_MEMORY_TYPES
 
@@ -462,8 +674,12 @@ def test_enterprise_memory_types_is_still_the_same_sixteen():
         "project", "skill", "organization", "relationship", "event", "insight",
         "goal", "feedback", "decision", "knowledge", "reference", "contact",
         "financial", "health", "learning", "workflow",
+        "education", "skill_profile", "career_history", "social_links",
+        "eeo_vault", "agent_directives", "company_blacklist",
+        "screening_questions", "person",
+        "document_chunk", "tool", "language",
     } == ENTERPRISE_MEMORY_TYPES
-    assert len(ENTERPRISE_MEMORY_TYPES) == 16
+    assert len(ENTERPRISE_MEMORY_TYPES) == 28
     assert {
         "profile", "document", "career", "episodic", "preference", "working",
     } == CANONICAL_6
@@ -504,7 +720,7 @@ async def test_malformed_registry_result_degrades_instead_of_raising(seeded_pack
 
     assert await mod.valid_types(seeded_packs) == set(CAREER_TYPES)
     assert await validate_memory_type(seeded_packs, "insight") == PackMatch(
-        CAREER_PACK_SLUG, 1
+        CAREER_PACK_SLUG, CAREER_PACK_VERSION
     )
     with pytest.raises(ValueError):
         await validate_memory_type(seeded_packs, "not_a_type")
@@ -544,7 +760,7 @@ async def test_update_memory_rejects_unknown_type(db_session):
     # Provenance follows the type: a row whose type moved to another pack
     # revision must not keep the previous revision stamped on it.
     assert updated.type_pack_slug == CAREER_PACK_SLUG
-    assert updated.type_pack_version == 1
+    assert updated.type_pack_version == CAREER_PACK_VERSION
 
 
 async def test_update_memory_that_does_not_set_type_is_not_revalidated(db_session):
@@ -668,7 +884,7 @@ async def test_same_type_supersede_carries_the_predecessors_pack(db_session):
         workspace_id=ws,
     )
     assert original.type_pack_slug == CAREER_PACK_SLUG
-    assert original.type_pack_version == 1
+    assert original.type_pack_version == CAREER_PACK_VERSION
 
     successor = await svc.supersede_memory(
         db_session,
@@ -683,7 +899,7 @@ async def test_same_type_supersede_carries_the_predecessors_pack(db_session):
         "an unchanged type must carry the predecessor's pack forward; blanking it "
         "makes the successor unattributable"
     )
-    assert successor.type_pack_version == 1
+    assert successor.type_pack_version == CAREER_PACK_VERSION
 
 
 async def test_same_type_supersede_with_an_explicitly_restated_type(db_session):
@@ -714,7 +930,7 @@ async def test_same_type_supersede_with_an_explicitly_restated_type(db_session):
     )
 
     assert successor.type_pack_slug == CAREER_PACK_SLUG
-    assert successor.type_pack_version == 1
+    assert successor.type_pack_version == CAREER_PACK_VERSION
 
 
 async def test_remapped_supersede_takes_the_new_packs_provenance(seeded_packs, db_session):
@@ -837,7 +1053,7 @@ async def test_update_ledger_row_names_the_authorising_pack(db_session):
     assert len(rows) == 1, "a type remap must produce exactly one ledger row"
     assert rows[0].metadata_ == {
         "type_pack_slug": CAREER_PACK_SLUG,
-        "type_pack_version": 1,
+        "type_pack_version": CAREER_PACK_VERSION,
     }, (
         "the ledger must name the pack and revision that authorised the remap; "
         f"got {rows[0].metadata_!r}"
@@ -880,7 +1096,7 @@ async def test_supersede_ledger_row_names_the_authorising_pack(db_session):
     assert len(rows) == 1
     assert rows[0].metadata_ == {
         "type_pack_slug": CAREER_PACK_SLUG,
-        "type_pack_version": 1,
+        "type_pack_version": CAREER_PACK_VERSION,
     }
 
 
@@ -1010,13 +1226,13 @@ async def test_taxonomy_version_follows_the_matching_pack(seeded_packs):
 async def test_pack_match_carries_the_vocabulary_it_matched(seeded_packs):
     """`PackMatch.types` is what makes the derivation above possible.
 
-    Identity stays (slug, version) -- `PackMatch(CAREER_PACK_SLUG, 1)` must keep
-    equalling a real career match, which is why `types` is excluded from
+    Identity stays (slug, version) -- a real career match must keep equalling
+    the match the write path returns, which is why `types` is excluded from
     comparison -- while the vocabulary rides along for callers that need to ask
     whether a value is part of *this* pack's additive remainder.
     """
     match = await validate_memory_type(seeded_packs, "insight")
-    assert match == PackMatch(CAREER_PACK_SLUG, 1)
+    assert match == PackMatch(CAREER_PACK_SLUG, CAREER_PACK_VERSION)
     assert match.types == frozenset(CAREER_TYPES)
     assert "insight" in match.enterprise_types
     assert "profile" not in match.enterprise_types
@@ -1228,6 +1444,11 @@ def test_emits_seed_statement_with_matching_arity():
 
     columns = insert[insert.index("(") + 1 : insert.index(")", insert.index("("))].split(", ")
     assert len(items) == len(columns) == 5, f"arity mismatch: {columns!r} <- {items!r}"
+    # 0068's own revision. The chain bumps the row to 2 in 0079, which is the
+    # revision that *also* extends the vocabulary -- so a row claiming revision 2
+    # while carrying revision 1's 24 types would be a false provenance claim on
+    # every row written against it. The seed has to name the revision whose
+    # vocabulary it carries.
     assert items[:3] == ["'career'", "1", "'Career'"]
     assert items[4] == "true"
 
@@ -1236,9 +1457,12 @@ def test_emits_seed_statement_with_matching_arity():
     assert columns[3] == "types"
     assert items[3] == f"'{payload}'::jsonb", "the payload must be one quoted JSONB literal"
 
-    # And that literal is a JSON document of exactly the pack, in order.
+    # And that literal is a JSON document of exactly the pack 0068 seeds, in
+    # order. Not `CAREER_TYPES`: 0068 owns the *original* 24, and 0079 extends
+    # the row afterwards. Comparing against the current constant would fail on
+    # the nine types 0068 correctly does not know about.
     json_blob = items[3][1 : items[3].index("'::jsonb")]
-    assert tuple(json.loads(json_blob.replace("''", "'"))) == CAREER_TYPES
+    assert tuple(json.loads(json_blob.replace("''", "'"))) == _migration_seed_types()
     assert len(json.loads(json_blob.replace("''", "'"))) == 24
 
 
@@ -1298,7 +1522,13 @@ def test_downgrade_restores_the_check_constraint_from_0027():
     assert tuple(re.findall(r"'([a-z_]+)'", restored)) == original, (
         "the restored CHECK must be 0027's literal set, in 0027's order"
     )
-    assert original == CAREER_TYPES
+    # 0027 froze the original 24; 0068 inherited them; 0079 added nine more to
+    # the *pack*. The constraint that comes back on downgrade is the one that was
+    # in force at 0027, so it must match 0068's seed literal -- not the current
+    # `CAREER_TYPES`, which now carries the nine types 0079 introduced and which
+    # a 0027-era CHECK has no knowledge of.
+    assert original == _migration_seed_types()
+    assert len(original) == 24
 
     add = next(i for i, s in enumerate(flat) if "ADD CONSTRAINT ck_memories_type_valid" in s)
     drop_cols = next(i for i, s in enumerate(flat) if "DROP COLUMN IF EXISTS type_pack_version" in s)
@@ -1313,14 +1543,20 @@ def test_downgrade_check_constraint_sql_semantics():
     """Verify the restored CHECK constraint syntax and membership boundary.
 
     Proves that the CHECK predicate restored by downgrade() enforces the exact
-    membership boundary: all 24 canonical career types evaluate to valid, while any
-    unregistered type (such as one valid only under a second domain pack) is rejected.
+    membership boundary: all 24 types 0068's pack carried evaluate to valid,
+    while any unregistered type (such as one valid only under a second domain
+    pack) is rejected.
     """
     mod = _load_migration_module()
     check_sql = mod._CHECK_SQL
     assert "CHECK (type IN (" in check_sql
     types_in_sql = tuple(re.findall(r"'([a-z_]+)'", check_sql))
-    assert types_in_sql == CAREER_TYPES
+    # The constraint is 0068's own -- the vocabulary the pack carried when this
+    # revision was written. The nine types 0079 later added to the *pack* are
+    # deliberately not here: this CHECK is the one that existed before the
+    # registry did, and it comes back on downgrade.
+    assert types_in_sql == _migration_seed_types()
+    assert len(types_in_sql) == 24
 
     non_career_candidates = ("custom_type", "finance_v2", "medical_record", "unregistered")
     for bad_type in non_career_candidates:

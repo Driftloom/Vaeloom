@@ -7,7 +7,7 @@ was executed against PostgreSQL 16.
 
 Skipped unless `VAELOOM_TEST_PG_URL` is set. In CI it should point at a
 disposable `pgvector/pgvector:pg16` container with the Supabase-compatible roles
-created; see `EXECUTION-LOG.md` for the recipe.
+created; see `docs/plans/archive/EXECUTION-LOG.md` for the recipe.
 
 The assertions are deliberately about the *end state* rather than about which
 migration did the work. Several tables have been given RLS by more than one

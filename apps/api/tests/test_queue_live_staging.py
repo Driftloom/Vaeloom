@@ -14,6 +14,8 @@ import uuid
 
 import pytest
 
+pytestmark = pytest.mark.staging
+
 
 def _staging_redis_url() -> str | None:
     explicit = os.environ.get("STAGING_REDIS_URL")

@@ -20,7 +20,7 @@ which is what makes the reflection testable at all.
 Skipped unless `VAELOOM_TEST_PG_URL` is set, so the SQLite suite never gains a
 dependency on a running database. The target must have the `vector` extension and
 the `service_role` / `authenticated` / `vaeloom_app` roles, because 0057 also
-creates an RLS policy; see `EXECUTION-LOG.md` for the container recipe.
+creates an RLS policy; see `docs/plans/archive/EXECUTION-LOG.md` for the container recipe.
 """
 
 import importlib.util

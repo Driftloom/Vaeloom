@@ -58,11 +58,17 @@ class _PlaywrightManager:
                     from playwright.async_api import async_playwright
 
                     self._playwright = await async_playwright().start()
-                    self._browser = await self._playwright.chromium.launch(headless=True)
+                    self._browser = await self._playwright.chromium.launch(
+                        headless=True,
+                        args=["--disable-dev-shm-usage"],
+                    )
                 page = await self._browser.new_page()
                 try:
-                    await page.set_content(html, wait_until="load")
-                    return await page.pdf(format="A4", print_background=True)
+                    await page.set_content(html, wait_until="load", timeout=15000)
+                    return await asyncio.wait_for(
+                        page.pdf(format="A4", print_background=True),
+                        timeout=30.0,
+                    )
                 finally:
                     await page.close()
             except Exception as e:  # noqa: BLE001 - convert low-level errors
@@ -107,7 +113,10 @@ class _PlaywrightManager:
                     from playwright.async_api import async_playwright
 
                     self._playwright = await async_playwright().start()
-                    self._browser = await self._playwright.chromium.launch(headless=True)
+                    self._browser = await self._playwright.chromium.launch(
+                        headless=True,
+                        args=["--disable-dev-shm-usage"],
+                    )
                 context = await self._browser.new_context()
                 try:
                     if route_guard is not None:

@@ -80,10 +80,10 @@ const documentedRateLimits = [
 ];
 
 const sdkItems = [
-  { name: 'TypeScript SDK', version: '2.4.1', npm: 'npm install @vaeloom/sdk' },
-  { name: 'Python SDK', version: '1.8.0', pip: 'pip install vaeloom-sdk' },
-  { name: 'Go SDK', version: '0.9.2', go: 'go get github.com/vaeloom/go-sdk' },
-  { name: 'REST API', version: 'v2', doc: '/api/v2/docs' },
+  { name: 'TypeScript SDK (workspace)', version: '0.1.0', cmd: 'sdk/typescript (@vaeloom/sdk)' },
+  { name: 'Python SDK (workspace)', version: '0.1.0', cmd: 'sdk/python (vaeloom-sdk)' },
+  { name: 'OpenAPI 3.1 Swagger', version: '1.0', doc: `${API_BASE}/docs` },
+  { name: 'ReDoc Reference', version: '1.0', doc: `${API_BASE}/redoc` },
 ];
 
 const API_DOCS_BASE = `${API_BASE}${API_PREFIX}/docs`;
@@ -561,7 +561,7 @@ function DeveloperContent() {
                   <p className="text-xs text-text-muted font-mono">v{sdk.version}</p>
                 </div>
                 <code className="text-xs font-mono text-primary bg-surface px-2 py-1 rounded">
-                  {sdk.npm || sdk.pip || sdk.go || sdk.doc}
+                  {sdk.cmd || sdk.doc}
                 </code>
               </div>
             ))}

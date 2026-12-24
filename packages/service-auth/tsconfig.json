@@ -1,6 +1,12 @@
 {
-  "extends": "@vaeloom/tsconfig/nestjs.json",
+  "extends": "@vaeloom/tsconfig/base.json",
   "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "noPropertyAccessFromIndexSignature": false,
     "outDir": "./dist",
     "rootDir": "./src"
   },

@@ -9,8 +9,6 @@ and applications.
   module resolution.
 - `nextjs.json`: Next.js application TypeScript settings (JSX preserve,
   plugins).
-- `nestjs.json`: Node/NestJS backend TypeScript settings (decorators, metadata,
-  `Node16` module resolution with CommonJS output).
 
 ## Usage
 

@@ -92,6 +92,14 @@ class TestFinal01ResumeIsolation:
     async def test_generate_foreign_resume_forbidden(
         self, client: AsyncClient, db_session: AsyncSession
     ):
+        """A caller who is not a member of the resume's workspace is refused.
+
+        The status is 403. The old router-local guard answered 404 for
+        "not a member"; the canonical workspace-access decision (audit
+        decision D2) answers 403 for "authenticated but not permitted" and
+        404 for "no such resource". The two sibling tests above already
+        expected 403, so this one was the odd one out.
+        """
         ha = await _signup(client, "final-rf@test.com")
         hb = await _signup(client, "final-rg@test.com")
         ws_a = await _make_workspace(client, ha, "A ws")
@@ -101,7 +109,7 @@ class TestFinal01ResumeIsolation:
             json={"variant_type": "tailored"},
             headers=hb,
         )
-        assert res.status_code == 404, res.text
+        assert res.status_code == 403, res.text
 
     async def test_generate_own_resume_allowed(
         self, client: AsyncClient, db_session: AsyncSession
