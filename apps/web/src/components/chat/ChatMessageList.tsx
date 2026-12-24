@@ -46,7 +46,11 @@ export function ChatMessageList({
   scrollToNewest,
 }: ChatMessageListProps): React.JSX.Element {
   if (messages.length === 0) {
-    return <div role="status">{emptyState}</div>;
+    return (
+      <div role="status" className="min-h-0 flex-1 overflow-y-auto scroll-contain">
+        {emptyState}
+      </div>
+    );
   }
 
   const last = messages[messages.length - 1];

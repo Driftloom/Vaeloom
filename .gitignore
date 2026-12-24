@@ -468,6 +468,10 @@ scratch_audit/
 # Committing them publishes those identifiers, and 13 of them carry a real
 # personal email address.
 scripts/capture_*.py
+# Exception: the showcase screenshot script uses only the public seeded demo
+# account (visible in README), no personal ids -- keep it tracked so the
+# docs/screenshots rerun pattern in docs/showcase-deploy.md is reproducible.
+!scripts/capture_screenshots.py
 scripts/seed_*.py
 scripts/inspect_*.py
 scripts/diagnose_*.py

@@ -22,8 +22,9 @@ mem = client.create_memory({"title": "Q4 notes", "type": "note"})
 hits = client.search_memories(MemoryQuery(query="Q4", limit=5))
 ```
 
-Default `base_url` is `https://api.vaeloom.dev`. All methods are blocking
-(`def`, not `async def`).
+Default `base_url` is `http://localhost:8000` (local API; no hosted API
+deployment is included in this repository). All methods are blocking (`def`, not
+`async def`).
 
 ## API
 

@@ -1,4 +1,9 @@
 name: Accessibility Audit
+# Scope: public pages (/, /login, /signup) via testing/accessibility.
+# Authenticated workspace-page coverage (12 core routes, both themes) is the
+# PR gate in apps/web/e2e/quality.spec.ts (ci-frontend.yml); this workflow
+# does not duplicate it. Workspace routes here run only when
+# A11Y_WORKSPACE_ID is provided to the script.
 
 on:
   push:

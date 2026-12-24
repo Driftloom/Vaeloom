@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-
-const PROTECTED_PREFIXES = ['/workspace'];
+import { isProtectedPath } from '@/lib/protected-routes';
 
 /**
  * Lightweight client-side expiration check for UX routing only.
@@ -30,13 +29,26 @@ function isTokenValid(token: string | undefined): boolean {
   }
 }
 
+function parseOrigin(rawUrl: string | undefined): string {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token =
     request.cookies.get('vaeloom_at')?.value || request.cookies.get('vaeloom.accessToken')?.value;
 
   const isAuthenticated = isTokenValid(token);
-  const isProtected = PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
+  const isProtected = isProtectedPath(pathname);
 
   // If user arrives on /session-expired, clear session cookies cleanly and do not redirect
   if (pathname === '/session-expired') {
@@ -92,6 +104,17 @@ export function middleware(request: NextRequest) {
     request.nextUrl.hostname === 'localhost' ||
     request.nextUrl.hostname === '127.0.0.1';
 
+  // A separately deployed API origin (NEXT_PUBLIC_API_URL) or Sentry ingest
+  // origin must be admitted to connect-src or the browser silently blocks requests.
+  // Parse defensively: a malformed env value must never widen the policy to a wildcard.
+  const apiOrigin = parseOrigin(process.env['NEXT_PUBLIC_API_URL']);
+  const sentryOrigin = parseOrigin(
+    process.env['NEXT_PUBLIC_SENTRY_DSN'] || process.env['SENTRY_DSN'],
+  );
+  const extraConnectOrigins = Array.from(new Set([apiOrigin, sentryOrigin].filter(Boolean)))
+    .map((origin) => ` ${origin}`)
+    .join('');
+
   // Production enables a script ONLY via the per-request nonce ('strict-dynamic'
   // lets the bundler load its own chunked scripts transitively). Dev keeps
   // 'unsafe-inline' + 'unsafe-eval' for the Next HMR runtime and is exercised
@@ -108,7 +131,7 @@ export function middleware(request: NextRequest) {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com",
     "img-src 'self' data: blob: https://vaeloom.app https://*.supabase.co https://*.googleusercontent.com https://*.githubusercontent.com https://*.slack.com",
-    `connect-src 'self' https://*.supabase.co https://accounts.google.com https://*.algolia.net https://*.algolianet.com https://analytics.vaeloom.app https://vaeloom.app${
+    `connect-src 'self' https://*.supabase.co https://accounts.google.com https://*.algolia.net https://*.algolianet.com https://analytics.vaeloom.app https://vaeloom.app${extraConnectOrigins}${
       allowLocalApi
         ? ' http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8000 ws://127.0.0.1:8000'
         : ''

@@ -9,7 +9,7 @@ class VaeloomClient:
         self,
         api_key: Optional[str] = None,
         access_token: Optional[str] = None,
-        base_url: str = "https://api.vaeloom.dev",
+        base_url: str = "http://localhost:8000",
         tenant_id: Optional[str] = None,
         timeout: int = 30,
     ):

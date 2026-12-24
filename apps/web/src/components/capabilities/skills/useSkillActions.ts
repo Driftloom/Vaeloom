@@ -97,11 +97,12 @@ export function useSkillActions({
           version: row.item.version ?? '1.0.0',
           author: row.item.author ?? 'Catalog',
           type: row.item.source,
-          // `markdown_doc` is the key the runtime reads (`skill_injection.py`
-          // build_skill_directive) and the only one `GET /capabilities` returns.
-          // Writing `doc` here leaves the skill inert: it is never injected.
+          // Bundled catalog skills inherit live instructions dynamically on read
+          // until explicitly edited via `saveDoc()`, so omit `markdown_doc` on
+          // bundled installs. Unbundled skills still persist `markdown_doc`
+          // (the key `skill_injection.py` reads; never the `doc` alias).
           config: {
-            markdown_doc: row.item.markdownDoc,
+            ...(!row.bundled && row.item.markdownDoc ? { markdown_doc: row.item.markdownDoc } : {}),
             tags: row.item.tags,
             autonomy: row.item.autonomy,
             ...(row.item.requiredScope ? { required_scope: row.item.requiredScope } : {}),

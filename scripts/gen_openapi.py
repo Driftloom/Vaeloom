@@ -15,14 +15,35 @@ os.environ.setdefault("ENCRYPTION_KEY", "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg
 os.environ.setdefault("DATABASE__URL", "sqlite+aiosqlite:///./dev.db")
 os.environ.setdefault("LLM_API_KEY", "mock-key")
 os.environ.setdefault("OTEL_SDK_DISABLED", "true")
+# Enterprise routers (SCIM, admin console, IAM, billing, ...) are mounted only
+# when this flag is on. The committed spec is the whole public surface, not the
+# MVP subset, so generation enables them explicitly.
+os.environ.setdefault("ENTERPRISE_ROUTES_ENABLED", "1")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
 
 from api.main import app
-from api.middleware.auth import PUBLIC_PATHS, PUBLIC_PREFIXES
+from api.middleware.auth import PUBLIC_PATHS, PUBLIC_PREFIXES, PUBLIC_PREFIX_EXCEPTIONS
 
 spec = app.openapi()
+
+# The spec is a contract, so a silently skipped router is a failure, not a
+# smaller document. ``_safe_include`` in main.py catches import/boot errors and
+# logs them; without this check the generator would publish a spec that is
+# missing an entire enterprise surface.
+REQUIRED_ENTERPRISE_PATHS = {
+    "/scim/tokens",
+    "/scim/v2/Users",
+    "/admin/tenants",
+}
+_missing = REQUIRED_ENTERPRISE_PATHS - set(spec.get("paths", {}))
+if _missing:
+    raise SystemExit(
+        "OpenAPI is missing required enterprise paths: "
+        + ", ".join(sorted(_missing))
+        + ". Check ENTERPRISE_ROUTES_ENABLED and router boot warnings."
+    )
 
 # ── Contract hardening (spec-only; no runtime change) ─────────────────────
 # 1. Bearer JWT security scheme. Auth is enforced by custom middleware
@@ -107,6 +128,9 @@ RATE_LIMIT_429_RESPONSE = {
 }
 
 def is_public_endpoint(p: str) -> bool:
+    # An exact-path exception under a public prefix is authenticated.
+    if p in PUBLIC_PREFIX_EXCEPTIONS:
+        return False
     norm = p.rstrip("/") or "/"
     if p in PUBLIC_PATHS or norm in PUBLIC_PATHS:
         return True

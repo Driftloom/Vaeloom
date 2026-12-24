@@ -173,7 +173,9 @@ class TestMarketplace:
         )
         assert exec_res.status_code == 200
         exec_data = exec_res.json()
-        assert exec_data["status"] == "success"
+        # FM-11: this seeded listing has no webhook/Composio handler, so the
+        # action is recorded as not_executed -- never fabricated success.
+        assert exec_data["status"] == "not_executed"
         assert exec_data["action"] == "sync_notifications"
         assert exec_data["result"]["configured"] is True
 

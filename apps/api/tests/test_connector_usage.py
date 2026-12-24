@@ -52,4 +52,11 @@ class TestConnectorUsage:
         )
         cid = created.json()["id"]
         assert (await client.get(f"/api/v1/connectors/{cid}/usage", headers=hb)).status_code == 404
-        assert (await client.get(f"/api/v1/connectors/{cid}/usage")).status_code in (401, 403)
+        # 401, exactly. An anonymous GET carries no credentials at all, so the
+        # authentication middleware answers 401 "unauthenticated" before the
+        # route -- and therefore before the canonical workspace guard -- is
+        # reached. This assertion used to be ``in (401, 403)``, the loose
+        # form AGENTS.md bans: it passes whether the request was rejected for
+        # lacking credentials or for lacking permission, so it cannot tell
+        # the two apart.
+        assert (await client.get(f"/api/v1/connectors/{cid}/usage")).status_code == 401

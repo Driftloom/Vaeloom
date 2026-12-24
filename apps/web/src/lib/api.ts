@@ -514,6 +514,9 @@ export const api = {
       password: body.password,
       display_name: body.displayName,
       terms_accepted: body.termsAccepted ?? true,
+      // Present only when the signup came from a workspace invitation link.
+      // The server decides whether the token is valid.
+      invitation_token: body.invitationToken,
     };
     return request<AuthResponse>('/auth/signup', { method: 'POST', body: JSON.stringify(payload) });
   },

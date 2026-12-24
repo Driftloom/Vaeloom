@@ -225,6 +225,13 @@ class EventService:
                     "payload": event.payload if isinstance(event.payload, dict) else {},
                 },
                 workspace_id=event.workspace_id,
+                # The tenant has to travel with the row. 0077 scopes
+                # `outbox_events` to the tenant, so an outbox row written
+                # without one is invisible to the app role -- the event would
+                # be published and then be unclaimable by the relay. The
+                # resolved tenant is already on the event itself; the outbox
+                # row mirrors the event, so it mirrors the event's tenant too.
+                tenant_id=resolved_tenant_id,
             )
         except Exception:
             pass  # outbox mirror must never break the primary write

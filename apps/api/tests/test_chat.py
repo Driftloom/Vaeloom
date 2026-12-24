@@ -38,7 +38,13 @@ class TestChat:
             json={"message": "hello"},
             headers=headers_b,
         )
-        assert denied.status_code == 404, denied.text
+        # 403, exactly. The workspace id is a path segment, so TenantMiddleware
+        # deliberately falls through and lets the route decide (it must not
+        # answer "no such workspace" for a path-addressed resource). The route
+        # then calls the canonical ``authorize_workspace``, and this caller is
+        # authenticated but is not a member of a workspace that really exists.
+        # The audit decision D2 made that a 403, not a 404.
+        assert denied.status_code == 403, denied.text
 
     async def test_chat_requires_auth(self, client: AsyncClient):
         res = await client.post(

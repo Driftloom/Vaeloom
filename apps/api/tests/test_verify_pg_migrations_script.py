@@ -456,6 +456,8 @@ EXPECTED_LIVE_PG_SUITES = (
     "tests/test_migration_chain_pg.py",
     "tests/test_migration_0057_pg.py",
     "tests/test_rls_live_pg.py",
+    "tests/test_rls_scoped_app_role_live_pg.py",
+    "tests/test_saml_tenant_lookup_live_pg.py",
     "tests/test_ranking_weights_rls.py",
 )
 
@@ -463,9 +465,9 @@ EXPECTED_LIVE_PG_SUITES = (
 def _live_pg_output(outcome: str = "PASSED") -> str:
     lines = [f"{path}::test_example {outcome}" for path in EXPECTED_LIVE_PG_SUITES]
     if outcome == "PASSED":
-        lines.append("4 passed in 3.10s")
+        lines.append("6 passed in 3.10s")
     else:
-        lines.append("1 passed, 3 skipped in 3.10s")
+        lines.append("1 passed, 5 skipped in 3.10s")
     return "\n".join(lines) + "\n"
 
 
@@ -509,6 +511,12 @@ def _stub_database_work(monkeypatch, module) -> list:
     # test_alembic_head_revision_reads_the_real_repo_graph.
     monkeypatch.setattr(module, "_alembic_head_revision", lambda cwd: "0068_head")
     monkeypatch.setattr(module, "_recorded_alembic_head", lambda url: "0068_head")
+    # Step 4 checks the rollback target against the real migration graph before
+    # it runs, so a CHECK that moved to another revision cannot silently stop
+    # the proof. The walk tests stage a stub alembic.ini with no real version
+    # scripts, so that check is stubbed here for the same reason; the real graph
+    # is pinned by test_the_rollback_boundary_is_checked_against_the_real_graph.
+    monkeypatch.setattr(module, "_assert_rollback_probe_boundary", lambda cwd: None)
     return calls
 
 
@@ -559,6 +567,14 @@ def test_main_drives_every_step_in_order_with_stubbed_effects(monkeypatch, tmp_p
     must be apps/api (alembic.ini only resolves there), the live suite must be
     invoked through the caller's own interpreter under `-v`, and the two
     downgrades must bracket the refusal.
+
+    The alembic argv is spelled out as the resolved project executable rather
+    than the bare name ``alembic``. That is a deliberate change to this
+    expectation, not a loosening of it: the bare name was a PATH lookup, and
+    PATH is ambient -- it could resolve to another interpreter's alembic, or to
+    a shim whose Python had been uninstalled, and the chain then failed with a
+    bare "exited 1" that read like a broken migration. The command must name
+    the alembic this project actually owns.
     """
     _stub_run_env(monkeypatch)
     repo_root = _repo_with_alembic(tmp_path / "repo")
@@ -573,14 +589,25 @@ def test_main_drives_every_step_in_order_with_stubbed_effects(monkeypatch, tmp_p
         f"the role preflight, the seed and the teardown are each called once, in "
         f"that order: {db_calls!r}"
     )
+    alembic_cmd = [
+        script._resolve_alembic_executable(repo_root),
+        *(),
+    ]
+    target = script.ROLLBACK_PROBE_TARGET_REVISION
     assert [call["cmd"] for call in calls] == [
-        ["alembic", "upgrade", "head"],
+        [*alembic_cmd, "upgrade", "head"],
         [sys.executable, "-m", "pytest", *EXPECTED_LIVE_PG_SUITES, "-v", "-o", "addopts="],
-        ["alembic", "downgrade", "-2"],
-        ["alembic", "downgrade", "-2"],
-        ["alembic", "upgrade", "head"],
+        [*alembic_cmd, "downgrade", target],
+        [*alembic_cmd, "downgrade", target],
+        [*alembic_cmd, "upgrade", "head"],
         [sys.executable, "-m", "pytest", *EXPECTED_LIVE_PG_SUITES, "-v", "-o", "addopts="],
     ], f"the executed commands drifted: {[call['cmd'] for call in calls]!r}"
+    assert calls[0]["cmd"][0] != "alembic", (
+        "the alembic command must name the project executable, not a PATH lookup"
+    )
+    assert all(
+        "-2" not in call["cmd"] for call in calls
+    ), "the rollback target must be a named revision, not a count of revisions"
     for call in calls:
         assert call["kwargs"]["cwd"] == api_dir, (
             f"alembic/pytest must run from {api_dir}, not {call['kwargs']['cwd']}"
@@ -876,9 +903,16 @@ def test_alembic_is_never_run_without_an_explicit_environment(monkeypatch):
 
 
 def _context_for(safe_url: str = SAFE_URL) -> "script._RunContext":
-    """A run context wired into the module, as `main` would leave it."""
+    """A run context wired into the module, as `main` would leave it.
+
+    ``alembic_cwd`` is absolute: step 4 now checks the rollback target against
+    the real migration graph before it runs, and a relative path would resolve
+    against whatever directory the test happened to be invoked from.
+    """
     context = script._RunContext(
-        pg_url=safe_url, alembic_cwd=pathlib.Path("apps/api"), alembic="alembic"
+        pg_url=safe_url,
+        alembic_cwd=pathlib.Path(__file__).resolve().parents[1],
+        alembic="alembic",
     )
     script._CONTEXT = context
     return context
@@ -985,6 +1019,87 @@ def test_alembic_has_a_single_invocation_path():
     )
 
 
+# --------------------------------------------------------------------------
+# Which alembic gets invoked
+#
+# The bare name `alembic` resolves through PATH, and PATH is ambient. CI is
+# safe only because `uv run` puts the project venv first; the local
+# PowerShell wrapper invokes the venv's python directly and therefore
+# inherits whatever PATH the shell had. On a machine where PATH held another
+# interpreter's alembic -- or a shim whose Python had been uninstalled -- the
+# chain failed with a bare "exited 1" that read like a broken migration.
+#
+# So the executable must come from an environment the script controls, and
+# the absence of one must be an actionable error rather than a silent
+# fallback to something that might be the wrong interpreter.
+# --------------------------------------------------------------------------
+
+
+def test_alembic_is_resolved_from_the_running_interpreter(monkeypatch, tmp_path):
+    """The interpreter's own directory wins, and PATH is never consulted."""
+    interpreter_dir = tmp_path / "venv" / "Scripts"
+    interpreter_dir.mkdir(parents=True)
+    alembic = interpreter_dir / "alembic.exe"
+    alembic.write_text("", encoding="utf-8")
+
+    # A venv alembic exists too, but the running interpreter's own must win.
+    project_venv = tmp_path / "repo" / "apps" / "api" / ".venv" / "Scripts"
+    project_venv.mkdir(parents=True)
+    (project_venv / "alembic.exe").write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(script.sys, "executable", str(interpreter_dir / "python.exe"))
+
+    resolved = script._resolve_alembic_executable(tmp_path / "repo")
+    assert resolved == str(alembic)
+
+
+def test_alembic_falls_back_to_the_project_venv(monkeypatch, tmp_path):
+    """Run from outside the venv, the project venv on disk is used."""
+    interpreter_dir = tmp_path / "elsewhere"
+    interpreter_dir.mkdir(parents=True)
+
+    project_venv = tmp_path / "repo" / "apps" / "api" / ".venv" / "Scripts"
+    project_venv.mkdir(parents=True)
+    alembic = project_venv / "alembic.exe"
+    alembic.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(script.sys, "executable", str(interpreter_dir / "python.exe"))
+
+    resolved = script._resolve_alembic_executable(tmp_path / "repo")
+    assert resolved == str(alembic)
+
+
+def test_alembic_resolution_refuses_to_fall_back_to_path(monkeypatch, tmp_path):
+    """No alembic anywhere: an actionable error, not a silent PATH lookup."""
+    interpreter_dir = tmp_path / "elsewhere"
+    interpreter_dir.mkdir(parents=True)
+    monkeypatch.setattr(script.sys, "executable", str(interpreter_dir / "python.exe"))
+
+    with pytest.raises(RuntimeError, match="uv sync --project apps/api"):
+        script._resolve_alembic_executable(tmp_path / "repo")
+
+
+def test_the_default_alembic_is_never_a_bare_path_lookup(monkeypatch, tmp_path):
+    """``--alembic`` left unset must not resolve to the ambient PATH name."""
+    args = script.parse_args(["--pg-url", SAFE_URL, "--repo-root", str(tmp_path)])
+    assert args.alembic is None, (
+        "the default must be 'resolve from the project environment', not the "
+        "bare name 'alembic', which is a PATH lookup"
+    )
+
+
+def test_an_explicit_alembic_flag_is_still_honoured(monkeypatch, tmp_path):
+    """The override keeps working -- the test suite depends on it."""
+    repo_root = _repo_with_alembic(tmp_path / "repo")
+    fake = tmp_path / "fake_alembic.py"
+    fake.write_text("", encoding="utf-8")
+
+    args = script.parse_args(
+        ["--pg-url", SAFE_URL, "--repo-root", str(repo_root), "--alembic", str(fake)]
+    )
+    assert args.alembic == str(fake)
+
+
 def test_step_4_downgrade_uses_the_guarded_invocation_path(monkeypatch):
     # Step 4 is the destructive one and it cannot use the raising wrapper, so it
     # is exactly where an unguarded subprocess would creep back in.
@@ -999,7 +1114,44 @@ def test_step_4_downgrade_uses_the_guarded_invocation_path(monkeypatch):
     _context_for()
     script.step_4_downgrade_must_fail()
 
-    assert seen["arguments"] == ("downgrade", "-2")
+    # A named revision, not a count. `-2` reached the constraint boundary only
+    # while the head was 0070; every migration added since moved the proof two
+    # revisions short, and the downgrade then exited 0 with the probe row intact.
+    assert seen["arguments"] == ("downgrade", script.ROLLBACK_PROBE_TARGET_REVISION)
+
+
+def test_the_rollback_target_is_a_named_revision_not_a_count():
+    """The count form is exactly what silently stopped testing anything."""
+    assert not script.ROLLBACK_PROBE_TARGET_REVISION.startswith("-")
+    assert script.ROLLBACK_PROBE_TARGET_REVISION in {
+        "0068",
+        "0069",
+    }, (
+        "the target names the revision the proof must reach; if the constraint "
+        "moves, update it deliberately rather than letting the count drift"
+    )
+
+
+def test_the_rollback_boundary_is_checked_against_the_real_graph():
+    """The named target must still sit below the revision that restores a CHECK."""
+    api_dir = pathlib.Path(__file__).resolve().parents[1]
+    # Raises if the graph drifted away from the assumption.
+    script._assert_rollback_probe_boundary(api_dir)
+
+
+def test_the_boundary_check_rejects_a_target_that_restores_nothing(monkeypatch):
+    """A target with no constraint-restoring successor is a broken proof.
+
+    Without this, a future edit that moved the CHECK to another revision would
+    leave the named target pointing at a boundary that restores no frozen
+    vocabulary -- and the downgrade would succeed for the wrong reason, which
+    is the failure this whole harness exists to catch.
+    """
+    api_dir = pathlib.Path(__file__).resolve().parents[1]
+    monkeypatch.setattr(script, "ROLLBACK_PROBE_TARGET_REVISION", "0001")
+
+    with pytest.raises(RuntimeError, match="no longer mentions any of"):
+        script._assert_rollback_probe_boundary(api_dir)
 
 
 def test_alembic_run_aborts_if_connecting_to_remote_host(monkeypatch):

@@ -22,7 +22,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.live_provider]
 
 
 @pytest.mark.asyncio
-async def test_live_document_agent_with_ollama_and_jev():
+async def test_live_document_agent_with_ollama_and_jev(monkeypatch):
     """Verify live Ollama Cloud Gemma document synthesis + TypeSafe AI Jev System 1 routing."""
     ollama_key = os.environ.get("OLLAMA_API_KEY") or getattr(settings, "ollama_api_key", "")
     jev_key = os.environ.get("JEV_API_KEY") or getattr(settings, "jev_api_key", "")
@@ -32,18 +32,26 @@ async def test_live_document_agent_with_ollama_and_jev():
     if not jev_key:
         pytest.skip("JEV_API_KEY not configured in environment or settings")
 
-    # Configure Ollama Cloud provider
-    settings.llm_provider = "ollama"
-    settings.ollama_base_url = "https://ollama.com"
-    settings.ollama_api_key = ollama_key
-    settings.llm_api_key = ollama_key
-    settings.llm_model = "gemma4:31b"
+    # Configure Ollama Cloud provider.
+    #
+    # These go through `monkeypatch`, not direct assignment. `settings` is a
+    # process-wide singleton, so a direct assignment here survives the test
+    # and leaves `llm_api_key` / `llm_provider` pointing at Ollama Cloud for
+    # every later test in the same process. `_try_react_loop`'s `has_llm`
+    # guard reads exactly those fields, so the leak silently switches the
+    # ReAct ladder on for the rest of the session. `monkeypatch` restores
+    # the previous values at teardown.
+    monkeypatch.setattr(settings, "llm_provider", "ollama")
+    monkeypatch.setattr(settings, "ollama_base_url", "https://ollama.com")
+    monkeypatch.setattr(settings, "ollama_api_key", ollama_key)
+    monkeypatch.setattr(settings, "llm_api_key", ollama_key)
+    monkeypatch.setattr(settings, "llm_model", "gemma4:31b")
 
     # Configure TypeSafe AI Jev
-    settings.jev_api_key = jev_key
-    settings.jev_gateway_url = "https://api.typesafe.ai/v1/systemone"
-    jev_service.api_key = jev_key
-    jev_service.gateway_url = "https://api.typesafe.ai/v1/systemone"
+    monkeypatch.setattr(settings, "jev_api_key", jev_key)
+    monkeypatch.setattr(settings, "jev_gateway_url", "https://api.typesafe.ai/v1/systemone")
+    monkeypatch.setattr(jev_service, "api_key", jev_key)
+    monkeypatch.setattr(jev_service, "gateway_url", "https://api.typesafe.ai/v1/systemone")
 
     # Real application query on career documents
     query = "What matching backend architectural competencies does the candidate possess according to the uploaded resume and job spec?"

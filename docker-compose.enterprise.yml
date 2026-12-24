@@ -1,0 +1,34 @@
+# Enterprise test profile: a local Keycloak acting as the SAML IdP.
+#
+# This overlay is additive. It does not change the base stack; it adds one
+# service and reuses the existing `vaeloom-net` network.
+#
+# Usage (from the repository root):
+#   docker compose -f docker-compose.yml -f docker-compose.enterprise.yml up -d keycloak
+#
+# Console: http://localhost:8080 (admin / admin)
+# Realm:   vaeloom
+# User:    saml-user@vaeloom.test / saml-user
+#
+# See docs/enterprise/Local-Enterprise-Profile.md for the API-side setup,
+# including how to fetch the realm signing certificate.
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: vaeloom-keycloak
+    command: ['start-dev', '--import-realm', '--http-port=8080']
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: 'true'
+      KC_HOSTNAME_STRICT: 'false'
+      # The realm file is mounted read-only under data/import. Keycloak imports
+      # it on first boot only; delete the container to re-import after edits.
+    ports:
+      - '8080:8080'
+    volumes:
+      - ./infra/keycloak/vaeloom-realm.json:/opt/keycloak/data/import/vaeloom-realm.json:ro
+    networks:
+      - vaeloom-net
+    restart: unless-stopped

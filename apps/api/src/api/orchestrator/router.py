@@ -571,20 +571,41 @@ def _handle_out_of_scope(agent_name: str, confidence: float) -> dict[str, Any]:
     }
 
 
-async def _qa_gate_output(agent_output: dict[str, Any], workspace_id: str, label: str) -> dict[str, Any]:
-    """Shared QA gate: up to 3 approvals, else best-effort flag + pending approvals.
+async def _qa_gate_output(
+    agent_output: dict[str, Any],
+    workspace_id: str,
+    label: str,
+    context: Any = None,
+) -> dict[str, Any]:
+    """Shared QA gate: up to 3 approvals, fail-closed on critical markers, else best-effort flag.
 
-    Identical semantics for supervisor and graph paths (factored to avoid a
-    second gate implementation drifting).
+    Unified across direct handle(), supervisor, and graph paths so safety enforcement
+    never diverges across orchestrator branches.
     """
     qa = QAAgent()
+    qa_result: QAValidationResult | None = None
     for attempt in range(3):
-        qa_result: QAValidationResult = await qa.validate(agent_output)
+        try:
+            qa_result = await qa.validate(agent_output, context=context)
+        except TypeError:
+            qa_result = await qa.validate(agent_output)
         if qa_result.decision == "approved":
             logger.info("%s QA APPROVED (attempt %d)", label, attempt + 1)
             await _attach_pending_approvals(agent_output, workspace_id)
             return agent_output
         logger.warning("%s QA REJECTED (attempt %d): %s", label, attempt + 1, qa_result.issues)
+
+    _CRITICAL_MARKERS = {"PII", "Harmful", "injection", "Grounding violation"}
+    issues = getattr(qa_result, "issues", []) if qa_result else []
+    if any(any(m.lower() in issue.lower() for m in _CRITICAL_MARKERS) for issue in issues):
+        logger.error("%s QA FAIL-CLOSED: critical issues after retries: %s", label, issues)
+        from fastapi import HTTPException
+
+        raise HTTPException(
+            status_code=500,
+            detail="Response failed quality validation — blocked for safety",
+        )
+    logger.warning("%s QA retries exhausted — delivering best-effort with flag", label)
     agent_output["qa_flag"] = "best_effort_after_retries"
     await _attach_pending_approvals(agent_output, workspace_id)
     return agent_output
@@ -854,7 +875,6 @@ async def handle(request: UserRequest) -> dict[str, Any]:
     ))
 
     # ── 4. QA Gate (mandatory) ─────────────────────────────────────
-    qa = QAAgent()
     raw_res = loop_response.result if isinstance(loop_response.result, dict) else {}
     if not raw_res and isinstance(loop_response.final_result, dict):
         raw_res = loop_response.final_result
@@ -876,38 +896,12 @@ async def handle(request: UserRequest) -> dict[str, Any]:
         "result": merged_res,
     }
 
-    max_qa_retries = 3
-    for attempt in range(max_qa_retries):
-        try:
-            qa_result: QAValidationResult = await qa.validate(agent_output, context=getattr(loop_response, 'context', None))
-        except TypeError:
-            qa_result = await qa.validate(agent_output)
-        if qa_result.decision == "approved":
-            logger.info("QA APPROVED (attempt %d)", attempt + 1)
-            await _attach_pending_approvals(agent_output, request.workspace_id)
-            return agent_output
-        logger.warning("QA REJECTED (attempt %d): %s", attempt + 1, qa_result.issues)
-
-    # Fail-closed on critical safety issues (PII, harm, injection, grounding)
-    _CRITICAL_MARKERS = {"PII", "Harmful", "injection", "Grounding violation"}
-    if any(
-        any(m.lower() in issue.lower() for m in _CRITICAL_MARKERS)
-        for issue in qa_result.issues
-    ):
-        logger.error(
-            "QA FAIL-CLOSED: critical issues after retries: %s",
-            qa_result.issues,
-        )
-        from fastapi import HTTPException
-        raise HTTPException(
-            status_code=500,
-            detail="Response failed quality validation — blocked for safety",
-        )
-    # Non-critical issues: deliver with warning flag
-    logger.warning("QA retries exhausted — delivering best-effort with flag")
-    agent_output["qa_flag"] = "best_effort_after_retries"
-    await _attach_pending_approvals(agent_output, request.workspace_id)
-    return agent_output
+    return await _qa_gate_output(
+        agent_output,
+        request.workspace_id,
+        label="QA",
+        context=getattr(loop_response, "context", None),
+    )
 
 
 async def _attach_pending_approvals(agent_output: dict[str, Any], workspace_id: str) -> None:

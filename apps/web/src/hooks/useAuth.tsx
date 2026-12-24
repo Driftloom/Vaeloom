@@ -53,6 +53,7 @@ interface AuthContextValue extends AuthState {
     password: string,
     displayName?: string,
     termsAccepted?: boolean,
+    invitationToken?: string,
   ) => Promise<void>;
   logout: () => void;
 }
@@ -163,12 +164,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signup = useCallback(
-    async (email: string, password: string, displayName?: string, termsAccepted?: boolean) => {
+    async (
+      email: string,
+      password: string,
+      displayName?: string,
+      termsAccepted?: boolean,
+      invitationToken?: string,
+    ) => {
       const res = await api.signup({
         email,
         password,
         displayName,
         termsAccepted: termsAccepted ?? true,
+        invitationToken,
       });
       setToken(res.accessToken);
       if (res.refreshToken) setRefreshToken(res.refreshToken);

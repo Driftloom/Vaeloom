@@ -74,11 +74,26 @@ def tracked_text_files() -> list[Path]:
         errors="replace",
         check=True,
     ).stdout
-    return [
-        REPO_ROOT / p
-        for p in out.split("\0")
-        if p and (REPO_ROOT / p).stat().st_size <= 2_000_000
-    ]
+    paths: list[Path] = []
+    for p in out.split("\0"):
+        if not p:
+            continue
+        path = REPO_ROOT / p
+        if not path.exists():
+            # Tracked in the index but deleted from the working tree -- a
+            # pending deletion, not yet staged. `git ls-files` lists it
+            # because the index still has it, but there is no working-tree
+            # content to scan: this test reads the files as they are on
+            # disk, and a file that is not on disk cannot leak a credential
+            # from the tree it is scanning.
+            #
+            # Without this guard the scan raises FileNotFoundError on the
+            # first pending deletion, which turns "a secret is present" into
+            # "the suite crashed" -- a much weaker signal than either.
+            continue
+        if path.stat().st_size <= 2_000_000:
+            paths.append(path)
+    return paths
 
 
 def looks_like_placeholder(value: str) -> bool:

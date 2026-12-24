@@ -44,9 +44,20 @@ class TestRateLimiting:
         res_memories = await rate_limited_client.get("/api/v1/memories", headers=auth_headers)
         assert res_memories.status_code == 200
 
-    async def test_rate_limit_per_user_independent(
+    async def test_rate_limit_identity_is_the_address_not_the_credential(
         self, rate_limited_client: AsyncClient,
     ):
+        """The platform bucket is keyed by the client address (T6/L-53/N3).
+
+        The limiter runs *before* auth, so a presented credential is not an
+        identity yet: keying on it let a caller mint a fresh bucket per
+        request by rotating the header. The bucket is therefore the address,
+        and two users behind one address share the outer flood bucket.
+
+        Per-user isolation is not lost — it moved to the tenant limiter (A6),
+        which runs after auth and can trust the identity it resolves. See
+        ``tests/test_tenant_rate_limit.py`` (``test_one_member_cannot_exhaust_the_tenant``).
+        """
         res_a = await rate_limited_client.post(
             "/api/v1/auth/signup",
             json={"email": "user-a@test.com", "password": "Test1234!"},
@@ -67,8 +78,34 @@ class TestRateLimiting:
         res_a_blocked = await rate_limited_client.get("/api/v1/workspaces", headers=headers_a)
         assert res_a_blocked.status_code == 429
 
-        res_b_ok = await rate_limited_client.get("/api/v1/workspaces", headers=headers_b)
-        assert res_b_ok.status_code == 200
+        # Same address, different credential: the same bucket. This is the
+        # deliberate consequence of not trusting an unvalidated credential.
+        res_b_blocked = await rate_limited_client.get("/api/v1/workspaces", headers=headers_b)
+        assert res_b_blocked.status_code == 429
+
+    async def test_rotating_bearer_headers_cannot_mint_new_buckets(
+        self, rate_limited_client: AsyncClient,
+    ):
+        """The defect T6 pins, as a behavioral test.
+
+        Before the fix each random ``Authorization`` header produced a fresh
+        bucket, so a login brute force was free. Now every request lands in
+        the same bucket and the sixth is refused.
+        """
+        import uuid
+
+        for _ in range(RATE_LIMIT):
+            res = await rate_limited_client.get(
+                "/api/v1/workspaces",
+                headers={"Authorization": f"Bearer {uuid.uuid4()}"},
+            )
+            assert res.status_code != 429, res.text
+
+        res = await rate_limited_client.get(
+            "/api/v1/workspaces",
+            headers={"Authorization": f"Bearer {uuid.uuid4()}"},
+        )
+        assert res.status_code == 429, res.text
 
     async def test_rate_limit_health_skipped(
         self, rate_limited_client: AsyncClient,

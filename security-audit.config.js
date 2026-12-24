@@ -4,16 +4,9 @@ module.exports = {
     // range is `<0.0.0` and npm's latest release IS 1.1.3, so every published
     // version is vulnerable. Revisit only if a 1.1.4+ ever ships.
     '1241202',
-    // 1241216 -- nx <22.7.8, HIGH (the `nx affected` shell-injection class).
-    // nx is pinned to exactly 20.0.0 in devDependencies; the fix is 22.7.8, two
-    // majors of the build tool. Moving it deserves its own PR rather than
-    // riding along on a security pass.
-    // TODO: upgrade nx, then drop 1241216, 1241218 and 1241220 together.
-    '1241216',
-    // 1241218 -- nx <22.7.9, HIGH. See 1241216 for the pin rationale.
-    '1241218',
-    // 1241220 -- nx <22.7.10, HIGH. See 1241216 for the pin rationale.
-    '1241220',
+    // nx advisories 1241216 (<22.7.8), 1241218 (<22.7.9), 1241220 (<22.7.10)
+    // were allowlisted while nx was pinned to 20.0.0; nx is now 22.7.12, so
+    // they are fixed upstream and the entries are dropped (2026-12-10).
     // 1241232 -- postcss-selector-parser <7.1.6, MODERATE. Kept at the 6.x
     // patched line (6.1.5) because Tailwind 3 consumes the 6.x API; the 7.x
     // major is a separate build-tool upgrade. Build-time only.

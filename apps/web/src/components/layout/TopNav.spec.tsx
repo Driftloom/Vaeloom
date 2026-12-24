@@ -65,9 +65,8 @@ describe('TopNav Layout & Overflow Prevention', () => {
     fireEvent.click(toggleBtn);
     expect(onMenuClick).toHaveBeenCalledTimes(1);
 
-    // Mode Switcher exists with shrink-0 and compact responsive styling
-    const modeBtn = screen.getByRole('button', { name: /Current Mode:/i });
-    expect(modeBtn).toBeInTheDocument();
+    // Duplicate mode switcher was consolidated into Sidebar
+    expect(screen.queryByRole('button', { name: /Current Mode:/i })).not.toBeInTheDocument();
 
     // Command Center search trigger pill
     const searchTrigger = screen.getByRole('button', {
@@ -106,20 +105,9 @@ describe('TopNav Layout & Overflow Prevention', () => {
     expect(sectionItem?.textContent).toContain('Assist');
   });
 
-  it('allows switching modes between workspace, admin, and developer', () => {
+  it('does not render a duplicate portal mode switcher dropdown', () => {
     renderWithProviders(<TopNav />);
-    const modeBtn = screen.getByRole('button', { name: /Current Mode:/i });
-    fireEvent.click(modeBtn);
-
-    // Menu opens
-    expect(screen.getByText('Personal Workspace')).toBeInTheDocument();
-    expect(screen.getByText('Admin Console')).toBeInTheDocument();
-    expect(screen.getByText('Developer Studio')).toBeInTheDocument();
-
-    // Select Admin Console
-    fireEvent.click(screen.getByText('Admin Console'));
-    // Router push was called
-    expect(mockPush).toHaveBeenCalledWith('/workspace/ws-1/admin');
+    expect(screen.queryByRole('button', { name: /Current Mode:/i })).not.toBeInTheDocument();
   });
 
   describe('Parallel Verification Across All Workspace Routes', () => {

@@ -9,7 +9,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
 from api.config import settings
-from api.models.schema import User, Workspace, WorkspaceUser
+from api.models.schema import Tenant, User, Workspace, WorkspaceUser
 
 
 def make_jwt(user_id: str, email: str = "test@example.com", tenant_id: str | None = None) -> str:
@@ -27,12 +27,26 @@ def make_jwt(user_id: str, email: str = "test@example.com", tenant_id: str | Non
 
 @pytest_asyncio.fixture
 async def authenticated_context(db_session):
-    """Seed real user and workspace in SQLite, returning an authenticated AsyncClient and IDs."""
+    """Seed real tenant, user and workspace in SQLite, returning an authenticated AsyncClient and IDs."""
     from api.main import app
 
     user_id = uuid.uuid4()
     workspace_id = uuid.uuid4()
     tenant_id = uuid.uuid4()
+
+    # A4's tenant-status gate reads the tenant row and fails closed: an
+    # unknown tenant is treated as not active. A fixture that minted a
+    # ``User.tenant_id`` without the matching ``Tenant`` row therefore got
+    # ``403 tenant_suspended`` from every authenticated request, and the
+    # module05 suites measured the gate instead of the behaviour under test.
+    # The tenant is provisioned here, with the status a live tenant has.
+    tenant = Tenant(
+        id=tenant_id,
+        name="Module 05 Integration Tenant",
+        slug=f"module05-{tenant_id.hex[:12]}",
+        status="ACTIVE",
+        plan="enterprise",
+    )
 
     user = User(
         id=user_id,
@@ -55,7 +69,7 @@ async def authenticated_context(db_session):
         role="OWNER",
     )
 
-    db_session.add_all([user, workspace, membership])
+    db_session.add_all([tenant, user, workspace, membership])
     await db_session.commit()
 
     token = make_jwt(str(user_id), user.email, str(tenant_id))

@@ -446,6 +446,17 @@ html.high-contrast,
     @apply border-border;
   }
 
+  select.appearance-none {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+  }
+
+  select.appearance-none::-ms-expand,
+  select.appearance-none::picker-icon {
+    display: none;
+  }
+
   html {
     scroll-behavior: smooth;
     scroll-padding-top: 4rem;

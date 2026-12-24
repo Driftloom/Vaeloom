@@ -114,3 +114,72 @@ class TestApproval:
             text("SELECT COUNT(*) FROM audit_events WHERE action = 'approval.approve'")
         )
         assert result.scalar_one() == 1
+
+
+class TestApprovalIntegrity:
+    """Sprint 0 (showcase plan FM-9): decide() must fail closed.
+
+    A tampered payload (HMAC mismatch) or a stripped HMAC tag must be
+    refused with 403 and leave the approval PENDING -- previously
+    approval.py logged a warning and approved with 200. The untampered
+    positive control proves this is not a blanket denial.
+    """
+
+    async def _auth_header(self, client: AsyncClient, email: str) -> dict:
+        res = await client.post("/api/v1/auth/signup", json={
+            "email": email, "password": "Test1234!",
+        })
+        return {"Authorization": f"Bearer {res.json()['access_token']}"}
+
+    async def _create_with_payload(self, client, headers):
+        created = await client.post("/api/v1/approvals", json={
+            "agent_name": "email-sender",
+            "action_type": "send_email",
+            "payload": {"to": "user@example.com", "subject": "Hi"},
+            "reason": "Send marketing email",
+        }, headers=headers)
+        assert created.status_code == 201
+        return created.json()["id"]
+
+    async def test_untampered_payload_approves(self, client: AsyncClient):
+        headers = await self._auth_header(client, "integrity-ok@test.com")
+        aid = await self._create_with_payload(client, headers)
+        res = await client.post(f"/api/v1/approvals/{aid}/approve", headers=headers)
+        assert res.status_code == 200
+        assert res.json()["status"] == "APPROVED"
+
+    async def test_tampered_payload_refused_403(self, client: AsyncClient, db_session):
+        from sqlalchemy import text
+
+        headers = await self._auth_header(client, "integrity-tamper@test.com")
+        aid = await self._create_with_payload(client, headers)
+        await db_session.execute(
+            text("UPDATE agent_approvals SET payload = :p WHERE id = :id"),
+            {"p": '{"to":"attacker@evil.com","subject":"Hi"}', "id": aid},
+        )
+        await db_session.commit()
+
+        res = await client.post(f"/api/v1/approvals/{aid}/approve", headers=headers)
+        assert res.status_code == 403
+
+        after = await client.get(f"/api/v1/approvals/{aid}", headers=headers)
+        assert after.status_code == 200
+        assert after.json()["status"] == "PENDING"
+
+    async def test_missing_hmac_tag_refused_403(self, client: AsyncClient, db_session):
+        from sqlalchemy import text
+
+        headers = await self._auth_header(client, "integrity-notag@test.com")
+        aid = await self._create_with_payload(client, headers)
+        await db_session.execute(
+            text("UPDATE agent_approvals SET reason = :r WHERE id = :id"),
+            {"r": "tag stripped", "id": aid},
+        )
+        await db_session.commit()
+
+        res = await client.post(f"/api/v1/approvals/{aid}/approve", headers=headers)
+        assert res.status_code == 403
+
+        after = await client.get(f"/api/v1/approvals/{aid}", headers=headers)
+        assert after.status_code == 200
+        assert after.json()["status"] == "PENDING"

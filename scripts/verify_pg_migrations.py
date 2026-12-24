@@ -57,11 +57,13 @@ LIVE_PG_SUITES = (
     "tests/test_migration_chain_pg.py",
     "tests/test_migration_0057_pg.py",
     "tests/test_rls_live_pg.py",
+    "tests/test_rls_scoped_app_role_live_pg.py",
+    "tests/test_saml_tenant_lookup_live_pg.py",
     "tests/test_ranking_weights_rls.py",
 )
 
 # pytest's exit code for "collected no tests". Not an error in general, but here
-# it means the four suites above did not run at all, which is indistinguishable
+# it means the live suites above did not run at all, which is indistinguishable
 # from passing as far as an exit-code check is concerned.
 PYTEST_NO_TESTS_COLLECTED = 5
 
@@ -167,10 +169,61 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--alembic",
-        default="alembic",
-        help="alembic executable to invoke (default: %(default)s)",
+        default=None,
+        help=(
+            "alembic executable to invoke (default: the project environment's own "
+            "alembic; PATH is never consulted)"
+        ),
     )
     return parser.parse_args(argv)
+
+
+def _resolve_alembic_executable(repo_root: pathlib.Path) -> str:
+    """Locate the alembic that belongs to *this project's* environment.
+
+    The bare name ``alembic`` resolves through PATH, and PATH is ambient. On a
+    developer machine it can point at a different interpreter's alembic -- or,
+    worse, at a shim whose Python has since been uninstalled, which fails with
+    a bare "exited 1" and no hint that the wrong binary was used. CI happens
+    to be safe because ``uv run`` puts the project venv first on PATH, but the
+    local PowerShell wrapper invokes the venv's python *directly* and therefore
+    inherits whatever PATH the shell had. That asymmetry is the bug this
+    function removes.
+
+    So the executable is derived from an environment this script controls:
+
+    1. the running interpreter's own prefix -- uv, CI, and the wrapper all run
+       the project venv, so ``alembic`` sits next to ``sys.executable``;
+    2. the project venv on disk, in case this script was run outside it.
+
+    PATH is never consulted, and the absence of an alembic is an error with an
+    actionable message rather than a silent fallback to something that might
+    be the wrong interpreter.
+    """
+    candidates: list[pathlib.Path] = []
+
+    scripts_dir = pathlib.Path(sys.executable).resolve().parent
+    for name in ("alembic.exe", "alembic"):
+        candidate = scripts_dir / name
+        if candidate.exists():
+            candidates.append(candidate)
+
+    venv = repo_root / "apps" / "api" / ".venv"
+    for relative in (("Scripts", "alembic.exe"), ("bin", "alembic")):
+        candidate = venv.joinpath(*relative)
+        if candidate.exists():
+            candidates.append(candidate)
+
+    for candidate in candidates:
+        return str(candidate)
+
+    raise RuntimeError(
+        "could not find alembic in the project environment (looked beside "
+        f"{scripts_dir} and in {venv}). The verification refuses to fall back "
+        "to PATH, because an ambient alembic can belong to another "
+        "interpreter and fail in ways that read like a broken migration chain. "
+        "Run `uv sync --project apps/api` and retry."
+    )
 
 
 def _resolve_step(step_name: str) -> Callable[[], None]:
@@ -233,12 +286,13 @@ def assert_downgrade_failed_as_expected(returncode: int, output: str) -> None:
     """
     _, probe_type, check_name = rollback_probe_literals()
 
-    # `downgrade -2` spans 0069 and 0068, and both reinstate a frozen vocabulary:
-    # 0069 on memory_records, 0068 on memories. Whichever refuses first, the proof
-    # is the same shape -- a *known* CHECK named, plus the offending value. Accepting
-    # either keeps the harness from being pinned to whichever revision happens to be
-    # head, while still rejecting every unrelated failure: a typo, a missing role or a
-    # permission error names none of these constraints.
+    # The rollback target spans two revisions, and both reinstate a frozen
+    # vocabulary: 0069's downgrade restores one on memory_records, 0068's
+    # restores another on memories. Whichever refuses first, the proof is the
+    # same shape -- a *known* CHECK named, plus the offending value. Accepting
+    # either keeps the harness from being pinned to whichever revision happens
+    # to refuse first, while still rejecting every unrelated failure: a typo, a
+    # missing role or a permission error names none of these constraints.
     known_checks = (check_name, "ck_memory_records_type_valid")
     named_checks = [name for name in known_checks if name in output]
 
@@ -919,6 +973,105 @@ def _alembic_head_revision(alembic_cwd: pathlib.Path) -> str:
     return heads[0]
 
 
+# --------------------------------------------------------------------------
+# Where the rollback proof has to reach
+#
+# The probe plants a row whose type only the temporary pack allows. Two
+# revisions reinstate a frozen vocabulary over it: 0069's downgrade restores
+# `ck_memory_records_type_valid` on `memory_records`, and 0068's restores
+# `ck_memories_type_valid` on `memories`. Downgrading *to* 0068 runs 0069's
+# downgrade, which is the first refusal; the assertion accepts either
+# constraint.
+#
+# This is named, not counted. `alembic downgrade -2` reached the right revision
+# only while the head was 0070. Every migration added above the head moved the
+# rollback proof two revisions short of the boundary, and the downgrade then
+# exited 0 with the probe row intact -- a rollback that cannot fail reads
+# exactly like a rollback that is safe, and the harness reported it as a pass.
+# Revision ids are immutable in Alembic's contract; revision counts are not.
+# --------------------------------------------------------------------------
+
+ROLLBACK_PROBE_TARGET_REVISION = "0068"
+
+#: The CHECKs that reinstate a frozen vocabulary, and whose downgrade must
+#: refuse while the probe row is present.
+ROLLBACK_PROBE_CONSTRAINTS = (
+    "ck_memories_type_valid",
+    "ck_memory_records_type_valid",
+)
+
+
+def _assert_rollback_probe_boundary(alembic_cwd: pathlib.Path) -> None:
+    """The named target must still sit directly below the revision that restores
+    the frozen vocabulary, and that revision must still restore it.
+
+    Naming the target revision removes the fragility of counting revisions, but
+    it introduces a new one: if the constraint ever moves to a different
+    revision, the named target silently stops exercising it and the downgrade
+    succeeds again. So the assumption is checked against the graph on disk
+    before the destructive step runs, and a drift fails loudly instead of
+    quietly weakening the proof.
+    """
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    config = Config(str(alembic_cwd / "alembic.ini"))
+    config.set_main_option("script_location", str(alembic_cwd / "alembic"))
+    script = ScriptDirectory.from_config(config)
+
+    target = ROLLBACK_PROBE_TARGET_REVISION
+    successors = [
+        revision
+        for revision in script.walk_revisions()
+        if _down_revision_of(revision) == target
+    ]
+    if len(successors) != 1:
+        raise RuntimeError(
+            f"expected exactly one revision whose parent is {target}, found "
+            f"{[r.revision for r in successors]}. The rollback proof targets the "
+            "revision below the one that restores the frozen vocabulary, and it "
+            "cannot know which one that is if the graph branched."
+        )
+
+    successor = successors[0]
+    source = pathlib.Path(successor.path).read_text(encoding="utf-8")
+    named = [name for name in ROLLBACK_PROBE_CONSTRAINTS if name in source]
+    if not named:
+        raise RuntimeError(
+            f"revision {successor.revision} is the successor of {target} but its "
+            f"source no longer mentions any of {', '.join(ROLLBACK_PROBE_CONSTRAINTS)}. "
+            "The rollback proof would downgrade to a boundary that restores no "
+            "frozen vocabulary, and the downgrade would succeed for the wrong "
+            "reason. Update ROLLBACK_PROBE_TARGET_REVISION deliberately."
+        )
+
+    head = _alembic_head_revision(alembic_cwd)
+    ancestors = _revision_ancestors(script, head)
+    if target not in ancestors:
+        raise RuntimeError(
+            f"the rollback target {target} is not an ancestor of head {head}. "
+            "The proof cannot reach the boundary it names."
+        )
+
+
+def _down_revision_of(revision) -> str | None:
+    """A revision's parent id, tolerating the tuple form a merge carries."""
+    down = revision.down_revision
+    if isinstance(down, tuple):
+        return down[0] if down else None
+    return down
+
+
+def _revision_ancestors(script, head: str) -> set[str]:
+    """Every revision on the path from ``head`` down to the base."""
+    seen: set[str] = set()
+    current: str | None = head
+    while current and current not in seen:
+        seen.add(current)
+        current = _down_revision_of(script.get_revision(current))
+    return seen
+
+
 def _recorded_alembic_head(target_url: str) -> str:
     """What the target database itself says was applied.
 
@@ -979,15 +1132,19 @@ def step_3_seed_rollback_probe() -> None:
 
 
 def step_4_downgrade_must_fail() -> None:
-    """`alembic downgrade -1` must refuse to drop the constraint over that row.
+    """`alembic downgrade` must refuse to drop the constraint over that row.
 
     Deliberately does not raise on a non-zero exit -- that is the expected
     outcome here. It records the result for step 5, which is where "failed" is
     turned into "failed for the right reason". A step that only recorded a
     boolean would leave that distinction to nobody.
+
+    The target is a named revision, not a count of revisions. See
+    ``ROLLBACK_PROBE_TARGET_REVISION``.
     """
     context = _context()
-    completed = _alembic_run(context, "downgrade", "-2")
+    _assert_rollback_probe_boundary(context.alembic_cwd)
+    completed = _alembic_run(context, "downgrade", ROLLBACK_PROBE_TARGET_REVISION)
     context.downgrade_returncode = completed.returncode
     context.downgrade_output = _merged_output(completed)
 
@@ -1007,7 +1164,7 @@ def step_5_assert_downgrade_failure_shape() -> None:
 
 
 def step_6_remove_probe_and_downgrade() -> None:
-    """Remove the probe, then require `alembic downgrade -1` to succeed.
+    """Remove the probe, then require the downgrade to succeed.
 
     The teardown and the downgrade are one step because they are one claim: with
     the probe gone, rolling back is supposed to work. Splitting them would let a
@@ -1016,7 +1173,7 @@ def step_6_remove_probe_and_downgrade() -> None:
     """
     context = _context()
     _remove_rollback_probe(context.pg_url)
-    _alembic(context, "downgrade", "-2")
+    _alembic(context, "downgrade", ROLLBACK_PROBE_TARGET_REVISION)
 
 
 def step_7_upgrade_head_again() -> None:
@@ -1069,11 +1226,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 2
 
+    try:
+        alembic_executable = args.alembic or _resolve_alembic_executable(args.repo_root)
+    except RuntimeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
     # Only now, with the guards behind it, does anything learn what it may act on.
     # Steps take no arguments (the sequencer calls them bare), so this is where
     # the approved target and the resolved alembic working directory are recorded
     # for the whole walk.
-    _CONTEXT = _RunContext(pg_url=pg_url, alembic_cwd=alembic_cwd, alembic=args.alembic)
+    _CONTEXT = _RunContext(
+        pg_url=pg_url, alembic_cwd=alembic_cwd, alembic=alembic_executable
+    )
     try:
         for step_name in VERIFICATION_STEPS:
             try:

@@ -338,7 +338,7 @@ const frameworkWarnings = consoleErrors.filter((e) => FRAMEWORK_WARNINGS.some((r
 check('no console errors affecting the session flow', flowErrors.length === 0, flowErrors.slice(0, 3).join(' | '));
 if (frameworkWarnings.length) {
   console.log(
-    `note: ${frameworkWarnings.length} pre-existing React warning(s) (missing list "key") reported, not gated here - see EXECUTION-LOG.md`,
+    `note: ${frameworkWarnings.length} pre-existing React warning(s) (missing list "key") reported, not gated here - see docs/plans/archive/EXECUTION-LOG.md`,
   );
 }
 

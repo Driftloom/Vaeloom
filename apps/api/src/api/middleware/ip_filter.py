@@ -6,6 +6,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.responses import Response
 
 from ..config import settings
+from ..utils.path_redaction import safe_request_path
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class IPAllowlistMiddleware(BaseHTTPMiddleware):
         if client_ip and self._is_allowed(client_ip):
             return await call_next(request)
 
-        logger.warning("IP not allowlisted: %s (path=%s)", client_ip, path)
+        logger.warning("IP not allowlisted: %s (path=%s)", client_ip, safe_request_path(request))
         from .exception_handler import denial as _denial
 
         return _denial(

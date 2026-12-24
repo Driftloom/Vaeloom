@@ -44,7 +44,7 @@ export default function FeatureFlagsPage() {
     mutate,
     isLoading,
   } = useSWR<FeatureFlagItem[]>(
-    workspaceId ? `feature-flags:${workspaceId}` : null,
+    enterpriseEnabled && workspaceId ? `feature-flags:${workspaceId}` : null,
     () => featureFlagsApi.list(workspaceId),
     { revalidateOnFocus: false },
   );

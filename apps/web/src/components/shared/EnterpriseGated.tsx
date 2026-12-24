@@ -20,15 +20,12 @@ export function EnterpriseGated({
       </h1>
       <p className="text-text-muted max-w-lg">
         {description ??
-          'This area is not part of the current release. It is hidden until the enterprise APIs are wired.'}
+          'Enterprise routes are gated off by default in this build. Enable ENTERPRISE_ROUTES_ENABLED=true in API configuration to activate them.'}
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <Link href="/workspace" className="btn-primary">
           Back to your workspace
         </Link>
-        <a href="mailto:enterprise@vaeloom.app" className="btn-secondary">
-          Contact sales
-        </a>
       </div>
     </div>
   );

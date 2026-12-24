@@ -16,10 +16,10 @@ echo "⏳ Waiting for infrastructure..."
 sleep 5
 
 # Run migrations
-pnpm db-migrate
+uv run --project apps/api alembic upgrade head
 
-# Seed database
-pnpm db-seed
+# Seed local demo database (SQLite demo.db / dev seed)
+uv run --project apps/api python apps/api/scripts/seed.py --reset
 
 # Build and start services (bare `pnpm dev` is disabled fail-fast — use targets)
 pnpm build

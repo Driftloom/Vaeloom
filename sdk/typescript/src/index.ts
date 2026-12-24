@@ -1,15 +1,18 @@
-export { VaeloomClient } from './client';
+export { VaeloomClient, VaeloomApiError } from './client';
 export type { VaeloomClientConfig } from './client';
 export type {
-  Memory,
-  MemoryQuery,
-  MemoryQueryFilter,
-  MemoryType,
   Agent,
+  AgentExecuteRequest,
   AgentExecution,
-  AgentConfig,
-  User,
-  Tenant,
-  Workspace,
+  AgentListResponse,
+  ApiErrorBody,
+  ApiErrorDetail,
+  HealthResponse,
+  ListAgentsParams,
+  Memory,
+  MemoryCreateRequest,
+  MemoryQuery,
+  MemorySearchRequest,
+  MemorySearchResult,
 } from './types';
-export { MemoryStatus, AgentStatus } from './types';
+export type { components, operations, paths } from './types';

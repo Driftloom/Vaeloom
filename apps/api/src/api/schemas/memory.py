@@ -59,10 +59,12 @@ def enterprise_types_for(types: set[str]) -> set[str]:
     return set(types) - _CANONICAL_6 - _LEGACY_ALIASES
 
 
-# Enterprise additive types (16) for expand-contract provenance. Derived from the
+# Enterprise additive types for expand-contract provenance. Derived from the
 # pack's own vocabulary so the constants cannot drift from what the write path
-# will accept; `test_enterprise_memory_types_is_still_the_same_sixteen` pins the
-# result to the literal set 0027 introduced.
+# will accept; `test_enterprise_memory_types_is_still_the_same_twenty_eight`
+# pins the result to the literal set 0027 introduced, extended on 2026-12-07
+# (audit finding P0-1) by the nine profile sub-domain types the registry now
+# declares, and on 2026-12-08 by the three the alias-aware scan found.
 ENTERPRISE_MEMORY_TYPES: set[str] = enterprise_types_for(set(CAREER_TYPES))
 CANONICAL_6: set[str] = canonical_6_for(set(CAREER_TYPES))
 

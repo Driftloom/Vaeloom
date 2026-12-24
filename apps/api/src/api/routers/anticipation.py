@@ -12,34 +12,14 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
 from ..dependencies import get_current_user
-from ..models.schema import Workspace, WorkspaceUser
 from ..services.anticipation_daemon import ProposalOutput, anticipation_daemon
+from ..workspace_access import authorize_workspace
 
 router = APIRouter()
-
-
-async def _verify_workspace_access(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    workspace_id: uuid.UUID,
-) -> bool:
-    r1 = await db.execute(
-        select(Workspace.id).where(Workspace.id == workspace_id, Workspace.user_id == user_id)
-    )
-    if r1.scalar_one_or_none() is not None:
-        return True
-    r2 = await db.execute(
-        select(WorkspaceUser.id).where(
-            WorkspaceUser.workspace_id == workspace_id,
-            WorkspaceUser.user_id == user_id,
-        )
-    )
-    return r2.scalar_one_or_none() is not None
 
 
 class ScanProposalsRequest(BaseModel):
@@ -64,9 +44,7 @@ async def list_proposals(
 ) -> dict[str, Any]:
     """Lists proactive anticipation proposals in the user's workspace."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, workspace_id, user_id)
 
     proposals = await anticipation_daemon.list_proposals(
         db=db,
@@ -88,9 +66,7 @@ async def scan_and_generate(
 ) -> dict[str, Any]:
     """Triggers proactive anticipation analysis across calendar, applications, and goals."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, body.workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, body.workspace_id, user_id)
 
     proposals = await anticipation_daemon.scan_and_generate_proposals(
         db=db,
@@ -112,9 +88,7 @@ async def accept_proposal(
 ) -> ProposalOutput:
     """Accepts a proposal and promotes it to an active task."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, body.workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, body.workspace_id, user_id)
 
     prop = await anticipation_daemon.accept_proposal(
         db=db,
@@ -136,9 +110,7 @@ async def dismiss_proposal(
 ) -> ProposalOutput:
     """Dismisses a proposal with anti-nagging feedback."""
     user_id = uuid.UUID(current_user["sub"])
-    has_access = await _verify_workspace_access(db, user_id, body.workspace_id)
-    if not has_access:
-        raise HTTPException(status_code=403, detail="Forbidden: User lacks access to specified workspace")
+    await authorize_workspace(db, body.workspace_id, user_id)
 
     prop = await anticipation_daemon.dismiss_proposal(
         db=db,

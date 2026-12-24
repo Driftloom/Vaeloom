@@ -27,7 +27,7 @@
 | **UI Design System**       | `specs/frontend/`        | 4     | Frontend    | 🔒 Design Tokens, Components, WCAG AA Rules          |
 | **Quality & Coverage**     | `specs/quality/`         | 7     | QA          | 🔒 Test Pyramid (75/20/5), SLAs/SLOs, Coverage Floor |
 | **Architecture Guides**    | `docs/architecture/`     | 13    | Platform    | 📖 System Narrative & High-Level Design              |
-| **ADR History**            | `docs/adr/`              | 45    | Platform    | 📖 44 Architecture Decision Records & Index          |
+| **ADR History**            | `docs/adr/`              | 49    | Platform    | 📖 49 Architecture Decision Records & Index          |
 | **Backend Guides**         | `docs/backend/`          | 20    | Backend     | 📖 Local Dev, Troubleshooting, Connectors            |
 | **Frontend Guides**        | `docs/frontend/`         | 21    | Frontend    | 📖 App Router (41 routes), SWR, UX Guides            |
 | **AI Concept Guides**      | `docs/ai/`               | 19    | AI Team     | 📖 Memory Taxonomy, RAG Architecture, Graph          |
@@ -70,7 +70,7 @@ graph LR
 contain historical baselines that were accurate at the time of execution (e.g.,
 `2557` tests, `99` OpenAPI paths). These are frozen audit records and should NOT
 be modified. Current values: **4620 tests collected**, **284 OpenAPI paths / 351
-ops** (v0.2.0, regen 2026-09-21 via `scripts/gen_openapi.py`), **44 ADRs** — see
+ops** (v0.2.0, regen 2026-09-21 via `scripts/gen_openapi.py`), **49 ADRs** — see
 `AGENTS.md` and `docs/backend/openapi.yaml`.
 
 ## Diagram Index

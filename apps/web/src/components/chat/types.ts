@@ -223,6 +223,8 @@ export interface ChatMessage {
 
 export interface Thread {
   id: string;
+  /** Stable React/UI key preserved across client -> server id promotion (`remapThreadId`). */
+  clientKey?: string;
   title: string;
   agentName?: string;
   createdAt: string;

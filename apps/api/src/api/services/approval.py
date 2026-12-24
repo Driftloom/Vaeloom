@@ -254,23 +254,31 @@ class ApprovalManager:
         current = await self.get_approval(approval_id, db, user_workspaces=user_workspaces)
         if current.status != "PENDING":
             raise HTTPException(status_code=409, detail=f"Approval already {current.status.lower()}")
-        # HMAC drift verification: warn if payload was tampered between request and decide
-        try:
-            import os
-            import re
+        # HMAC drift verification (fail-closed): a payload that does not
+        # match its embedded signature, or a signed payload whose tag was
+        # stripped, must never be decidable. Previously this logged a
+        # warning and approved with 200 (FM-9). Legacy rows written before
+        # signing existed have no tag; with a secret configured they are
+        # refused here and must be re-requested -- failing closed is the
+        # point. Payload-less approvals carry no signature by construction
+        # (request_approval only signs non-empty payloads) and are unaffected.
+        import os
+        import re
 
-            secret = os.getenv("APPROVAL_HMAC_KEY", "") or os.getenv("ENCRYPTION_KEY", "")
-            # zero-trust: never fall back to JWT_SECRET (signing key ≠ HMAC key separation)
-            if secret and current.payload:
-                m = re.search(r"\[hmac:([0-9a-f]{32})\]", current.reason or "")
-                if m:
-                    expected = _payload_hmac(current.payload, secret)
-                    if m.group(1) != expected:
-                        import logging
+        secret = os.getenv("APPROVAL_HMAC_KEY", "") or os.getenv("ENCRYPTION_KEY", "")
+        # zero-trust: never fall back to JWT_SECRET (signing key ≠ HMAC key separation)
+        if secret and current.payload:
+            m = re.search(r"\[hmac:([0-9a-f]{32})\]", current.reason or "")
+            if not m or m.group(1) != _payload_hmac(current.payload, secret):
+                import logging
 
-                        logging.getLogger(__name__).warning(f"Approval {approval_id} payload HMAC mismatch — possible drift/tamper")
-        except Exception:
-            pass
+                logging.getLogger(__name__).warning(
+                    f"Approval {approval_id} payload HMAC check failed — refusing to decide"
+                )
+                raise HTTPException(
+                    status_code=403,
+                    detail="Approval payload integrity check failed; refusing to decide a tampered or unsigned approval",
+                )
         now = datetime.now(UTC)
         if current.workspace_id:
             from ..middleware.tenant import set_rls_session_vars

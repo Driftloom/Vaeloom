@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import secrets
 import time
 
@@ -55,6 +56,13 @@ MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # calls still require the double-submit token. /csrf-token itself must stay
 # skipped (it issues the token).
 #
+# /api/v1/auth/saml/callback is skipped for a different reason: it is a
+# cross-site form POST made by the identity provider, which cannot carry a
+# double-submit token. Its protection is the one-time request id and the
+# signed assertion: the response must echo a request id this SP issued, and
+# that id is consumed on first use. A CSRF token would add nothing there and
+# would make the SAML HTTP-POST binding impossible.
+#
 # /api/v1/auth/refresh used to be skipped unconditionally. That was correct when
 # refresh only accepted a body token. Now the browser client presents its refresh
 # credential as an ambient HttpOnly cookie, which makes the endpoint
@@ -62,8 +70,13 @@ MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # invalidates the previous token, repeatedly forcing it locks the victim out.
 # It is no longer skipped here; the cookie rule below decides, so bearer-based
 # SDK refreshes stay exempt while cookie-based browser refreshes are challenged.
-SKIP_PATHS = frozenset({"/health", "/health/ready", "/docs", "/openapi.json", "/redoc", "/metrics", "/csrf-token", "/api/v1/gmail/webhook", "/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password"})
+SKIP_PATHS = frozenset({"/health", "/health/ready", "/docs", "/openapi.json", "/redoc", "/metrics", "/csrf-token", "/api/v1/gmail/webhook", "/api/v1/auth/signup", "/api/v1/auth/login", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password", "/api/v1/auth/saml/callback"})
 SKIP_PREFIXES = frozenset({"/scim"})
+# The token-minting endpoint lives under /scim but is a cookie-reachable
+# management operation. It is excluded so a cookie-authenticated POST must
+# present the double-submit token; a Bearer caller is still exempt through
+# ``has_explicit_header_credential`` below.
+SKIP_PREFIX_EXCEPTIONS = frozenset({"/scim/tokens"})
 
 # /api/v1/auth/refresh used to be skipped outright. That was safe only while the
 # refresh credential arrived exclusively in the request body, because a body
@@ -77,6 +90,33 @@ SKIP_PREFIXES = frozenset({"/scim"})
 # credential actually being explicit. An SDK or CLI caller sending a body token is
 # exempt exactly as before; a browser caller arriving on the cookie is challenged.
 REFRESH_PATH = "/api/v1/auth/refresh"
+
+#: POST /api/v1/auth/sso/{provider} exchanges an explicit provider token from
+#: the request body for a Vaeloom session. The credential is not ambient — a
+#: cross-site page cannot forge it — so the double-submit token protects
+#: nothing there. The endpoint is public (the caller has no Vaeloom credential
+#: yet), so without this exemption the SDK flow is broken by a check that does
+#: not apply to it.
+#:
+#: The pattern is deliberately narrow: exactly one path segment after the
+#: prefix, POST only. A blanket "/api/v1/auth/sso" prefix skip is the exact
+#: anti-pattern this file removed for /api/v1/auth.
+SSO_TOKEN_PATH_PATTERN = re.compile(r"^/api/v1/auth/sso/[^/]+$")
+
+
+def has_explicit_header_credential(request: Request) -> bool:
+    """True only for credentials a browser cannot attach cross-site.
+
+    ``Authorization: Bearer …`` and ``X-API-Key`` are set by the caller's own
+    code. Any other ``Authorization`` scheme (notably ``Basic``) is *not*
+    explicit for this purpose: the auth middleware falls back to the ambient
+    session cookie for a non-Bearer header, so treating it as explicit would
+    let a cross-site request bypass the double-submit check.
+    """
+    authorization = request.headers.get("Authorization", "")
+    if authorization.startswith("Bearer "):
+        return True
+    return bool(request.headers.get("X-API-Key"))
 
 
 def _sign_token(token: str, secret: str) -> str:
@@ -133,10 +173,19 @@ class CSRFMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         path = request.url.path
 
-        if path in SKIP_PATHS or any(path.startswith(p) for p in SKIP_PREFIXES) or (path.startswith("/api/v1/connectors/") and path.endswith("/inbound-webhook")):
+        if path in SKIP_PATHS or any(path.startswith(p) and path not in SKIP_PREFIX_EXCEPTIONS for p in SKIP_PREFIXES) or (path.startswith("/api/v1/connectors/") and path.endswith("/inbound-webhook")):
             return await call_next(request)
 
         if request.method in MUTATING_METHODS:
+            # An explicit header credential is not attachable by a cross-site
+            # page, so those callers are CSRF-immune. The predicate is exact:
+            # `Authorization: Basic …` is NOT explicit here, because auth falls
+            # back to the session cookie for any non-Bearer scheme.
+            from .exception_handler import denial as _denial
+
+            if has_explicit_header_credential(request):
+                return await call_next(request)
+
             # The posture for every endpoint is unchanged: a mutating request
             # must present the double-submit token, whatever it authenticates
             # with. The single exception is /auth/refresh, and only when the
@@ -144,9 +193,16 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             # session cookie. Narrowing the exemption this way keeps the SDK
             # working without re-opening a cross-site rotation path.
             from ..services.session_cookies import reads_session_cookie
-            from .exception_handler import denial as _denial
 
             if path == REFRESH_PATH and not reads_session_cookie(request):
+                return await call_next(request)
+
+            # The SSO token exchange carries an explicit provider token in the
+            # body: not ambient, so not forgeable cross-site.
+            if (
+                request.method == "POST"
+                and SSO_TOKEN_PATH_PATTERN.match(path)
+            ):
                 return await call_next(request)
 
             csrf_header = request.headers.get("X-CSRF-Token", "")

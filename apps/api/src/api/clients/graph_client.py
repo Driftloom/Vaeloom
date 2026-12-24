@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from api.clients.refresh import capture_rotated_token, persist_rotated_token
 from api.config import settings
 
 logger = logging.getLogger(__name__)
@@ -38,11 +39,16 @@ class GraphClient:
         client_secret: str = "",
         refresh_token: str = "",
         tenant_id: str = "",
+        workspace_id: str | None = None,
     ):
         self.client_id = client_id or settings.ms_graph_client_id
         self.client_secret = client_secret or settings.ms_graph_client_secret
         self.refresh_token = refresh_token or settings.ms_graph_refresh_token
         self.tenant_id = tenant_id or settings.ms_graph_tenant_id or "common"
+        # Optional. When a caller knows the workspace, a rotated refresh token
+        # can be persisted on that workspace's connector. Callers that build
+        # ``GraphClient()`` without one keep the old in-memory-only behaviour.
+        self.workspace_id = workspace_id
         self._access_token: str | None = None
         self._configured = bool(self.client_id and self.client_secret and self.refresh_token)
 
@@ -65,9 +71,20 @@ class GraphClient:
                 raise GraphAuthError(f"Graph token refresh failed: {resp.status_code} {resp.text[:500]}")
             data = resp.json()
             self._access_token = data["access_token"]
-            # refresh_token may rotate
-            if data.get("refresh_token"):
-                self.refresh_token = data["refresh_token"]
+            # Microsoft can rotate the refresh token; the old one is normally
+            # invalidated at the same moment, so keeping the replacement is the
+            # only safe answer. Persist it when this client knows its workspace.
+            before = self.refresh_token
+            self.refresh_token = capture_rotated_token(data, self.refresh_token)
+            if self.refresh_token != before:
+                await persist_rotated_token(
+                    self.workspace_id,
+                    # One Graph client serves Outlook, Calendar and OneDrive
+                    # from a single token, so any Microsoft connector in the
+                    # workspace is the right row to stamp.
+                    ("graph", "microsoft_graph", "microsoft-graph", "outlook", "onedrive"),
+                    self.refresh_token,
+                )
             return self._access_token
 
     async def _get_headers(self) -> dict[str, str]:

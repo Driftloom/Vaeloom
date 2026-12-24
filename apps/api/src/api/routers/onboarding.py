@@ -52,6 +52,7 @@ async def update_onboarding_step(
         step=dto.step,
         step_data=dto.step_data,
         db=db,
+        skip=dto.skip,
     )
 
 
@@ -69,6 +70,7 @@ async def complete_onboarding(
         user_id=uuid.UUID(user_id),
         final_data=dto.final_data,
         db=db,
+        skip=dto.skip,
     )
 
 

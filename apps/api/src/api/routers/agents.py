@@ -27,6 +27,7 @@ from ..schemas.agent import (
 from ..services.agent_service import agent_service
 from ..services.memory_service import retrieve_grounding_dossier, retrieve_memory_and_vault_context
 from ..services.skill_injection import parse_skill_pin
+from ..workspace_access import authorize_workspace, caller_id
 
 router = APIRouter()
 
@@ -172,37 +173,6 @@ class ChatMessage(BaseModel):
     maxTokens: int | None = 4096
 
 
-async def _verify_workspace_access(workspace_id: str, current_user: dict, db: AsyncSession) -> None:
-    """Verify caller owns or is member of workspace — fail-closed (IDOR guard).
-
-    Returns 404 (not 403) to avoid workspace existence enumeration.
-    Matches temporal.py _verify_workflow_workspace_access pattern.
-    """
-    from sqlalchemy import select as _sel
-
-    from ..models.schema import Workspace, WorkspaceUser
-
-    try:
-        from uuid import UUID as _UUID
-
-        ws_uuid = _UUID(str(workspace_id))
-        uid = _UUID(str(current_user.get("sub") or current_user.get("user_id")))
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid ID format")
-    try:
-        r1 = await db.execute(_sel(Workspace).where(Workspace.id == ws_uuid, Workspace.user_id == uid))
-        if r1.scalar_one_or_none():
-            return
-        r2 = await db.execute(_sel(WorkspaceUser).where(WorkspaceUser.workspace_id == ws_uuid, WorkspaceUser.user_id == uid))
-        if r2.scalar_one_or_none():
-            return
-        raise HTTPException(status_code=404, detail="Workspace not found")
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=503, detail="Authorization check failed")
-
-
 @router.get("/commands", response_model=dict[str, Any])
 async def get_agent_commands(
     workspace_id: str | None = Query(None, description="Optional workspace ID"),
@@ -328,7 +298,7 @@ async def test_capability(
 
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(dto.workspace_id, current_user, db)
+    await authorize_workspace(db, dto.workspace_id, caller_id(current_user))
 
     start_time = time.perf_counter()
     raw_category = dto.category.lower().strip()
@@ -350,7 +320,11 @@ async def test_capability(
 
     if category == "skill":
         from ..services.capability_usage_service import record_usage_by_name
-        from ..services.skill_catalog_service import get_catalog_entry, validate_skill_document
+        from ..services.skill_catalog_service import (
+            get_catalog_entry,
+            resolve_skill_markdown,
+            validate_skill_document,
+        )
 
         row = await record_usage_by_name(
             db,
@@ -360,7 +334,7 @@ async def test_capability(
         )
         catalog = get_catalog_entry(cap_name)
         config = dict(row.config or {}) if row is not None else {}
-        markdown_doc = config.get("markdown_doc") or (catalog.markdown_doc if catalog else "")
+        markdown_doc, is_workspace_authored = resolve_skill_markdown(cap_name, config)
         required_scope = config.get("required_scope") or (catalog.required_scope if catalog else "")
         tags = _as_list(config.get("tags")) or (list(catalog.tags) if catalog else [])
         triggers = _as_list(config.get("triggers")) or (list(catalog.triggers) if catalog else [])
@@ -378,7 +352,11 @@ async def test_capability(
         status = result.status
         result_data = {
             "skill": cap_name,
-            "source": "catalog" if catalog else ("workspace" if row is not None else "none"),
+            "source": (
+                "workspace"
+                if is_workspace_authored
+                else ("catalog" if catalog else ("workspace" if row is not None else "none"))
+            ),
             "installed": row is not None,
             "rules_checked": result.rules_checked,
             "violations": [v.model_dump() for v in result.violations],
@@ -551,7 +529,7 @@ async def cancel_run(
 
     if not current_user:
         raise HTTPException(status_code=401, detail="Not authenticated")
-    await _verify_workspace_access(dto.workspaceId, current_user, db)
+    await authorize_workspace(db, dto.workspaceId, caller_id(current_user))
     try:
         state = await load_or_create_state(request_id)
     except Exception:
@@ -638,7 +616,7 @@ async def chat(
     if pin_malformed:
         logger.warning("SKILL_PIN malformed pin ignored; message treated as plain text")
     try:
-        await _verify_workspace_access(dto.workspaceId, current_user, db)
+        await authorize_workspace(db, dto.workspaceId, caller_id(current_user))
         bg_context = await retrieve_memory_and_vault_context(dto.workspaceId, residual, db)
     finally:
         # Crucial P0 Fix: Release DB connection immediately before awaiting long-running orchestrator loop
@@ -705,7 +683,7 @@ async def chat_stream(
     if pin_malformed:
         logger.warning("SKILL_PIN malformed pin ignored; message treated as plain text")
     try:
-        await _verify_workspace_access(dto.workspaceId, current_user, db)
+        await authorize_workspace(db, dto.workspaceId, caller_id(current_user))
         bg_context, dossier_items = await retrieve_grounding_dossier(dto.workspaceId, residual, db)
     finally:
         # Crucial P0 Fix: Release DB connection immediately before starting SSE stream
@@ -1021,7 +999,7 @@ async def get_models(
     user_id = current_user.get("sub") or current_user.get("user_id") if current_user else None
 
     if workspace_id:
-        await _verify_workspace_access(workspace_id, current_user, db)
+        await authorize_workspace(db, workspace_id, caller_id(current_user))
 
     has_user_openai = False
     has_user_anthropic = False

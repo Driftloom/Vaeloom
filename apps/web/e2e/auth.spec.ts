@@ -81,7 +81,11 @@ test.describe('auth', () => {
     await page.fill('#email', 'audit@vaeloom.test');
     await page.fill('#password', 'wrong-password');
     await page.click('button[type="submit"]');
-    await expect(page.locator('form [role="alert"]')).toBeVisible();
+    // The first 401 in a fresh process pays one-time auth-stack init:
+    // measured 6.19 s locally, while every later login answered in 0.3-1.2 s.
+    // The 5 s default raced that cold start instead of the app; 15 s still
+    // fails loudly if the alert never appears.
+    await expect(page.locator('form [role="alert"]')).toBeVisible({ timeout: 15_000 });
   });
 
   test('login succeeds and lands in workspace', async ({ page }) => {

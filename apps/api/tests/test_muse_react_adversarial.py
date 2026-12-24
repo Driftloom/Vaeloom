@@ -365,6 +365,18 @@ async def test_adv_react_off_falls_back_to_static(monkeypatch, db_session):
 
 @pytest.mark.asyncio
 async def test_adv_performance_smoke(adv_harness):
+    """Ten mocked runs stay under the ceiling, and the tooled ones dispatch a tool.
+
+    The dispatch count is the point. An ordering assertion
+    (``tooled_p50 >= single_p50``) used to stand in for it, but it compared two
+    independent order statistics from 4- and 6-sample groups with no tolerance,
+    and inverted on jitter in 2 of 8 isolated runs. ``tool_calls_total`` is
+    deterministic: four tooled runs must produce four calls, and a tooled path
+    that silently became a no-op produces zero.
+    """
+    from api.orchestrator.react_policy import get_react_stats, reset_react_metrics
+
+    reset_react_metrics()
     db = adv_harness["db"]
     ws = str(uuid.uuid4())
     await db.execute(select(Entity).limit(1))
@@ -402,7 +414,8 @@ async def test_adv_performance_smoke(adv_harness):
         "tooled_p95": round(_pct([l for l, _ in tooled], 0.95), 1),
         "error_rate": 0.0,
     }
-    assert rep["tooled_p50"] >= rep["single_p50"]
+    stats = get_react_stats()
+    assert stats["tool_calls_total"] == 4, stats
     assert rep["single_p95"] < 60000 and rep["tooled_p95"] < 60000
 
 

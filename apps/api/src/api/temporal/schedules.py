@@ -85,12 +85,6 @@ async def create_or_update_schedule(
             state=ScheduleState(note=f"vaeloom schedule {schedule_id}"),
             policy=SchedulePolicy(overlap=ScheduleOverlapPolicy.SKIP, catchup_window=timedelta(hours=24)),
         )
-        sched = Schedule(
-            action=action,
-            spec=spec,
-            state=ScheduleState(note=f"vaeloom schedule {schedule_id}"),
-            policy=SchedulePolicy(overlap=SchedulePolicy.OverlapPolicy.SKIP, catchup_window=timedelta(hours=24)),
-        )
         # create or update (upsert semantics)
         try:
             await client.create_schedule(f"sched:{workspace_id or 'global'}:{schedule_id}", sched)

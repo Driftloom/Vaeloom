@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { apiRequest, login, SECOND_USER } from './helpers';
+import { apiRequest, login, OUTSIDER_USER, SECOND_USER } from './helpers';
 
 /**
  * Identity & session security paths that previously had zero frontend test
@@ -266,35 +266,41 @@ test.describe('identity & session security', () => {
     const ctx = await browser.newContext();
     const outsider = await ctx.newPage();
     try {
-      await login(outsider, SECOND_USER); // demo — its own workspace, but NOT a
-      // member of audit's organization
+      // The outsider is seeded in its own tenant and is never re-pointed.
+      // A same-tenant workspace owner would pass `require_org_role` through the
+      // documented workspace-admin fallback, so only a foreign tenant is a
+      // genuine non-member as far as the tenant boundary is concerned.
+      await login(outsider, OUTSIDER_USER);
 
       // The organization's invitation roster (which exposes invitee email
-      // addresses) is admin-gated server-side. demo holds no role in audit's
-      // organization, so the write/read must be refused by the server — hiding
-      // the control in the UI is not an authorization check. The refusal is
-      // 403 (not a member/admin) or 404 (scoped lookup); either way, nothing
-      // about audit's invitation may leak to demo.
+      // addresses) is admin-gated server-side. The outsider holds no role in
+      // audit's organization, so the write/read must be refused by the server —
+      // hiding the control in the UI is not an authorization check.
       const listed = await apiRequest(outsider, {
         method: 'GET',
         path: `/api/v1/organizations/${orgId}/invitations`,
       });
+      // 403 exactly: `require_org_role` maps a failed membership/role check to
+      // 403 and never consults the org id for existence first.
       expect(
-        [403, 404],
-        `non-member invitation listing was not denied: ${listed.status} ${listed.text}`,
-      ).toContain(listed.status);
+        listed.status,
+        `non-member invitation listing did not answer 403: ${listed.status} ${listed.text}`,
+      ).toBe(403);
       expect(listed.text).not.toContain(invite.email);
 
-      // And demo must not be able to revoke audit's invitation either — an
-      // invitation is administered only by its owning organization's members.
+      // And the outsider must not be able to revoke audit's invitation either —
+      // an invitation is administered only by its owning organization's members.
       const revoked = await apiRequest(outsider, {
         method: 'DELETE',
         path: `/api/v1/organizations/invitations/${encodeURIComponent(invite.id)}`,
       });
+      // 404 exactly: the route resolves the invitation inside the caller's
+      // tenant before any role check, so a cross-tenant id is indistinguishable
+      // from a missing row.
       expect(
-        [403, 404],
-        `non-member invitation revoke was not denied: ${revoked.status} ${revoked.text}`,
-      ).toContain(revoked.status);
+        revoked.status,
+        `non-member invitation revoke did not answer 404: ${revoked.status} ${revoked.text}`,
+      ).toBe(404);
     } finally {
       await ctx.close();
     }

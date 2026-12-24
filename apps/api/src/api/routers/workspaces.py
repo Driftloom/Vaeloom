@@ -1,13 +1,14 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
-from ..dependencies import get_current_user
+from ..dependencies import get_current_user, require_workspace_role
 from ..schemas.workspace import CreateWorkspaceRequest, UpdateWorkspaceRequest, WorkspaceResponse
+from ..services.workspace_invitation_service import workspace_invitation_service
 from ..services.workspace_service import workspace_service
 
 router = APIRouter()
@@ -229,76 +230,139 @@ class InviteMemberRequest(BaseModel):
     role: str = "member"
 
 
-@router.post("/{workspace_id}/invites", status_code=201)
-async def invite_workspace_member(
-    workspace_id: str,
+@router.post("/{workspace_id}/invitations", status_code=202)
+async def create_workspace_invitation(
     dto: InviteMemberRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+    authorized_workspace_id: str = Depends(require_workspace_role("admin")),
+):
+    """Record a tenant-scoped invitation and attempt delivery.
+
+    Every non-error outcome is 202: the invitation row is durable whether or
+    not the email provider accepted the message. ``delivery`` is ``"sent"``
+    only for a real provider acceptance; simulation and failure are
+    ``"pending"`` and are never reported as success.
+    """
+    caller_id = current_user.get("sub") or current_user.get("id")
+    tenant_id = getattr(request.state, "tenant_id", None) or current_user.get("tenant_id")
+
+    invitation, _raw_token, delivery = await workspace_invitation_service.create_invitation(
+        db,
+        workspace_id=authorized_workspace_id,
+        tenant_id=tenant_id,
+        caller_id=str(caller_id),
+        email=dto.email,
+        role=dto.role,
+    )
+    return {
+        "status": "recorded",
+        "delivery": delivery,
+        "invitation_id": str(invitation.id),
+        "workspace_id": str(invitation.workspace_id),
+        "email": invitation.email,
+        "role": invitation.role,
+        "expires_at": invitation.expires_at.isoformat() if invitation.expires_at else None,
+    }
+
+
+@router.post(
+    "/{workspace_id}/invites",
+    status_code=202,
+    deprecated=True,
+    include_in_schema=True,
+)
+async def create_workspace_invitation_legacy(
+    dto: InviteMemberRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+    authorized_workspace_id: str = Depends(require_workspace_role("admin")),
+):
+    """Deprecated alias for ``POST /{workspace_id}/invitations``.
+
+    The old ``/invites`` path inserted a ``WorkspaceUser`` row directly for
+    any account with a matching email -- across tenants -- swallowed every
+    error, and answered ``201 {"status": "invited"}`` without recording
+    anything. A2 replaced that behaviour; this alias keeps the *path* alive
+    so an existing client gets a real invitation rather than a 404, but it
+    now carries the same tenant-scoped semantics and the same 202 envelope
+    as the canonical route.
+
+    The status code and the body shape changed on purpose: 201 ``"invited"``
+    promised a membership that was never created.
+    """
+    return await create_workspace_invitation(
+        dto,
+        request,
+        db,
+        current_user,
+        authorized_workspace_id,
+    )
+
+
+@router.get("/{workspace_id}/invitations")
+async def list_workspace_invitations(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+    authorized_workspace_id: str = Depends(require_workspace_role("admin")),
+):
+    """List invitations for one workspace in the caller's tenant."""
+    tenant_id = getattr(request.state, "tenant_id", None) or current_user.get("tenant_id")
+    items = await workspace_invitation_service.list_invitations(
+        db, workspace_id=authorized_workspace_id, tenant_id=tenant_id
+    )
+    return {"items": items, "total": len(items)}
+
+
+@router.delete("/{workspace_id}/invitations/{invitation_id}")
+async def revoke_workspace_invitation(
+    invitation_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+    authorized_workspace_id: str = Depends(require_workspace_role("admin")),
+):
+    """Revoke a pending invitation. Only pending rows can be revoked."""
+    caller_id = current_user.get("sub") or current_user.get("id")
+    tenant_id = getattr(request.state, "tenant_id", None) or current_user.get("tenant_id")
+    return await workspace_invitation_service.revoke_invitation(
+        db,
+        workspace_id=authorized_workspace_id,
+        invitation_id=invitation_id,
+        tenant_id=tenant_id,
+        caller_id=str(caller_id),
+    )
+
+
+@router.post("/invitations/{token}/accept")
+async def accept_workspace_invitation(
+    token: str,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    if not current_user:
-        raise HTTPException(status_code=401, detail="Not authenticated")
-    user_id = current_user.get("sub")
-    ws = await workspace_service.find_by_id(workspace_id=workspace_id, user_id=user_id, db=db)
-    if not ws:
-        raise HTTPException(status_code=404, detail="Workspace not found or access denied")
+    """Accept an invitation addressed to the authenticated account.
 
-    # RBAC Enforcement (GAP-TEN-03): Only workspace owner or admin can invite members
-    from ..models.schema import User, WorkspaceUser
+    Same-tenant only by default. A cross-tenant account must sign up through
+    the invitation token instead; acceptance here never moves an account
+    between tenants.
+    """
+    caller_id = current_user.get("sub") or current_user.get("id")
+    return await workspace_invitation_service.accept_invitation(
+        db, token=token, user_id=str(caller_id)
+    )
 
-    caller_uid = uuid.UUID(user_id)
-    ws_uuid = uuid.UUID(workspace_id)
-    is_owner = (ws.user_id == caller_uid)
-    if not is_owner:
-        role_res = await db.execute(
-            select(WorkspaceUser.role).where(
-                WorkspaceUser.workspace_id == ws_uuid,
-                WorkspaceUser.user_id == caller_uid,
-            )
-        )
-        caller_role = role_res.scalar_one_or_none()
-        if not caller_role or caller_role.upper() not in ("ADMIN", "OWNER"):
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: Only workspace owners and admins can invite members",
-            )
 
-    try:
-        from sqlalchemy import func, text
-        await db.execute(
-            text("SELECT set_config('app.lookup_email', :email, true)"),
-            {"email": str(dto.email).strip().lower()},
-        )
-    except Exception:
-        pass
-
-    u_res = await db.execute(select(User).where(func.lower(User.email) == str(dto.email).strip().lower()))
-    target_user = u_res.scalar_one_or_none()
-
-    try:
-        ws_uuid = uuid.UUID(workspace_id)
-        if target_user:
-            existing = await db.execute(
-                select(WorkspaceUser).where(
-                    WorkspaceUser.workspace_id == ws_uuid, WorkspaceUser.user_id == target_user.id
-                )
-            )
-            if not existing.scalar_one_or_none():
-                member = WorkspaceUser(
-                    id=uuid.uuid4(),
-                    workspace_id=ws_uuid,
-                    user_id=target_user.id,
-                    role=dto.role.lower(),
-                )
-                db.add(member)
-                await db.commit()
-    except Exception:
-        pass
-
-    return {
-        "status": "invited",
-        "email": dto.email,
-        "role": dto.role,
-        "workspace_id": workspace_id,
-        "message": f"Invitation successfully sent to {dto.email}",
-    }
+@router.post("/invitations/{token}/decline")
+async def decline_workspace_invitation(
+    token: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Decline an invitation addressed to the authenticated account."""
+    caller_id = current_user.get("sub") or current_user.get("id")
+    return await workspace_invitation_service.decline_invitation(
+        db, token=token, user_id=str(caller_id)
+    )

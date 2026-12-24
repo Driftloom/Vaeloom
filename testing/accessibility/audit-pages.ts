@@ -13,55 +13,88 @@ interface RouteEntry {
   dynamic?: Record<string, string>;
 }
 
+// Workspace routes need an authenticated, seeded workspace. When
+// A11Y_WORKSPACE_ID is unset they are skipped (logged in main) rather than
+// audited as the login redirect -- the previous version substituted the
+// literal id "demo", which redirected every workspace page to /login and
+// then reported axe results for the login page as if they were the
+// workspace page's. The authenticated PR gate that covers real workspace
+// pages is apps/web/e2e/quality.spec.ts (ci-frontend.yml).
+const WORKSPACE_ID = process.env.A11Y_WORKSPACE_ID || '';
+
 const routes: RouteEntry[] = [
   { path: '/', name: 'Home' },
-  { path: '/auth/login', name: 'Login' },
-  { path: '/auth/signup', name: 'Sign Up' },
+  { path: '/login', name: 'Login' },
+  { path: '/signup', name: 'Sign Up' },
   {
     path: '/workspace/[workspaceId]',
     name: 'Workspace Dashboard',
-    dynamic: { workspaceId: 'demo' },
+    dynamic: { workspaceId: WORKSPACE_ID },
   },
-  { path: '/workspace/[workspaceId]/admin', name: 'Admin', dynamic: { workspaceId: 'demo' } },
+  { path: '/workspace/[workspaceId]/admin', name: 'Admin', dynamic: { workspaceId: WORKSPACE_ID } },
   {
     path: '/workspace/[workspaceId]/applications',
     name: 'Applications',
-    dynamic: { workspaceId: 'demo' },
+    dynamic: { workspaceId: WORKSPACE_ID },
   },
-  { path: '/workspace/[workspaceId]/billing', name: 'Billing', dynamic: { workspaceId: 'demo' } },
-  { path: '/workspace/[workspaceId]/chat', name: 'Chat', dynamic: { workspaceId: 'demo' } },
+  {
+    path: '/workspace/[workspaceId]/billing',
+    name: 'Billing',
+    dynamic: { workspaceId: WORKSPACE_ID },
+  },
+  { path: '/workspace/[workspaceId]/chat', name: 'Chat', dynamic: { workspaceId: WORKSPACE_ID } },
   {
     path: '/workspace/[workspaceId]/connectors',
     name: 'Connectors',
-    dynamic: { workspaceId: 'demo' },
+    dynamic: { workspaceId: WORKSPACE_ID },
   },
   {
     path: '/workspace/[workspaceId]/developer',
     name: 'Developer',
-    dynamic: { workspaceId: 'demo' },
+    dynamic: { workspaceId: WORKSPACE_ID },
   },
   {
     path: '/workspace/[workspaceId]/feature-flags',
     name: 'Feature Flags',
-    dynamic: { workspaceId: 'demo' },
+    dynamic: { workspaceId: WORKSPACE_ID },
   },
-  { path: '/workspace/[workspaceId]/files', name: 'Files', dynamic: { workspaceId: 'demo' } },
-  { path: '/workspace/[workspaceId]/history', name: 'History', dynamic: { workspaceId: 'demo' } },
-  { path: '/workspace/[workspaceId]/jobs', name: 'Jobs', dynamic: { workspaceId: 'demo' } },
+  { path: '/workspace/[workspaceId]/files', name: 'Files', dynamic: { workspaceId: WORKSPACE_ID } },
+  {
+    path: '/workspace/[workspaceId]/history',
+    name: 'History',
+    dynamic: { workspaceId: WORKSPACE_ID },
+  },
+  { path: '/workspace/[workspaceId]/jobs', name: 'Jobs', dynamic: { workspaceId: WORKSPACE_ID } },
   {
     path: '/workspace/[workspaceId]/marketplace',
     name: 'Marketplace',
-    dynamic: { workspaceId: 'demo' },
+    dynamic: { workspaceId: WORKSPACE_ID },
   },
-  { path: '/workspace/[workspaceId]/memory', name: 'Memory', dynamic: { workspaceId: 'demo' } },
+  {
+    path: '/workspace/[workspaceId]/memory',
+    name: 'Memory',
+    dynamic: { workspaceId: WORKSPACE_ID },
+  },
   {
     path: '/workspace/[workspaceId]/organizations',
     name: 'Organizations',
-    dynamic: { workspaceId: 'demo' },
+    dynamic: { workspaceId: WORKSPACE_ID },
   },
-  { path: '/workspace/[workspaceId]/resume', name: 'Resume', dynamic: { workspaceId: 'demo' } },
-  { path: '/workspace/[workspaceId]/schedule', name: 'Schedule', dynamic: { workspaceId: 'demo' } },
-  { path: '/workspace/[workspaceId]/settings', name: 'Settings', dynamic: { workspaceId: 'demo' } },
+  {
+    path: '/workspace/[workspaceId]/resume',
+    name: 'Resume',
+    dynamic: { workspaceId: WORKSPACE_ID },
+  },
+  {
+    path: '/workspace/[workspaceId]/schedule',
+    name: 'Schedule',
+    dynamic: { workspaceId: WORKSPACE_ID },
+  },
+  {
+    path: '/workspace/[workspaceId]/settings',
+    name: 'Settings',
+    dynamic: { workspaceId: WORKSPACE_ID },
+  },
 ];
 
 function resolvePath(route: RouteEntry): string {
@@ -87,18 +120,40 @@ interface AuditResult {
   incomplete: number;
 }
 
+function loadFailure(route: RouteEntry, url: string, detail: string): AuditResult {
+  // A page that did not load is a critical failure, never a silent pass.
+  // (The previous catch returned zero violations, so outages and wrong
+  // routes reported green.)
+  return {
+    page: route.name,
+    url,
+    violations: [
+      {
+        id: 'page-load-failed',
+        impact: 'critical',
+        description: detail,
+        tags: [],
+        nodes: 0,
+      },
+    ],
+    passes: 0,
+    incomplete: 0,
+  };
+}
+
 async function auditPage(page: any, route: RouteEntry): Promise<AuditResult> {
   const url = `${BASE_URL}${resolvePath(route)}`;
   try {
     await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
-  } catch {
-    return {
-      page: route.name,
+  } catch (err) {
+    return loadFailure(route, url, `Failed to load ${url}: ${String(err)}`);
+  }
+  if (route.dynamic && page.url().includes('/login')) {
+    return loadFailure(
+      route,
       url,
-      violations: [],
-      passes: 0,
-      incomplete: 0,
-    };
+      `Workspace route redirected to login (${page.url()}); authenticated audit is not configured for this run.`,
+    );
   }
 
   const results = await new AxeBuilder({ page })
@@ -132,10 +187,18 @@ async function main() {
   });
   const page = await context.newPage();
 
+  const activeRoutes = routes.filter((r) => !r.dynamic || WORKSPACE_ID);
+  const skippedWorkspaceRoutes = routes.length - activeRoutes.length;
+  if (skippedWorkspaceRoutes > 0) {
+    console.log(
+      `Skipping ${skippedWorkspaceRoutes} workspace routes: set A11Y_WORKSPACE_ID to a seeded workspace id to audit them authenticated.`,
+    );
+  }
+
   const allResults: AuditResult[] = [];
   let criticalViolations = 0;
 
-  for (const route of routes) {
+  for (const route of activeRoutes) {
     const result = await auditPage(page, route);
     allResults.push(result);
 

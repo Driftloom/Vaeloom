@@ -2,17 +2,31 @@ import os
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
-from ..models.schema import User
+from ..dependencies import require_role
+from ..errors import ApiError
+from ..models.schema import Tenant, User
 
 
 def _get_scim_token() -> str:
     return os.environ.get("SCIM_TOKEN", "")
+
+
+def _get_scim_tenant_id() -> str:
+    """Tenant a legacy global SCIM token is bound to.
+
+    A global token with no binding would authenticate SCIM writes with
+    ``tenant_id=None``, which every query treats as "all tenants". That is a
+    cross-tenant write credential, so the fallback is disabled unless this is
+    set explicitly.
+    """
+    return os.environ.get("SCIM_TENANT_ID", "").strip()
 
 SCHEMAS_USER = "urn:ietf:params:scim:schemas:core:2.0:User"
 SCHEMAS_GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group"
@@ -56,12 +70,40 @@ class SCIMPatchOp(BaseModel):
 router = APIRouter()
 
 
+class ScimError(HTTPException):
+    """RFC 7644 §3.12 error response.
+
+    ``detail`` carries the complete wire body so the registered handler can
+    return it verbatim as ``application/scim+json``. SCIM clients must never
+    receive the product envelope from ``middleware/exception_handler.py``.
+    """
+
+    def __init__(self, status_code: int, detail: str, scim_type: str | None = None):
+        body: dict[str, Any] = {
+            "schemas": [SCHEMAS_ERROR],
+            "detail": detail,
+            "status": str(status_code),
+        }
+        if scim_type:
+            body["scimType"] = scim_type
+        super().__init__(status_code=status_code, detail=body)
+        self.scim_type = scim_type
+
+
+async def scim_exception_handler(request: Request, exc: ScimError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=exc.detail,
+        media_type="application/scim+json",
+    )
+
+
 async def verify_scim_token(
     authorization: str | None = Header(None),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     if not authorization:
-        raise HTTPException(status_code=401, detail="Missing Authorization header")
+        raise ScimError(401, "Missing Authorization header")
     token = authorization.removeprefix("Bearer ").strip()
 
     # 1. Check per-tenant SCIM tokens (SHA-256 hashed)
@@ -76,14 +118,17 @@ async def verify_scim_token(
     )
     scim_token_rec = res.scalar_one_or_none()
     if scim_token_rec:
-        return {"tenant_id": scim_token_rec.tenant_id}
+        return {"tenant_id": str(scim_token_rec.tenant_id)}
 
-    # 2. Fallback to global SCIM_TOKEN if configured
+    # 2. Fallback to global SCIM_TOKEN, but only when it is bound to a tenant.
     global_scim = _get_scim_token()
     if global_scim and token == global_scim:
-        return {"tenant_id": None}
+        bound_tenant = _get_scim_tenant_id()
+        if not bound_tenant:
+            raise ScimError(401, "Global SCIM token is not bound to a tenant")
+        return {"tenant_id": bound_tenant}
 
-    raise HTTPException(status_code=401, detail="Invalid SCIM token")
+    raise ScimError(401, "Invalid SCIM token")
 
 
 def _scim_user_response(user: User) -> dict:
@@ -104,10 +149,43 @@ def _scim_user_response(user: User) -> dict:
 
 @router.post("/tokens", status_code=201)
 async def create_tenant_scim_token(
-    tenant_id: uuid.UUID = Query(...),
+    request: Request,
+    tenant_id: uuid.UUID | None = Query(
+        None,
+        description=(
+            "Deprecated. When supplied it must equal the caller's tenant; the "
+            "tenant is always derived from the authenticated context."
+        ),
+    ),
     name: str = Query("SCIM Token"),
     db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(require_role("admin")),
 ):
+    """Mint a SCIM bearer token for the caller's own tenant (A0.4).
+
+    This endpoint sits under the public ``/scim`` prefix but is a tenant-admin
+    operation: the auth middleware no longer exempts it (see
+    ``PUBLIC_PREFIX_EXCEPTIONS``), and the tenant is taken from the
+    authenticated context, never from the query string.
+    """
+    caller_tenant = getattr(request.state, "tenant_id", None) or current_user.get("tenant_id")
+    if not caller_tenant:
+        raise ApiError("scim_token_forbidden", "Caller has no tenant")
+
+    try:
+        caller_tenant_uuid = uuid.UUID(str(caller_tenant))
+    except (TypeError, ValueError):
+        raise ApiError("scim_token_forbidden", "Caller tenant is malformed") from None
+
+    if tenant_id is not None and tenant_id != caller_tenant_uuid:
+        raise ApiError(
+            "scim_token_forbidden",
+            "Cannot mint a SCIM token for another tenant",
+        )
+
+    if await db.get(Tenant, caller_tenant_uuid) is None:
+        raise ApiError("tenant_not_found")
+
     import hashlib
     import secrets
 
@@ -115,7 +193,7 @@ async def create_tenant_scim_token(
     raw_token = f"scim_{secrets.token_urlsafe(32)}"
     token_hash = hashlib.sha256(raw_token.encode()).hexdigest()
     scim_token = TenantScimToken(
-        tenant_id=tenant_id,
+        tenant_id=caller_tenant_uuid,
         token_hash=token_hash,
         name=name,
     )
@@ -123,7 +201,7 @@ async def create_tenant_scim_token(
     await db.commit()
     return {
         "id": str(scim_token.id),
-        "tenant_id": str(tenant_id),
+        "tenant_id": str(caller_tenant_uuid),
         "token": raw_token,
         "name": name,
     }
@@ -141,7 +219,7 @@ async def create_scim_user(
         query = query.where(User.tenant_id == tenant_id)
     existing = await db.execute(query)
     if existing.scalar_one_or_none():
-        raise HTTPException(status_code=409, detail=f"User '{dto.userName}' already exists")
+        raise ScimError(409, f"User '{dto.userName}' already exists", "uniqueness")
 
     display_name = dto.userName
     if dto.name and dto.name.formatted:
@@ -202,7 +280,7 @@ async def get_scim_user(
     result = await db.execute(query)
     user = result.scalar_one_or_none()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise ScimError(404, "User not found", "notFound")
     return _scim_user_response(user)
 
 
@@ -220,7 +298,7 @@ async def update_scim_user(
     result = await db.execute(query)
     user = result.scalar_one_or_none()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise ScimError(404, "User not found", "notFound")
 
     display_name = dto.userName
     if dto.name and dto.name.formatted:
@@ -249,7 +327,7 @@ async def patch_scim_user(
     result = await db.execute(query)
     user = result.scalar_one_or_none()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise ScimError(404, "User not found", "notFound")
 
     for op in dto.Operations:
         op_type = op.get("op", "").lower()
@@ -289,7 +367,7 @@ async def delete_scim_user(
     result = await db.execute(query)
     user = result.scalar_one_or_none()
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise ScimError(404, "User not found", "notFound")
     user.status = "INACTIVE"
     db.add(user)
 

@@ -10,7 +10,7 @@ import uuid
 
 from sqlalchemy import inspect, text
 
-from ..services.memory_type_packs import CAREER_PACK_SLUG, CAREER_TYPES
+from ..services.memory_type_packs import CAREER_PACK_SLUG, CAREER_PACK_VERSION, CAREER_TYPES
 
 VERSION = "0011_memory_type_packs"
 
@@ -37,7 +37,14 @@ async def upgrade(conn) -> None:
             )
         """))
 
-    # Seed default career pack if not present
+    # Seed default career pack if not present.
+    #
+    # The version is the *current* pack revision, not a literal. This runner
+    # seeds `list(CAREER_TYPES)` -- the vocabulary the code knows about right
+    # now -- and the row's version is what gets stamped on every memory as
+    # `type_pack_version`. A row claiming revision 1 while carrying revision 2's
+    # vocabulary would be a false provenance claim on every row written against
+    # it, so the constant moves with the vocabulary.
     res = await conn.execute(
         text("SELECT COUNT(*) FROM memory_type_packs WHERE slug = :slug"),
         {"slug": CAREER_PACK_SLUG},
@@ -51,7 +58,7 @@ async def upgrade(conn) -> None:
             {
                 "id": str(uuid.uuid4()),
                 "slug": CAREER_PACK_SLUG,
-                "version": 1,
+                "version": CAREER_PACK_VERSION,
                 "label": "Career Domain",
                 "types": json.dumps(list(CAREER_TYPES)),
                 "is_active": True,
