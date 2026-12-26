@@ -42,15 +42,19 @@ trigger fires — not before.
 - [x] Backfill seeded `demo.db` vector & chunk tables (completed 2026-12-10):
       `apps/api/scripts/seed.py` seeds 2 `DocumentChunk` rows, 8 `Embedding`
       rows, and populates `embedding` + `vector_id` across all 6 `Memory` rows.
-- [x] Embedding backfill (done 2026-12-09): `build_memory` parity upsert landed
-      with the CodeRabbit-fix commit; backfill script
-      `apps/api/scripts/backfill_memory_embeddings.py` (+7 tests). Executed
-      against the seeded `demo.db` 2026-12-10: 6 rows embedded (column kept;
-      index publish reports `unpublished` on SQLite where the PG store cannot
-      write — those rows remain searchable via the cosine fallback).
-- [ ] Embedding parity pass for column-only rows: publish rows with
-      `embedding NOT NULL` but absent from the `embeddings` index (the
-      backfill's `unpublished` set on PostgreSQL/Qdrant). Trigger: first
+- [x] Embedding backfill (done 2026-12-09; hardened 2026-12-26): `build_memory`
+      parity upsert landed with the CodeRabbit-fix commit;
+      `apps/api/scripts/backfill_memory_embeddings.py` re-reads each candidate
+      under row lock, applies verified PostgreSQL RLS scope (tenant +
+      workspace), publishes to the primary index, and clears `embedding` on
+      provider/publish failure so rows stay retryable. Counters split
+      `skipped_no_vector` / `skipped_publish_failed` / `skipped_ineligible`
+      (`test_memory_embedding_backfill.py`, 18 passed serial). Earlier
+      2026-12-10 run against seeded `demo.db` embedded 6 rows on SQLite, where
+      the PG vector store cannot publish.
+- [ ] Embedding parity pass for any legacy column-only rows: publish rows with
+      `embedding NOT NULL` but absent from the `embeddings` index (left only by
+      pre-2026-12-26 backfill runs on PostgreSQL/Qdrant). Trigger: first
       PostgreSQL deployment where primary vector search must rank pre-fix rows
       alongside indexed ones; SQLite deployments do not need it.
 - [x] Showcase readiness cleanup (Batches S0–S2, completed 2026-12-10):

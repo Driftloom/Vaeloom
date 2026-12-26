@@ -28,6 +28,21 @@ const DEMO_DB = path.join(ROOT, "demo.db");
 const API_PORT = Number(process.env.DEMO_API_PORT ?? 8000);
 const WEB_PORT = Number(process.env.DEMO_WEB_PORT ?? 3000);
 
+// Same rule as scripts/seed.py, e2e/api-launcher.py and e2e/helpers.ts: use
+// the default only when the variable is unset; fail fast if it is set but
+// blank, so a blank CI secret cannot seed or advertise an empty credential.
+function envRequiredNonblank(name, fallback) {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  if (!raw.trim()) {
+    throw new Error(`${name} is set but blank; unset it or provide a value.`);
+  }
+  return raw;
+}
+
+const DEMO_EMAIL = envRequiredNonblank("DEMO_EMAIL", "demo@vaeloom.app").trim().toLowerCase();
+const DEMO_PASSWORD = envRequiredNonblank("DEMO_PASSWORD", "demo1234");
+
 const args = new Set(process.argv.slice(2));
 const apiOnly = args.has("--api-only");
 const webOnly = args.has("--web-only");
@@ -340,8 +355,8 @@ async function main() {
     // (SSO_PROVIDERS="{}" above). Never set these in a real deployment.
     const webEnv = {
       NEXT_PUBLIC_DEMO_MODE: "true",
-      NEXT_PUBLIC_DEMO_EMAIL: process.env.DEMO_EMAIL ?? "demo@vaeloom.app",
-      NEXT_PUBLIC_DEMO_PASSWORD: process.env.DEMO_PASSWORD ?? "demo1234",
+      NEXT_PUBLIC_DEMO_EMAIL: DEMO_EMAIL,
+      NEXT_PUBLIC_DEMO_PASSWORD: DEMO_PASSWORD,
       ...(API_PORT === 8000
         ? {}
         : { NEXT_PUBLIC_API_URL: `http://127.0.0.1:${API_PORT}` }),
@@ -355,8 +370,6 @@ async function main() {
     if (!(await waitFor(`http://localhost:${WEB_PORT}/login`, "Web"))) shutdown(1);
   }
 
-  const demoEmail = process.env.DEMO_EMAIL ?? "demo@vaeloom.app";
-  const demoPassword = process.env.DEMO_PASSWORD ?? "demo1234";
   console.log("\n" + "=".repeat(64));
   if (startWeb) console.log(`  Open     http://127.0.0.1:${WEB_PORT}/login`);
   if (startApi) {
@@ -365,7 +378,7 @@ async function main() {
       console.log(`  Swagger  Sign in on http://127.0.0.1:${WEB_PORT}/login first so /docs shares the session cookie (or click Authorize in Swagger).`);
     }
   }
-  console.log(`  Sign in  ${demoEmail} / ${demoPassword}`);
+  console.log(`  Sign in  ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
   console.log(`  Data     ${DEMO_DB}`);
   if (startApi) {
     console.log(

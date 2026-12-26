@@ -74,6 +74,10 @@ uv run --project apps/api playwright install chromium
   without the header elsewhere you get 403. Test account (local DB only):
   `demo@vaeloom.app` / `demo1234` (seeded demo DB; sign up if missing).
   Override with `DEMO_EMAIL` / `DEMO_PASSWORD` for a different fixture.
+  Set them in the shell environment: `seed.py` does not read `.env`, and blank
+  values are rejected. `DEMO_PASSWORD` only applies when the account is created
+  or its legacy non-bcrypt hash is repaired; reseeding an existing bcrypt
+  account keeps its password, so delete it or change the password another way.
 
 ## 5. Tests
 

@@ -35,10 +35,27 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 
-DEMO_EMAIL = os.environ.get("DEMO_EMAIL", "demo@vaeloom.app").strip().lower()
+
+def _env_required_nonblank(name: str, default: str) -> str:
+    """Use the default only when unset; fail fast on an explicitly blank value.
+
+    CI secrets commonly expand an unset secret to an empty string. Falling back
+    to the published default would then seed a known credential into a database
+    that ``ALLOW_REMOTE_SEED`` opened, and accepting a blank value would seed an
+    empty email or password.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    if not raw.strip():
+        raise SystemExit(f"{name} is set but blank; unset it or provide a value.")
+    return raw
+
+
+DEMO_EMAIL = _env_required_nonblank("DEMO_EMAIL", "demo@vaeloom.app").strip().lower()
 # Local default, overridable per environment. The account only ever exists in a
 # database this script seeds; see the non-local guard in seed().
-DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD", "demo1234")
+DEMO_PASSWORD = _env_required_nonblank("DEMO_PASSWORD", "demo1234")
 # bcrypt is what AuthService.verify_password calls. A SHA-256 digest here (the
 # previous value) could never be verified by the login path, so the documented
 # demo credential was unusable on a seed.py-created database.

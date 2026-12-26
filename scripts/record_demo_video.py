@@ -27,13 +27,28 @@ import httpx
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB_URL = os.environ.get("VAELOOM_DEMO_WEB_URL", "http://localhost:3000").rstrip("/")
-API_URL = os.environ.get("VAELOOM_DEMO_API_URL", "http://127.0.0.1:8000").rstrip("/")
+
+
+def _env_required_nonblank(name: str, default: str) -> str:
+    """Use the default only when unset; fail fast on an explicitly blank value.
+
+    Same rule as `scripts/capture_screenshots.py` and `scripts/seed.py`.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    if not raw.strip():
+        raise SystemExit(f"{name} is set but blank; unset it or provide a value.")
+    return raw
+
+
+WEB_URL = _env_required_nonblank("VAELOOM_DEMO_WEB_URL", "http://localhost:3000").rstrip("/")
+API_URL = _env_required_nonblank("VAELOOM_DEMO_API_URL", "http://127.0.0.1:8000").rstrip("/")
 OUT_DIR = Path(sys.argv[1]) if len(sys.argv) > 1 else (ROOT / "docs" / "screenshots")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-EMAIL = os.environ.get("DEMO_EMAIL", "demo@vaeloom.app")
-PASSWORD = os.environ.get("DEMO_PASSWORD", "demo1234")
+EMAIL = _env_required_nonblank("DEMO_EMAIL", "demo@vaeloom.app").strip().lower()
+PASSWORD = _env_required_nonblank("DEMO_PASSWORD", "demo1234")
 
 
 @dataclass

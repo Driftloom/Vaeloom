@@ -13,6 +13,7 @@ import asyncio
 import importlib.util
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import bcrypt
 import pytest
@@ -78,7 +79,9 @@ def test_seed_refuses_a_remote_database(monkeypatch):
     seed = _load(SEED_PATH, "vaeloom_seed_refuses_remote")
     with pytest.raises(SystemExit) as excinfo:
         asyncio.run(seed.seed())
-    assert "db.example.com" in str(excinfo.value)
+    remote_host = urlsplit(REMOTE_URL).hostname
+    assert remote_host == "db.example.com"
+    assert f"authority host '{remote_host}'" in str(excinfo.value)
 
 
 def test_demo_password_hash_is_bcrypt_and_verifies(monkeypatch):
@@ -104,6 +107,26 @@ def test_demo_email_normalization(monkeypatch):
     monkeypatch.setenv("DEMO_EMAIL", "  Demo@Vaeloom.App  ")
     seed = _load(SEED_PATH, "vaeloom_seed_email_norm")
     assert seed.DEMO_EMAIL == "demo@vaeloom.app"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("DEMO_EMAIL", ""),
+        ("DEMO_EMAIL", "   "),
+        ("DEMO_PASSWORD", ""),
+        ("DEMO_PASSWORD", " \t\n "),
+    ],
+)
+def test_seed_rejects_blank_demo_credentials(monkeypatch, name, value):
+    monkeypatch.delenv("DEMO_EMAIL", raising=False)
+    monkeypatch.delenv("DEMO_PASSWORD", raising=False)
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(SystemExit) as excinfo:
+        _load(SEED_PATH, f"vaeloom_seed_blank_{name.lower()}")
+
+    assert f"{name} is set but blank" in str(excinfo.value)
 
 
 def test_seed_guard_respects_pghost_fallback(monkeypatch):
@@ -175,6 +198,30 @@ def test_launcher_guard_treats_only_local_targets_as_safe(monkeypatch, url: str,
     monkeypatch.delenv("PGHOST", raising=False)
     launcher = _load(LAUNCHER_PATH, "vaeloom_e2e_launcher_predicate")
     assert launcher.is_local_database(url) is expected
+
+
+CREDENTIAL_ENV_VARS = (
+    "TEST_EMAIL",
+    "TEST_PASSWORD",
+    "DEMO_EMAIL",
+    "DEMO_PASSWORD",
+    "OUTSIDER_EMAIL",
+    "OUTSIDER_PASSWORD",
+    "ONBOARDING_EMAIL",
+    "ONBOARDING_PASSWORD",
+)
+
+
+@pytest.mark.parametrize("name", CREDENTIAL_ENV_VARS)
+def test_launcher_rejects_blank_fixture_credentials(monkeypatch, name):
+    for var in CREDENTIAL_ENV_VARS:
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv(name, "   " if name.endswith("_EMAIL") else "")
+
+    with pytest.raises(SystemExit) as excinfo:
+        _load(LAUNCHER_PATH, f"vaeloom_e2e_launcher_blank_{name.lower()}")
+
+    assert f"{name} is set but blank" in str(excinfo.value)
 
 
 def test_launcher_credentials_are_env_overridable(monkeypatch):
@@ -250,7 +297,9 @@ def test_launcher_skips_when_database_url_alias_is_remote(monkeypatch, capsys):
 
 def test_non_local_diagnostics_report_source():
     seed = _load(SEED_PATH, "vaeloom_seed_diagnostics")
-    assert "authority host 'db.example.com'" in seed.get_non_local_endpoint(REMOTE_URL)
+    remote_host = urlsplit(REMOTE_URL).hostname
+    assert remote_host == "db.example.com"
+    assert f"authority host '{remote_host}'" in seed.get_non_local_endpoint(REMOTE_URL)
     assert "query host 'remote.example:5432'" in seed.get_non_local_endpoint(
         "postgresql+asyncpg:///db?host=remote.example:5432"
     )

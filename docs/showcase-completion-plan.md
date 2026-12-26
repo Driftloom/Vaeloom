@@ -366,8 +366,12 @@ full suite, SBOM-as-security-theatre without a patch SLA.
   Remaining: backfill job for pre-fix rows + `embeddings`-table parity
   (see TODOS.md). **Update 2026-12-09:** parity upsert landed in
   `build_memory` and the backfill script shipped
-  (`apps/api/scripts/backfill_memory_embeddings.py`, 5 tests; CLI dry-run
-  against the seeded `demo.db` scanned 6 vectorless rows, wrote nothing).
+  (`apps/api/scripts/backfill_memory_embeddings.py`; CLI dry-run against the
+  seeded `demo.db` scanned 6 vectorless rows, wrote nothing). **Update
+  2026-12-26:** backfill hardened for per-row locking, verified PostgreSQL
+  RLS scope, explicit scope predicates, primary-index publication, and
+  clearing `embedding` on failure with split skip counters
+  (`test_memory_embedding_backfill.py`, 18 passed serial).
 - [x] **S-6 Scoped verification (partial, measured)** — `test_workspace_access_parity.py`:
   43 passed (125s, serial, sqlite env per AGENTS.md). Doctor + syntax check
   pass. Markdownlint clean on all touched docs. Full-suite and typecheck

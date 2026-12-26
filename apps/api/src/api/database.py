@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase
 
-from .config import settings
+from .config import normalize_database_url, settings
 
 connect_args = {}
 if "postgresql" in settings.database__url:
@@ -82,7 +82,9 @@ def _migration_url() -> str | None:
     url = (getattr(settings, "database_migration__url", "") or "").strip()
     if not url:
         url = (_os.environ.get("VAELOOM_TARGET_URL", "") or "").strip()
-    return url or None
+    if not url:
+        return None
+    return normalize_database_url(url)
 
 
 def _target_url() -> str | None:
@@ -109,7 +111,7 @@ def _target_url() -> str | None:
     ):
         url = (candidate or "").strip()
         if url:
-            return url
+            return normalize_database_url(url)
     return None
 
 

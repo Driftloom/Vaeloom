@@ -2,9 +2,21 @@ import { expect, type Locator, type Page, type Response } from '@playwright/test
 
 // Defaults match e2e/api-launcher.py. Override both sides together for a
 // shared environment; the launcher reads the same TEST_* variables.
+// Rule shared with e2e/api-launcher.py and scripts/seed.py: use the default
+// only when the variable is unset; fail fast if it is set but blank, so a
+// blank CI secret cannot silently authenticate with a published password.
+function envRequiredNonblank(name: string, fallback: string): string {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  if (!raw.trim()) {
+    throw new Error(`${name} is set but blank; unset it or provide a value.`);
+  }
+  return raw;
+}
+
 export const TEST_USER = {
-  email: (process.env['TEST_EMAIL'] ?? 'audit@vaeloom.test').trim().toLowerCase(),
-  password: process.env['TEST_PASSWORD'] ?? 'AuditPass123!',
+  email: envRequiredNonblank('TEST_EMAIL', 'audit@vaeloom.test').trim().toLowerCase(),
+  password: envRequiredNonblank('TEST_PASSWORD', 'AuditPass123!'),
 };
 
 /**
@@ -14,8 +26,8 @@ export const TEST_USER = {
  * from the same session is not a cross-account probe.
  */
 export const SECOND_USER = {
-  email: (process.env['DEMO_EMAIL'] ?? 'demo@vaeloom.app').trim().toLowerCase(),
-  password: process.env['DEMO_PASSWORD'] ?? 'demo1234',
+  email: envRequiredNonblank('DEMO_EMAIL', 'demo@vaeloom.app').trim().toLowerCase(),
+  password: envRequiredNonblank('DEMO_PASSWORD', 'demo1234'),
 };
 
 /**
@@ -27,8 +39,8 @@ export const SECOND_USER = {
  * is what the cross-tenant denial assertions need.
  */
 export const OUTSIDER_USER = {
-  email: (process.env['OUTSIDER_EMAIL'] ?? 'outsider@vaeloom.test').trim().toLowerCase(),
-  password: process.env['OUTSIDER_PASSWORD'] ?? 'OutsiderPass123!',
+  email: envRequiredNonblank('OUTSIDER_EMAIL', 'outsider@vaeloom.test').trim().toLowerCase(),
+  password: envRequiredNonblank('OUTSIDER_PASSWORD', 'OutsiderPass123!'),
 };
 
 /**
@@ -39,8 +51,8 @@ export const OUTSIDER_USER = {
  * /onboarding.
  */
 export const ONBOARDING_USER = {
-  email: (process.env['ONBOARDING_EMAIL'] ?? 'onboarding@vaeloom.test').trim().toLowerCase(),
-  password: process.env['ONBOARDING_PASSWORD'] ?? 'OnboardPass123!',
+  email: envRequiredNonblank('ONBOARDING_EMAIL', 'onboarding@vaeloom.test').trim().toLowerCase(),
+  password: envRequiredNonblank('ONBOARDING_PASSWORD', 'OnboardPass123!'),
 };
 
 async function fillLoginForm(page: Page, user: { email: string; password: string }): Promise<void> {

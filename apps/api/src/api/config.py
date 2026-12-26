@@ -3,7 +3,14 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-_REPO_ROOT = Path(__file__).resolve().parents[4]
+_config_parents = Path(__file__).resolve().parents
+# Repo checkout: <root>/apps/api/src/api/config.py -> parents[4] is <root>.
+# Container: /app/api/config.py -> only three parents, fall back to /app.
+_REPO_ROOT = (
+    _config_parents[4]
+    if len(_config_parents) > 4
+    else Path(__file__).resolve().parent.parent
+)
 
 
 def _env_file_candidates() -> list[Path]:
@@ -52,6 +59,25 @@ from pydantic_settings import BaseSettings
 from .infrastructure.secrets import SecretManager
 
 
+def normalize_database_url(url: Any) -> Any:
+    """Normalize a database URL for SQLAlchemy's asyncpg driver.
+
+    Shared by ``Settings``, Alembic, the boot-migration helpers and the
+    backfill script. ``postgresql://`` becomes ``postgresql+asyncpg://`` (the
+    async engine cannot use the default psycopg dialect), and libpq's
+    ``sslmode=`` is rewritten to asyncpg's ``ssl=`` — asyncpg rejects
+    ``sslmode`` as an unexpected keyword argument. Non-string values pass
+    through unchanged so Pydantic can report its usual type error.
+    """
+    if not isinstance(url, str):
+        return url
+    if url.startswith("postgresql://"):
+        url = "postgresql+asyncpg://" + url[len("postgresql://") :]
+    if "sslmode=" in url:
+        url = url.replace("sslmode=", "ssl=")
+    return url
+
+
 class Settings(BaseSettings):
     service_name: str = "vaeloom-api"
     service_version: str = "0.2.0"
@@ -71,15 +97,12 @@ class Settings(BaseSettings):
     database_migration__url: str = ""
     database_replica_url: str = ""
 
-    @field_validator("database__url", "database_replica_url", mode="before")
+    @field_validator(
+        "database__url", "database_migration__url", "database_replica_url", mode="before"
+    )
     @classmethod
-    def normalize_database_url(cls, v: Any) -> str:
-        if isinstance(v, str):
-            if v.startswith("postgresql://"):
-                v = v.replace("postgresql://", "postgresql+asyncpg://", 1)
-            if "sslmode=" in v:
-                v = v.replace("sslmode=", "ssl=")
-        return v
+    def _normalize_database_url_fields(cls, v: Any) -> Any:
+        return normalize_database_url(v)
 
     jwt_secret: str = ""
     jwt_algorithm: str = "HS256"
@@ -401,6 +424,10 @@ class Settings(BaseSettings):
                 # Operator (or .env) already decided. Log nothing secret; just
                 # leave it alone.
                 continue
+            if attr == "database__url":
+                # object.__setattr__ bypasses Pydantic validation, so apply the
+                # same normalization the field validator would have.
+                value = normalize_database_url(value)
             object.__setattr__(self, attr, value)
 
 

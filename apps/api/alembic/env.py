@@ -42,20 +42,27 @@ def get_database_url() -> str:
     write to someone else's database.
 
     `DATABASE__URL` is the field name Pydantic actually uses, so it is checked
-    first. `VAELOOM_TARGET_URL` stays ahead of both: it is the deliberate
-    override for the owner/migrator role (OP-RLS-01) and callers set it
-    explicitly when they mean it.
+    first. `DATABASE_MIGRATION__URL` (the owner/migrator setting) is consulted
+    next, then the single-underscore `DATABASE_URL` alias, then the
+    `sqlalchemy.url` config option. `VAELOOM_TARGET_URL` stays ahead of all of
+    them: it is the deliberate override for the owner/migrator role (OP-RLS-01)
+    and callers set it explicitly when they mean it.
+
+    The URL is normalized through ``api.config.normalize_database_url`` so a
+    production ``postgresql://...?sslmode=require`` value works here exactly as
+    it does in the API's runtime engine.
     """
+    from api.config import normalize_database_url
+
     url = (
         os.environ.get("VAELOOM_TARGET_URL")
         or os.environ.get("DATABASE__URL")
+        or os.environ.get("DATABASE_MIGRATION__URL")
         or os.environ.get("DATABASE_URL")
         or (config.get_main_option("sqlalchemy.url") if config else None)
     )
-    if url and url.startswith("postgresql://"):
-        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    if url and "sslmode=" in url:
-        url = url.replace("sslmode=", "ssl=")
+    if url:
+        url = normalize_database_url(url)
 
     from urllib.parse import urlparse
 

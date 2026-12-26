@@ -141,9 +141,15 @@ cd apps/api
 alembic upgrade head
 # This creates tables: users, workspaces, documents, memory_records, etc.
 
-# Optional: Seed test data (local databases only; DEMO_PASSWORD overrides the
-# fixture password, and a non-local DATABASE__URL is refused unless
-# ALLOW_REMOTE_SEED=1)
+# Optional: Seed test data (local databases only; a non-local DATABASE__URL is
+# refused unless ALLOW_REMOTE_SEED=1).
+# Set DEMO_PASSWORD (and optionally DEMO_EMAIL) in the shell environment before
+# running: seed.py reads the process environment only and does NOT load .env.
+# DEMO_PASSWORD applies only when the demo account is created or its legacy
+# non-bcrypt password hash is repaired. Reseeding an existing account that
+# already has a bcrypt hash keeps the old password; delete that account or
+# change its password another way for a new DEMO_PASSWORD to take effect.
+# Blank/whitespace-only values are rejected instead of falling back to defaults.
 python scripts/seed.py
 ```
 

@@ -39,7 +39,7 @@ from ..schemas.profile import (
     UpdateScreeningQuestionsRequest,
 )
 from ..utils.sanitize import sanitize_text
-from .memory_service import build_memory
+from .memory_service import build_memory, refresh_memory_vector
 
 logger = logging.getLogger(__name__)
 
@@ -575,11 +575,11 @@ class ProfileService:
 
         if mem:
             mem.content = content_str
-            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.title = f"Profile: {user.display_name}"
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
         else:
             new_mem = await build_memory(
                 db,
@@ -636,10 +636,10 @@ class ProfileService:
         content_str = json.dumps(content)
         if mem:
             mem.content = content_str
-            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
         else:
             mem = await build_memory(
                 db,
@@ -723,10 +723,10 @@ class ProfileService:
         content_str = json.dumps(content)
         if mem:
             mem.content = content_str
-            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
         else:
             mem = await build_memory(
                 db,
@@ -799,10 +799,10 @@ class ProfileService:
             content["verified_skills"] = verified_skills
             content_str = json.dumps(content)
             mem.content = content_str
-            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
 
         ent_res = await db.execute(
             select(Entity).where(
@@ -846,10 +846,10 @@ class ProfileService:
 
         if mem:
             mem.content = content_str
-            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
         else:
             mem = await build_memory(
                 db,
@@ -1014,10 +1014,10 @@ class ProfileService:
             content_str = json.dumps(content)
             if mem:
                 mem.content = content_str
-                mem.embedding = None
                 mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
                 mem.size = len(content_str)
                 mem.updated_at = datetime.now(UTC)
+                await refresh_memory_vector(db, mem)
             else:
                 mem = await build_memory(
                     db,
@@ -1192,10 +1192,10 @@ class ProfileService:
         content_str = json.dumps(content)
         if mem:
             mem.content = content_str
-            mem.embedding = None
             mem.content_hash = hashlib.sha256(content_str.encode()).hexdigest()
             mem.size = len(content_str)
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
         else:
             mem = await build_memory(
                 db,
@@ -1582,8 +1582,8 @@ class ProfileService:
 
             content_str = json.dumps(curr_content)
             mem.content = content_str
-            mem.embedding = None
             mem.size = len(content_str)
+            await refresh_memory_vector(db, mem)
 
         ent_stmt = select(Entity).where(
             Entity.workspace_id == ws_uuid,
@@ -1792,10 +1792,10 @@ class ProfileService:
                 content["honors"] = [sanitize_text(h) for h in data.honors if h]
 
             target.content = json.dumps(content)
-            target.embedding = None
             target.title = f"{content.get('degree', 'Degree')} at {content.get('institution', 'Institution')}"
             target.summary = f"{content.get('degree')} in {content.get('fieldOfStudy')} from {content.get('institution')}"
             target.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, target)
 
         await db.flush()
         return await self.get_profile(user_id, workspace_id=data.workspace_id, db=db)
@@ -1893,10 +1893,10 @@ class ProfileService:
                 content["featured"] = data.featured
 
             target.content = json.dumps(content)
-            target.embedding = None
             target.title = f"Project: {content.get('title', 'Project')}"
             target.summary = content.get('tagline') or f"Showcase project: {content.get('title')}"
             target.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, target)
 
         await db.flush()
         return await self.get_profile(user_id, workspace_id=data.workspace_id, db=db)
@@ -1966,9 +1966,9 @@ class ProfileService:
             db.add(mem)
         else:
             mem.content = content_str
-            mem.embedding = None
             mem.metadata_ = {"policy": data.demographics_policy}
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
 
         await db.flush()
         return await self.get_profile(user_id, workspace_id=data.workspace_id, db=db)
@@ -2019,9 +2019,9 @@ class ProfileService:
             db.add(mem)
         else:
             mem.content = content_str
-            mem.embedding = None
             mem.summary = f"Autonomy Mode: {data.autonomy_mode} | Quota: {data.daily_application_quota}/day"
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
 
         await db.flush()
         return await self.get_profile(user_id, workspace_id=data.workspace_id, db=db)
@@ -2073,8 +2073,8 @@ class ProfileService:
                 bl_list.append(new_item)
             content["blacklist"] = bl_list
             mem.content = json.dumps(content)
-            mem.embedding = None
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
 
         await db.flush()
         return await self.get_profile(user_id, workspace_id=data.workspace_id, db=db)
@@ -2098,8 +2098,8 @@ class ProfileService:
             filtered = [b for b in bl_list if b.get("companyName", "").lower() != clean_name and b.get("id") != company_name]
             content["blacklist"] = filtered
             mem.content = json.dumps(content)
-            mem.embedding = None
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
 
         await db.flush()
         return await self.get_profile(user_id, workspace_id=workspace_id, db=db)
@@ -2147,9 +2147,9 @@ class ProfileService:
             db.add(mem)
         else:
             mem.content = content_str
-            mem.embedding = None
             mem.summary = f"Saved answers for {len(questions_list)} standard recruiter questions"
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
 
         await db.flush()
         return await self.get_profile(user_id, workspace_id=data.workspace_id, db=db)
@@ -2256,9 +2256,9 @@ class ProfileService:
             db.add(mem)
         else:
             mem.content = skill_content
-            mem.embedding = None
             mem.summary = f"{len(skills)} skills imported from resume"
             mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, mem)
 
         await db.flush()
         return inserted
@@ -2475,8 +2475,8 @@ class ProfileService:
                 existing = {}
             existing["linkedin"] = url
             social_mem.content = json.dumps(existing)
-            social_mem.embedding = None
             social_mem.updated_at = datetime.now(UTC)
+            await refresh_memory_vector(db, social_mem)
 
         # Upsert skills
         skill_count = await self._upsert_skills_to_memory_and_entities(

@@ -75,9 +75,13 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
 5. **Health checks (after the API is up)** — `/health`, `/health/ready`.
 6. **Seed demo** — run the seed with `ALLOW_REMOTE_SEED=1` **in the deploy
    environment only**; demo login `demo@vaeloom.app / demo1234`
-   (override via `DEMO_PASSWORD`). Restrict or remove this account from
-   any non-demo deployment. Seeded memories use status `active`, which
-   both the memory list and memory search admit.
+   (override via `DEMO_PASSWORD` in the process environment — the seed does
+   not read `.env`, and blank values are rejected). `DEMO_PASSWORD` takes
+   effect only when the demo account is created or its legacy non-bcrypt hash
+   is repaired; reseeding an existing bcrypt account keeps its password, so
+   delete the account or change its password another way first. Restrict or
+   remove this account from any non-demo deployment. Seeded memories use
+   status `active`, which both the memory list and memory search admit.
 7. **Smoke the hero journey** — login → dashboard populated → memory
    search returns the seeded rows → applications kanban loads → resume
    page renders.

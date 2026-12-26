@@ -82,6 +82,14 @@ def _fresh_settings(monkeypatch, **env):
 
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
 
+    # Importing a fresh module replaces the parent package's `config`
+    # attribute, which monkeypatch does not track via `delitem(sys.modules)`.
+    # Register the original value so teardown restores both references.
+    import api as api_pkg
+
+    if hasattr(api_pkg, "config"):
+        monkeypatch.setattr(api_pkg, "config", api_pkg.config)
+
     for name in [n for n in list(sys.modules) if n.startswith("api.config")]:
         monkeypatch.delitem(sys.modules, name, raising=False)
     module = importlib.import_module("api.config")
@@ -207,4 +215,89 @@ def test_alembic_target_url_still_wins(monkeypatch):
     source = open(env_py, encoding="utf-8").read()
     assert source.index('os.environ.get("VAELOOM_TARGET_URL")') < source.index(
         'os.environ.get("DATABASE__URL")'
+    )
+
+
+# -- shared URL normalization (backfill finding 19) --------------------------
+
+
+def test_normalize_database_url_rewrites_driver_and_sslmode():
+    from api.config import normalize_database_url
+
+    assert (
+        normalize_database_url("postgresql://u:p@host:5432/db?sslmode=require")
+        == "postgresql+asyncpg://u:p@host:5432/db?ssl=require"
+    )
+    assert (
+        normalize_database_url("postgresql+asyncpg://u:p@host/db?sslmode=disable")
+        == "postgresql+asyncpg://u:p@host/db?ssl=disable"
+    )
+    assert normalize_database_url(SQLITE) == SQLITE
+    assert normalize_database_url(None) is None
+
+
+def test_settings_normalize_migration_url(monkeypatch):
+    _, settings = _fresh_settings(
+        monkeypatch,
+        DATABASE_MIGRATION__URL="postgresql://owner:pw@db.internal:5432/vaeloom?sslmode=require",
+    )
+
+    assert (
+        settings.database_migration__url
+        == "postgresql+asyncpg://owner:pw@db.internal:5432/vaeloom?ssl=require"
+    )
+
+
+def test_secret_manager_normalizes_managed_database_url(monkeypatch):
+    _, settings = _fresh_settings(monkeypatch)
+    sm = _StubSecretManager(
+        {
+            "DATABASE_URL": "postgresql://managed-host:5432/shared?sslmode=require",
+        }
+    )
+
+    settings._resolve_from_secret_manager(sm)
+
+    assert (
+        settings.database__url
+        == "postgresql+asyncpg://managed-host:5432/shared?ssl=require"
+    )
+
+
+def test_alembic_consults_migration_url_between_canonical_and_alias():
+    env_py = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "alembic", "env.py"
+    )
+    source = open(env_py, encoding="utf-8").read()
+    canonical = source.index('os.environ.get("DATABASE__URL")')
+    migration = source.index('os.environ.get("DATABASE_MIGRATION__URL")')
+    alias = source.index('os.environ.get("DATABASE_URL")')
+    assert canonical < migration < alias
+    assert "normalize_database_url(url)" in source
+
+
+def test_database_helpers_normalize_resolved_urls(monkeypatch):
+    import api.database as database_mod
+
+    monkeypatch.delenv("VAELOOM_TARGET_URL", raising=False)
+    monkeypatch.setattr(
+        database_mod,
+        "settings",
+        type(
+            "S",
+            (),
+            {
+                "database_migration__url": "postgresql://owner:pw@db.internal/db?sslmode=require",
+                "database__url": SQLITE,
+            },
+        )(),
+    )
+
+    assert (
+        database_mod._migration_url()
+        == "postgresql+asyncpg://owner:pw@db.internal/db?ssl=require"
+    )
+    assert (
+        database_mod._target_url()
+        == "postgresql+asyncpg://owner:pw@db.internal/db?ssl=require"
     )

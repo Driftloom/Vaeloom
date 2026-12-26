@@ -75,6 +75,21 @@ def ensure_sqlite_tables() -> None:
         conn.close()
 
 
+def _env_required_nonblank(name: str, default: str) -> str:
+    """Use the default only when unset; fail fast on an explicitly blank value.
+
+    Same rule as `scripts/seed.py` and `e2e/helpers.ts`: a blank CI secret must
+    not silently fall back to the published fixture password or create an
+    account with a blank email/password.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    if not raw.strip():
+        raise SystemExit(f"{name} is set but blank; unset it or provide a value.")
+    return raw
+
+
 # ── E2E user seeding ─────────────────────────────────────────────────────────
 # A fresh checkout has no dev.db; Playwright specs log in as this account.
 # Runs INSIDE the wrapped lifespan so /health only turns OK once the user
@@ -84,13 +99,13 @@ def ensure_sqlite_tables() -> None:
 # published fixture password.
 E2E_USERS = [
     (
-        os.environ.get("TEST_EMAIL", "audit@vaeloom.test").strip().lower(),
-        os.environ.get("TEST_PASSWORD", "AuditPass123!"),
+        _env_required_nonblank("TEST_EMAIL", "audit@vaeloom.test").strip().lower(),
+        _env_required_nonblank("TEST_PASSWORD", "AuditPass123!"),
         "E2E Audit",
     ),
     (
-        os.environ.get("DEMO_EMAIL", "demo@vaeloom.app").strip().lower(),
-        os.environ.get("DEMO_PASSWORD", "demo1234"),
+        _env_required_nonblank("DEMO_EMAIL", "demo@vaeloom.app").strip().lower(),
+        _env_required_nonblank("DEMO_PASSWORD", "demo1234"),
         "Demo User",
     ),
     # A deliberately foreign principal. An organization invitation is a
@@ -98,16 +113,16 @@ E2E_USERS = [
     # tenant's invitations" assertion needs a caller that no entitlement can
     # place inside the organization's tenant. This one is never re-pointed.
     (
-        os.environ.get("OUTSIDER_EMAIL", "outsider@vaeloom.test").strip().lower(),
-        os.environ.get("OUTSIDER_PASSWORD", "OutsiderPass123!"),
+        _env_required_nonblank("OUTSIDER_EMAIL", "outsider@vaeloom.test").strip().lower(),
+        _env_required_nonblank("OUTSIDER_PASSWORD", "OutsiderPass123!"),
         "Outsider E2E",
     ),
     # The onboarding wizard is destructive by design (reset wipes the
     # enrollment). It gets its own principal so a failed step can never leave
     # the shared accounts stuck in the wizard.
     (
-        os.environ.get("ONBOARDING_EMAIL", "onboarding@vaeloom.test").strip().lower(),
-        os.environ.get("ONBOARDING_PASSWORD", "OnboardPass123!"),
+        _env_required_nonblank("ONBOARDING_EMAIL", "onboarding@vaeloom.test").strip().lower(),
+        _env_required_nonblank("ONBOARDING_PASSWORD", "OnboardPass123!"),
         "Onboarding E2E",
     ),
 ]

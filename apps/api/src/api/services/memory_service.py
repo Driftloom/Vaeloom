@@ -195,7 +195,22 @@ async def publish_memory_vector(db: AsyncSession, memory: Memory) -> bool:
     if not getattr(memory, "embedding", None) or getattr(memory, "id", None) is None:
         return False
     try:
-        from ..infrastructure.vector_store import VectorRecord, get_vector_store
+        from ..infrastructure.vector_store import (
+            FallbackVectorStore,
+            VectorRecord,
+            get_vector_store,
+        )
+
+        store = get_vector_store()
+        if isinstance(store, FallbackVectorStore):
+            # ``get_vector_store()`` builds a fresh in-memory store per call
+            # when VECTOR_STORE=fallback, so a "successful" upsert is gone
+            # before the next search. Report failure instead so callers (the
+            # backfill in particular) keep the row retryable.
+            logger.debug(
+                "Vector store is ephemeral in-memory fallback; not publishing memory vector"
+            )
+            return False
 
         # Savepoint: on PostgreSQL a failed INSERT aborts the whole
         # transaction, and catching the exception does not un-abort it --
@@ -203,7 +218,7 @@ async def publish_memory_vector(db: AsyncSession, memory: Memory) -> bool:
         # memory/entity writes too, not just skip indexing. The savepoint
         # rolls back only the upsert; the caller's transaction survives.
         async with db.begin_nested():
-            await get_vector_store().upsert(
+            await store.upsert(
                 [
                     VectorRecord(
                         id=str(memory.id),
@@ -223,6 +238,67 @@ async def publish_memory_vector(db: AsyncSession, memory: Memory) -> bool:
     except Exception as exc:
         logger.debug("Vector store upsert bypassed or failed: %s", type(exc).__name__)
         return False
+
+
+async def unpublish_memory_vector(db: AsyncSession, memory_id: str | uuid.UUID | None) -> bool:
+    """Remove one memory's entry from the primary vector index, best-effort.
+
+    Counterpart to ``publish_memory_vector`` for content changes and deletions:
+    an index entry that is not removed keeps ranking the old text even after
+    the row's column is cleared. Wrapped in a savepoint so a store outage
+    cannot abort the caller's transaction, and returns ``False`` instead of
+    raising.
+    """
+    if memory_id is None:
+        return False
+    try:
+        from ..infrastructure.vector_store import get_vector_store
+
+        store = get_vector_store()
+        async with db.begin_nested():
+            await store.delete([str(memory_id)], session=db)
+        return True
+    except Exception as exc:
+        logger.debug("Vector store delete bypassed or failed: %s", type(exc).__name__)
+        return False
+
+
+async def refresh_memory_vector(db: AsyncSession, memory: Memory) -> bool:
+    """Keep a mutated memory's column and primary-index entry in step.
+
+    Existing-row writers used to set ``content`` and clear ``embedding = None``.
+    That left three holes: the primary index still held the creation-time
+    vector, the cosine fallback stopped seeing the row at all, and the new text
+    was never embedded. Call this *after* all fields the embedding depends on
+    (``content``/``title``/``summary``) have been assigned.
+
+    The provider call is best-effort (same 3s cap as ``build_memory``). On an
+    embedding or publish failure the column is cleared and the stale index
+    entry is removed, so the row degrades to keyword-only search rather than
+    ranking on outdated text.
+    """
+    fields: dict[str, Any] = {
+        "content": memory.content if isinstance(memory.content, (str, type(None))) else str(memory.content),
+        "title": memory.title,
+        "summary": memory.summary,
+    }
+    embedding = await _best_effort_embedding(
+        db,
+        memory.type,
+        fields,
+        memory.user_id,
+        memory.workspace_id,
+    )
+    memory.embedding = embedding
+    if not embedding:
+        await unpublish_memory_vector(db, memory.id)
+        return False
+    published = await publish_memory_vector(db, memory)
+    if not published:
+        memory.embedding = None
+        await unpublish_memory_vector(db, memory.id)
+        return False
+    return True
 
 
 async def build_memory(
