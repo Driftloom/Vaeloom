@@ -10,7 +10,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g; s|http://security.
 # Install reproducibly from uv.lock instead of unpinned pip backtracking.
 RUN pip install --no-cache-dir setuptools wheel uv \
  && uv export --frozen --no-dev --no-emit-project -o /tmp/requirements.txt \
- && uv pip install --system --no-cache -r /tmp/requirements.txt \
+ && UV_HTTP_TIMEOUT=180 UV_CONCURRENT_DOWNLOADS=4 uv pip install --system --no-cache -r /tmp/requirements.txt \
  && uv pip install --system --no-cache --no-deps --no-build-isolation . \
  && rm -f /tmp/requirements.txt
 
