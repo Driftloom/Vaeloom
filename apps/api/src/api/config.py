@@ -3,15 +3,6 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-_config_parents = Path(__file__).resolve().parents
-# Repo checkout: <root>/apps/api/src/api/config.py -> parents[4] is <root>.
-# Container: /app/api/config.py -> only three parents, fall back to /app.
-_REPO_ROOT = (
-    _config_parents[4]
-    if len(_config_parents) > 4
-    else Path(__file__).resolve().parent.parent
-)
-
 
 def _env_file_candidates() -> list[Path]:
     """Environment files considered at import time, in precedence order.
@@ -21,25 +12,38 @@ def _env_file_candidates() -> list[Path]:
     `.env`, while `make dev-be` starts the API with cwd `apps/api`, which
     previously missed the root file entirely.
     """
+    config_path = Path(__file__).resolve()
+    config_parents = config_path.parents
+    # Repo checkout: <root>/apps/api/src/api/config.py -> parents[4] is <root>.
+    # Container: /app/api/config.py -> only three parents, fall back to /app.
+    repo_root = (
+        config_parents[4]
+        if len(config_parents) > 4
+        else config_path.parent.parent
+    )
     return [
         Path(".env"),
         Path("apps/api/.env"),
-        Path(__file__).resolve().parent.parent.parent / ".env",
-        _REPO_ROOT / ".env",
+        config_path.parent.parent.parent / ".env",
+        repo_root / ".env",
     ]
 
 
 def _load_env_files() -> None:
     try:
         from dotenv import load_dotenv
+
+        # Resolve candidate paths inside the guard: Temporal's workflow sandbox
+        # blocks Path.resolve() at import time when config is imported indirectly.
+        candidates = _env_file_candidates()
     except Exception:
         return
 
     seen: set[Path] = set()
-    for env_path in _env_file_candidates():
+    for env_path in candidates:
         try:
             resolved = env_path.resolve()
-        except OSError:
+        except Exception:
             resolved = env_path
         if resolved in seen:
             continue

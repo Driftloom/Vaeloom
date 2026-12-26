@@ -70,7 +70,7 @@ export default function FeatureFlagsPage() {
   const handleToggle = useCallback(
     async (flag: FeatureFlagItem) => {
       try {
-        const updated = await featureFlagsApi.toggle(flag.id);
+        const updated = await featureFlagsApi.toggle(workspaceId, flag.id);
         mutate((prev) => (prev ? prev.map((f) => (f.id === flag.id ? updated : f)) : prev), {
           revalidate: false,
         });
@@ -87,14 +87,14 @@ export default function FeatureFlagsPage() {
         toast({ tone: 'error', title: 'Toggle failed', detail: 'Backend unavailable.' });
       }
     },
-    [mutate, appendSession, toast],
+    [workspaceId, mutate, appendSession, toast],
   );
 
   const handleRollout = useCallback(
     async (flag: FeatureFlagItem, pct: number) => {
       const clamped = Math.max(0, Math.min(100, pct));
       try {
-        const updated = await featureFlagsApi.update(flag.id, {
+        const updated = await featureFlagsApi.update(workspaceId, flag.id, {
           rollout_percentage: clamped,
           enabled: clamped > 0,
         });
@@ -106,7 +106,7 @@ export default function FeatureFlagsPage() {
         toast({ tone: 'error', title: 'Update failed', detail: 'Backend unavailable.' });
       }
     },
-    [mutate, appendSession, toast],
+    [workspaceId, mutate, appendSession, toast],
   );
 
   const handleCreate = useCallback(async () => {
@@ -130,7 +130,7 @@ export default function FeatureFlagsPage() {
   const handleDelete = useCallback(
     async (flag: FeatureFlagItem) => {
       try {
-        await featureFlagsApi.delete(flag.id);
+        await featureFlagsApi.delete(workspaceId, flag.id);
         mutate((prev) => (prev ? prev.filter((f) => f.id !== flag.id) : prev), {
           revalidate: false,
         });
@@ -140,7 +140,7 @@ export default function FeatureFlagsPage() {
         toast({ tone: 'error', title: 'Delete failed', detail: 'Backend unavailable.' });
       }
     },
-    [mutate, appendSession, toast],
+    [workspaceId, mutate, appendSession, toast],
   );
 
   /**

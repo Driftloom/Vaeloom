@@ -3757,6 +3757,7 @@ export const featureFlagsApi = {
     );
   },
   update(
+    workspaceId: string,
     flagId: string,
     body: {
       name?: string;
@@ -3766,13 +3767,20 @@ export const featureFlagsApi = {
       category?: string;
     },
   ): Promise<FeatureFlagItem> {
-    return apiClient.put<FeatureFlagItem>(`/feature-flags/${flagId}`, body);
+    return apiClient.put<FeatureFlagItem>(
+      `/feature-flags/${encodeURIComponent(flagId)}?workspace_id=${encodeURIComponent(workspaceId)}`,
+      body,
+    );
   },
-  toggle(flagId: string): Promise<FeatureFlagItem> {
-    return apiClient.post<FeatureFlagItem>(`/feature-flags/${flagId}/toggle`);
+  toggle(workspaceId: string, flagId: string): Promise<FeatureFlagItem> {
+    return apiClient.post<FeatureFlagItem>(
+      `/feature-flags/${encodeURIComponent(flagId)}/toggle?workspace_id=${encodeURIComponent(workspaceId)}`,
+    );
   },
-  delete(flagId: string): Promise<void> {
-    return apiClient.delete(`/feature-flags/${flagId}`);
+  delete(workspaceId: string, flagId: string): Promise<void> {
+    return apiClient.delete(
+      `/feature-flags/${encodeURIComponent(flagId)}?workspace_id=${encodeURIComponent(workspaceId)}`,
+    );
   },
 };
 
