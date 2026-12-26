@@ -267,13 +267,32 @@ class ApprovalManager:
 
         secret = os.getenv("APPROVAL_HMAC_KEY", "") or os.getenv("ENCRYPTION_KEY", "")
         # zero-trust: never fall back to JWT_SECRET (signing key ≠ HMAC key separation)
-        if secret and current.payload:
+        if secret:
+            import hmac as _hmac
+
             m = re.search(r"\[hmac:([0-9a-f]{32})\]", current.reason or "")
-            if not m or m.group(1) != _payload_hmac(current.payload, secret):
+            tag = m.group(1) if m else None
+            # A retained signature must be verified even if the payload was
+            # erased to {} (falsy): otherwise erasing the payload bypasses the
+            # HMAC check. Payload-less approvals created without a signature
+            # (no tag and no payload) remain decidable.
+            if tag is not None:
+                expected = _payload_hmac(current.payload or {}, secret)
+                if not _hmac.compare_digest(tag, expected):
+                    import logging
+
+                    logging.getLogger(__name__).warning(
+                        f"Approval {approval_id} payload HMAC check failed — refusing to decide"
+                    )
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Approval payload integrity check failed; refusing to decide a tampered or unsigned approval",
+                    )
+            elif current.payload:
                 import logging
 
                 logging.getLogger(__name__).warning(
-                    f"Approval {approval_id} payload HMAC check failed — refusing to decide"
+                    f"Approval {approval_id} payload HMAC tag missing — refusing to decide"
                 )
                 raise HTTPException(
                     status_code=403,

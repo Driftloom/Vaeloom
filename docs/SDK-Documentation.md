@@ -73,8 +73,10 @@ Notes:
   (`sdk/typescript/src/types.ts`, `sdk/python/src/vaeloom/models.py`).
 - The Python SDK is **synchronous** (plain `httpx.Client`, regular `def`
   methods). There is no async client and no `execute_agent` method.
-- Both SDKs default to `baseUrl/base_url = "https://api.vaeloom.dev"`. Point at
-  local dev with `http://localhost:8000`.
+- Both SDKs default to `baseUrl/base_url = "http://localhost:8000"` for local
+  development. Remote integrations must set `baseUrl` / `base_url` explicitly
+  to their deployed API origin; omitting it sends requests and credentials to
+  localhost.
 
 ---
 
@@ -151,7 +153,7 @@ client = VaeloomClient(
 | `apiKey` / `api_key`           | `X-API-Key`                 | Conditional (or access token)          |
 | `accessToken` / `access_token` | `Authorization: Bearer ...` | Conditional (or API key)               |
 | `tenantId` / `tenant_id`       | `X-Tenant-Id`               | No                                     |
-| `baseUrl` / `base_url`         | (base URL)                  | No (default `https://api.vaeloom.dev`) |
+| `baseUrl` / `base_url`         | (base URL)                  | No (default `http://localhost:8000`; set explicitly for remote use) |
 
 Never hardcode keys. Use environment variables or a secrets manager.
 

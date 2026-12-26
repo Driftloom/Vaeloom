@@ -94,10 +94,7 @@ export function middleware(request: NextRequest) {
   // started (dev server vs production build) and set ALLOW_LOCAL_API=true if
   // needed. Do not confuse with backend CSRF 403s, which hint at
   // `GET /csrf-token` in the response body.
-  const isDevCsp =
-    process.env.NODE_ENV === 'development' ||
-    request.nextUrl.hostname === 'localhost' ||
-    request.nextUrl.hostname === '127.0.0.1';
+  const isDevCsp = process.env.NODE_ENV === 'development';
   const allowLocalApi =
     process.env.NODE_ENV === 'development' ||
     process.env['ALLOW_LOCAL_API'] === 'true' ||

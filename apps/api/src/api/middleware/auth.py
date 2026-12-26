@@ -1,6 +1,21 @@
+import asyncio
 import contextlib
+import logging
 
 import jwt
+
+_jwks_clients: dict[str, object] = {}
+_auth_logger = logging.getLogger(__name__)
+
+
+def _get_jwks_client(jwks_url: str):
+    client = _jwks_clients.get(jwks_url)
+    if client is None:
+        from jwt import PyJWKClient
+
+        client = PyJWKClient(jwks_url, cache_jwk_set=True, lifespan=3600)
+        _jwks_clients[jwks_url] = client
+    return client
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
@@ -234,14 +249,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 # 2. Try Supabase JWKS (for ES256/RS256 asymmetric keys)
                 if not verified and supa_url:
                     try:
-                        from jwt import PyJWKClient
                         jwks_url = f"{supa_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
-                        jwks_client = PyJWKClient(jwks_url, cache_jwk_set=True, lifespan=3600)
-                        signing_key = jwks_client.get_signing_key_from_jwt(token)
+                        jwks_client = _get_jwks_client(jwks_url)
+                        signing_key = await asyncio.to_thread(
+                            jwks_client.get_signing_key_from_jwt, token
+                        )
                         payload = jwt.decode(
                             token,
                             signing_key.key,
-                            algorithms=["ES256", "RS256", "HS256"],
+                            algorithms=["ES256", "RS256"],
                             options={"verify_aud": False, "require": ["exp", "sub"]},
                         )
                         verified = True
@@ -339,8 +355,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
                         db_user_id = str(u)
                         if tenant_id:
                             payload["tenant_id"] = str(tenant_id)
-            except Exception:
-                pass
+            except Exception as _lookup_exc:
+                _auth_logger.warning("AuthMiddleware user lookup failed: %s", _lookup_exc)
 
             user_id = db_user_id
             payload["sub"] = str(user_id)

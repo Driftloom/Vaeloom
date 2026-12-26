@@ -13,14 +13,16 @@ interface RouteEntry {
   dynamic?: Record<string, string>;
 }
 
-// Workspace routes need an authenticated, seeded workspace. When
-// A11Y_WORKSPACE_ID is unset they are skipped (logged in main) rather than
-// audited as the login redirect -- the previous version substituted the
-// literal id "demo", which redirected every workspace page to /login and
-// then reported axe results for the login page as if they were the
-// workspace page's. The authenticated PR gate that covers real workspace
-// pages is apps/web/e2e/quality.spec.ts (ci-frontend.yml).
-const WORKSPACE_ID = process.env.A11Y_WORKSPACE_ID || '';
+// Workspace routes need both a seeded workspace id and an authenticated
+// browser state. Without A11Y_STORAGE_STATE (a Playwright storageState JSON
+// captured from a signed-in session) the context is unauthenticated, so the
+// workspace layout redirects to /login and axe would audit the login page.
+// When either value is missing workspace routes are skipped (logged in main)
+// rather than reported as workspace results. The authenticated PR gate that
+// covers real workspace pages is apps/web/e2e/quality.spec.ts
+// (ci-frontend.yml).
+const WORKSPACE_ID = (process.env.A11Y_WORKSPACE_ID || '').trim();
+const STORAGE_STATE = (process.env.A11Y_STORAGE_STATE || '').trim();
 
 const routes: RouteEntry[] = [
   { path: '/', name: 'Home' },
@@ -181,17 +183,28 @@ async function main() {
     fs.mkdirSync(REPORTS_DIR, { recursive: true });
   }
 
+  if (WORKSPACE_ID && !STORAGE_STATE) {
+    console.log(
+      'A11Y_WORKSPACE_ID is set but A11Y_STORAGE_STATE is missing; workspace routes need both.',
+    );
+  }
+  if (STORAGE_STATE && !fs.existsSync(STORAGE_STATE)) {
+    throw new Error(`A11Y_STORAGE_STATE does not exist: ${STORAGE_STATE}`);
+  }
+
   const browser = await chromium.launch();
   const context = await browser.newContext({
     viewport: { width: 1280, height: 720 },
+    ...(STORAGE_STATE ? { storageState: STORAGE_STATE } : {}),
   });
   const page = await context.newPage();
 
-  const activeRoutes = routes.filter((r) => !r.dynamic || WORKSPACE_ID);
+  const hasWorkspaceAuth = Boolean(WORKSPACE_ID && STORAGE_STATE);
+  const activeRoutes = routes.filter((r) => !r.dynamic || hasWorkspaceAuth);
   const skippedWorkspaceRoutes = routes.length - activeRoutes.length;
   if (skippedWorkspaceRoutes > 0) {
     console.log(
-      `Skipping ${skippedWorkspaceRoutes} workspace routes: set A11Y_WORKSPACE_ID to a seeded workspace id to audit them authenticated.`,
+      `Skipping ${skippedWorkspaceRoutes} workspace routes: set A11Y_WORKSPACE_ID to a seeded workspace id and A11Y_STORAGE_STATE to a Playwright storageState JSON from a signed-in session (or use the authenticated gate apps/web/e2e/quality.spec.ts).`,
     );
   }
 

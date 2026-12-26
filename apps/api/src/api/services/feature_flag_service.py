@@ -44,11 +44,10 @@ class FeatureFlagService:
         rows = result.mappings().all()
         return [self._row_to_dict(r) for r in rows]
 
-    async def get_flag(self, flag_id: str, db: AsyncSession) -> dict:
-        result = await db.execute(
-            text("SELECT * FROM feature_flags WHERE id = :id"),
-            {"id": flag_id},
-        )
+    async def get_flag(self, flag_id: str, db: AsyncSession, workspace_id: str | None = None) -> dict:
+        sql = "SELECT * FROM feature_flags WHERE id = :id AND workspace_id = :wid" if workspace_id is not None else "SELECT * FROM feature_flags WHERE id = :id"
+        params = {"id": flag_id, "wid": workspace_id} if workspace_id is not None else {"id": flag_id}
+        result = await db.execute(text(sql), params)
         row = result.mappings().first()
         if not row:
             raise HTTPException(status_code=404, detail="Feature flag not found")
@@ -75,8 +74,8 @@ class FeatureFlagService:
         )
         return await self.get_flag(flag_id, db)
 
-    async def update_flag(self, flag_id: str, dto: FeatureFlagUpdate, db: AsyncSession) -> dict:
-        existing = await self.get_flag(flag_id, db)
+    async def update_flag(self, flag_id: str, dto: FeatureFlagUpdate, db: AsyncSession, workspace_id: str | None = None) -> dict:
+        existing = await self.get_flag(flag_id, db, workspace_id=workspace_id)
         updates = {k: v for k, v in dto.model_dump(exclude_unset=True).items() if v is not None}
         if not updates:
             return existing
@@ -90,29 +89,29 @@ class FeatureFlagService:
             params[db_key] = val
         set_parts.append("updated_at = :updated_at")
         params["updated_at"] = datetime.now(UTC).isoformat()
-        await db.execute(
-            text(f"UPDATE feature_flags SET {', '.join(set_parts)} WHERE id = :id"),
-            params,
-        )
-        return await self.get_flag(flag_id, db)
+        where = "id = :id AND workspace_id = :wid" if workspace_id is not None else "id = :id"
+        if workspace_id is not None:
+            params["wid"] = workspace_id
+        await db.execute(text(f"UPDATE feature_flags SET {', '.join(set_parts)} WHERE {where}"), params)
+        return await self.get_flag(flag_id, db, workspace_id=workspace_id)
 
-    async def delete_flag(self, flag_id: str, db: AsyncSession) -> None:
-        result = await db.execute(
-            text("DELETE FROM feature_flags WHERE id = :id"),
-            {"id": flag_id},
-        )
+    async def delete_flag(self, flag_id: str, db: AsyncSession, workspace_id: str | None = None) -> None:
+        sql = "DELETE FROM feature_flags WHERE id = :id AND workspace_id = :wid" if workspace_id is not None else "DELETE FROM feature_flags WHERE id = :id"
+        params = {"id": flag_id, "wid": workspace_id} if workspace_id is not None else {"id": flag_id}
+        result = await db.execute(text(sql), params)
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail="Feature flag not found")
 
-    async def toggle_flag(self, flag_id: str, db: AsyncSession) -> dict:
-        existing = await self.get_flag(flag_id, db)
+    async def toggle_flag(self, flag_id: str, db: AsyncSession, workspace_id: str | None = None) -> dict:
+        existing = await self.get_flag(flag_id, db, workspace_id=workspace_id)
         new_enabled = not existing["enabled"]
         new_rollout = 100 if new_enabled else 0
-        await db.execute(
-            text("UPDATE feature_flags SET enabled = :enabled, rollout_percentage = :rollout, updated_at = :now WHERE id = :id"),
-            {"enabled": int(new_enabled), "rollout": new_rollout, "now": datetime.now(UTC).isoformat(), "id": flag_id},
-        )
-        return await self.get_flag(flag_id, db)
+        where = "id = :id AND workspace_id = :wid" if workspace_id is not None else "id = :id"
+        params = {"enabled": int(new_enabled), "rollout": new_rollout, "now": datetime.now(UTC).isoformat(), "id": flag_id}
+        if workspace_id is not None:
+            params["wid"] = workspace_id
+        await db.execute(text(f"UPDATE feature_flags SET enabled = :enabled, rollout_percentage = :rollout, updated_at = :now WHERE {where}"), params)
+        return await self.get_flag(flag_id, db, workspace_id=workspace_id)
 
     def _row_to_dict(self, row) -> dict:
         return {

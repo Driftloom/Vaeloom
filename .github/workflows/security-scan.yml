@@ -24,7 +24,8 @@ jobs:
           fetch-depth: 0
       - name: Install Gitleaks
         run: |
-          wget https://github.com/gitleaks/gitleaks/releases/download/v8.18.4/gitleaks_8.18.4_linux_x64.tar.gz
+          wget -q https://github.com/gitleaks/gitleaks/releases/download/v8.18.4/gitleaks_8.18.4_linux_x64.tar.gz
+          echo "ba6dbb656933921c775ee5a2d1c13a91046e7952e9d919f9bac4cec61d628e7d  gitleaks_8.18.4_linux_x64.tar.gz" | sha256sum -c -
           tar -zxvf gitleaks_8.18.4_linux_x64.tar.gz
           sudo mv gitleaks /usr/local/bin/
       - name: Run Gitleaks
@@ -61,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Run Trivy on filesystem
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master (pinned)
         with:
           scan-type: fs
           scan-ref: .
@@ -113,7 +114,7 @@ jobs:
       - name: Build Docker image
         run: docker build -t vaeloom/${{ matrix.service.name }}:latest -f ${{ matrix.service.dockerfile }} ${{ matrix.service.context }}
       - name: Scan image with Trivy
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master (pinned)
         with:
           scan-type: image
           image-ref: vaeloom/${{ matrix.service.name }}:latest

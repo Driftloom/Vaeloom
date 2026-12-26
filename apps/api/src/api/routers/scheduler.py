@@ -23,6 +23,7 @@ from ..schemas.scheduler import (
     UpdateJobRequest,
 )
 from ..services.scheduler_service import scheduler_service
+from ..workspace_access import authorize_workspace, caller_id
 
 router = APIRouter()
 
@@ -61,15 +62,22 @@ async def list_jobs(
     return [JobResponse.model_validate(j) for j in jobs]
 
 
+def _require_tenant_id(tenant_id: str | None) -> str:
+    if not tenant_id:
+        raise HTTPException(403, "Tenant context required")
+    return tenant_id
+
+
 @router.get("/jobs/{job_id}", response_model=JobResponse)
 async def get_job(
     job_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
+    tenant_id: str | None = Depends(get_tenant_id),
 ):
     if not current_user:
         raise HTTPException(401, "Not authenticated")
-    job = await scheduler_service.get_job(job_id, db)
+    job = await scheduler_service.get_job(job_id, db, tenant_id=_require_tenant_id(tenant_id))
     return JobResponse.model_validate(job)
 
 
@@ -79,10 +87,11 @@ async def update_job(
     dto: UpdateJobRequest,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
+    tenant_id: str | None = Depends(get_tenant_id),
 ):
     if not current_user:
         raise HTTPException(401, "Not authenticated")
-    job = await scheduler_service.update_job(job_id, dto, db)
+    job = await scheduler_service.update_job(job_id, dto, db, tenant_id=_require_tenant_id(tenant_id))
     return JobResponse.model_validate(job)
 
 
@@ -91,10 +100,11 @@ async def pause_job(
     job_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
+    tenant_id: str | None = Depends(get_tenant_id),
 ):
     if not current_user:
         raise HTTPException(401, "Not authenticated")
-    job = await scheduler_service.pause_job(job_id, db)
+    job = await scheduler_service.pause_job(job_id, db, tenant_id=_require_tenant_id(tenant_id))
     return JobResponse.model_validate(job)
 
 
@@ -103,10 +113,11 @@ async def resume_job(
     job_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
+    tenant_id: str | None = Depends(get_tenant_id),
 ):
     if not current_user:
         raise HTTPException(401, "Not authenticated")
-    job = await scheduler_service.resume_job(job_id, db)
+    job = await scheduler_service.resume_job(job_id, db, tenant_id=_require_tenant_id(tenant_id))
     return JobResponse.model_validate(job)
 
 
@@ -115,10 +126,11 @@ async def trigger_job(
     job_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
+    tenant_id: str | None = Depends(get_tenant_id),
 ):
     if not current_user:
         raise HTTPException(401, "Not authenticated")
-    return await scheduler_service.trigger_job(job_id, db)
+    return await scheduler_service.trigger_job(job_id, db, tenant_id=_require_tenant_id(tenant_id))
 
 
 @router.delete("/jobs/{job_id}", status_code=204)
@@ -126,10 +138,11 @@ async def delete_job(
     job_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
+    tenant_id: str | None = Depends(get_tenant_id),
 ):
     if not current_user:
         raise HTTPException(401, "Not authenticated")
-    await scheduler_service.delete_job(job_id, db)
+    await scheduler_service.delete_job(job_id, db, tenant_id=_require_tenant_id(tenant_id))
 
 
 @router.get("/jobs/{job_id}/executions", response_model=list[JobExecutionResponse])
@@ -137,10 +150,11 @@ async def list_executions(
     job_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
+    tenant_id: str | None = Depends(get_tenant_id),
 ):
     if not current_user:
         raise HTTPException(401, "Not authenticated")
-    executions = await scheduler_service.list_executions(job_id, db)
+    executions = await scheduler_service.list_executions(job_id, db, tenant_id=_require_tenant_id(tenant_id))
     return [JobExecutionResponse.model_validate(e) for e in executions]
 
 
@@ -198,6 +212,7 @@ async def create_schedule_event(
 ):
     if not current_user:
         raise HTTPException(401, "Not authenticated")
+    await authorize_workspace(db, str(dto.workspace_id), caller_id(current_user), minimum_role="member")
     from ..models.schema import ScheduleEvent
     ev = ScheduleEvent(
         id=uuid.uuid4(),
@@ -224,6 +239,7 @@ async def list_schedule_events(
 ):
     if not current_user:
         raise HTTPException(401, "Not authenticated")
+    await authorize_workspace(db, str(workspace_id), caller_id(current_user))
     from ..models.schema import ScheduleEvent
     res = await db.execute(
         select(ScheduleEvent).where(ScheduleEvent.workspace_id == workspace_id).order_by(ScheduleEvent.date.asc())

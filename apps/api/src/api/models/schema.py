@@ -49,7 +49,7 @@ class User(Base):
     job_title: Mapped[str | None] = mapped_column(String(255))
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    mfa_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    mfa_secret: Mapped[str | None] = mapped_column(EncryptedString, nullable=True)
     mfa_recovery_codes: Mapped[dict | None] = mapped_column(JSON, default=dict)
     failed_login_attempts: Mapped[int] = mapped_column(Integer, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

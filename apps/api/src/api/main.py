@@ -13,12 +13,14 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 # Observability now uses the hand-rolled MetricsMiddleware
 # (infrastructure/metrics.py), which emits the exact series our dashboards
 # and alerts query (http_requests_total, http_request_duration_seconds_*).
-
 # Mirror api/config.py's alias resolution: DATABASE__URL is canonical, and
 # DATABASE_URL (single underscore) is accepted when the canonical name is
 # absent. Checking only the canonical name meant a SQLite URL given in the
 # alias form skipped the type shims, and the app then failed to render its own
 # JSONB/ARRAY/UUID columns.
+from .config import _load_env_files as _preload_env_files
+
+_preload_env_files()
 _db_url = os.environ.get("DATABASE__URL") or os.environ.get("DATABASE_URL") or ""
 if "sqlite" in _db_url:
     # Shared with scripts that import the ORM without importing this module
@@ -150,9 +152,8 @@ async def lifespan(app: FastAPI):
     try:
         import os
 
-        from alembic.config import Config
-
         from alembic import command
+        from alembic.config import Config
         # Use absolute path to alembic.ini relative to this file
         # (main.py is at apps/api/src/api/main.py → 3 dirnames up = apps/api/)
         alembic_ini = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "alembic.ini")
@@ -294,7 +295,7 @@ async def lifespan(app: FastAPI):
             try:
                 from sqlalchemy import select as _select
 
-                from .database import async_session_factory
+                from .database import async_session_factory, scoped_session
                 from .models.schema import Connector
                 from .services.mcp_client_service import mcp_client_service
             except Exception as e:
@@ -303,12 +304,14 @@ async def lifespan(app: FastAPI):
 
             async with async_session_factory() as session:
                 rows = await session.execute(_select(Connector).where(Connector.type == "mcp"))
-                for c in rows.scalars():
-                    try:
-                        names = await mcp_client_service.bridge_connector_tools(c.id, None, session)
-                        logger.info("MCP bridge ready: %s → %d tools", c.name, len(names))
-                    except Exception as e:  # noqa: BLE001 - one bad server must not block others
-                        logger.warning("MCP bridge skipped for %s: %s", c.name, e)
+                connectors = list(rows.scalars())
+            for c in connectors:
+                try:
+                    async with scoped_session(workspace_id=str(c.workspace_id), tenant_id=str(c.tenant_id) if getattr(c, "tenant_id", None) else None, require=False) as ws_session:
+                        names = await mcp_client_service.bridge_connector_tools(c.id, c.workspace_id, ws_session)
+                    logger.info("MCP bridge ready: %s → %d tools", c.name, len(names))
+                except Exception as e:  # noqa: BLE001 - one bad server must not block others
+                    logger.warning("MCP bridge skipped for %s: %s", c.name, e)
 
         return _asyncio.create_task(_warm())
 
@@ -318,13 +321,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning(f"MCP bridge warm-up failed to schedule (non-fatal): {e}")
     # ── Temporal client warm-up (fail-open when disabled) ──────────────
+    _temporal_task = None
     try:
         from .temporal.client import get_temporal_client
 
         if getattr(settings, "temporal_enabled", False):
-            import asyncio as _aio2
-
-            _aio2.create_task(get_temporal_client())
+            _temporal_task = _asyncio.create_task(get_temporal_client())
     except Exception as e:
         logger.warning(f"Temporal warm-up failed to schedule (non-fatal): {e}")
 
@@ -346,14 +348,22 @@ async def lifespan(app: FastAPI):
 
     yield
     # ── Stop background daemon ──────────────────────────────────────
-    if _mcp_task:
-        _mcp_task.cancel()
+    for _task in (_mcp_task, _temporal_task):
+        if _task is not None and not _task.done():
+            _task.cancel()
+            try:
+                await _task
+            except (_asyncio.CancelledError, Exception):
+                pass
     try:
         from .infrastructure.background_daemon import stop_background_daemon
         stop_background_daemon()
     except Exception:
         pass
     await engine.dispose()
+    _mig_engine = get_migration_engine()
+    if _mig_engine is not None:
+        await _mig_engine.dispose()
     # EV-10: Close persistent LLM HTTP client
     try:
         from .services.llm_service import llm_service

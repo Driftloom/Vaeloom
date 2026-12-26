@@ -9,6 +9,7 @@ from ..services.feature_flag_service import (
     FeatureFlagUpdate,
     feature_flag_service,
 )
+from ..workspace_access import authorize_workspace, caller_id
 
 router = APIRouter()
 
@@ -19,6 +20,7 @@ async def list_flags(
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="member")
     flags = await feature_flag_service.list_flags(workspace_id, db)
     return [FeatureFlagResponse(**f) for f in flags]
 
@@ -30,6 +32,7 @@ async def create_flag(
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
     flag = await feature_flag_service.create_flag(dto, workspace_id, db)
     return FeatureFlagResponse(**flag)
 
@@ -38,27 +41,33 @@ async def create_flag(
 async def update_flag(
     flag_id: str,
     dto: FeatureFlagUpdate,
+    workspace_id: str = Query(...),
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    flag = await feature_flag_service.update_flag(flag_id, dto, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
+    flag = await feature_flag_service.update_flag(flag_id, dto, db, workspace_id=workspace_id)
     return FeatureFlagResponse(**flag)
 
 
 @router.post("/{flag_id}/toggle", response_model=FeatureFlagResponse)
 async def toggle_flag(
     flag_id: str,
+    workspace_id: str = Query(...),
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    flag = await feature_flag_service.toggle_flag(flag_id, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="editor")
+    flag = await feature_flag_service.toggle_flag(flag_id, db, workspace_id=workspace_id)
     return FeatureFlagResponse(**flag)
 
 
 @router.delete("/{flag_id}", status_code=204)
 async def delete_flag(
     flag_id: str,
+    workspace_id: str = Query(...),
     db: AsyncSession = Depends(get_db),
     current_user: dict = Depends(get_current_user),
 ):
-    await feature_flag_service.delete_flag(flag_id, db)
+    await authorize_workspace(db, workspace_id, caller_id(current_user), minimum_role="admin")
+    await feature_flag_service.delete_flag(flag_id, db, workspace_id=workspace_id)

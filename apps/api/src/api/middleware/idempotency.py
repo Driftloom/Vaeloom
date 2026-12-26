@@ -42,7 +42,11 @@ logger = logging.getLogger("vaeloom-api.middleware.idempotency")
 IDEMPOTENCY_HEADER = "Idempotency-Key"
 REPLAYED_HEADER = "Idempotency-Replayed"
 STORED_HEADER = "Idempotency-Stored"
+import time as _time
+
 RETENTION_HOURS = 24
+_CLEANUP_INTERVAL_SECONDS = 300.0
+_last_cleanup_ts = 0.0
 
 CONSEQUENTIAL_PREFIXES = (
     "/api/v1/consent/grant",
@@ -151,11 +155,14 @@ class IdempotencyMiddleware:
             except Exception:
                 _fail_closed = False
             if _fail_closed:
+                from .exception_handler import denial as _denial
+
                 logger.error("Idempotency lookup failed; fail-closed 503 (consequential path)")
-                await JSONResponse(
-                    status_code=503,
-                    content={"detail": "Idempotency store unavailable — consequential request refused"},
+                await _denial(
+                    503,
+                    "Idempotency store unavailable — consequential request refused",
                     headers={"Idempotency-Lookup": "failed"},
+                    code="service_unavailable",
                 )(scope, receive, send)
                 return
             logger.exception("Idempotency lookup failed; passing through")
@@ -192,18 +199,17 @@ class IdempotencyMiddleware:
             content=raw_body,
             status_code=start_message.get("status", 200),
         )
-        try:
-            await self._store(
-                key, path, req_hash, captured_response,
-                tenant_id, workspace_id, actor, body_bytes=raw_body,
-            )
-            _append_header(start_message, STORED_HEADER, "true")
-        except Exception:
-            # The side effect already executed, so a 503 here cannot prevent a
-            # duplicate — it would only lie about what happened. Pass the real
-            # bytes through but tag them so the caller knows replay protection
-            # was NOT durably recorded and must retry with the same key.
-            logger.exception("Idempotency store failed; passing response through (not durably recorded)")
+        if captured_response.status_code < 500:
+            try:
+                await self._store(
+                    key, path, req_hash, captured_response,
+                    tenant_id, workspace_id, actor, body_bytes=raw_body,
+                )
+                _append_header(start_message, STORED_HEADER, "true")
+            except Exception:
+                logger.exception("Idempotency store failed; passing response through (not durably recorded)")
+                _append_header(start_message, STORED_HEADER, "false")
+        else:
             _append_header(start_message, STORED_HEADER, "false")
 
         for message in messages:
@@ -228,9 +234,11 @@ class IdempotencyMiddleware:
             if record is None:
                 return None
             if record.request_hash != req_hash:
-                return JSONResponse(
-                    status_code=422,
-                    content={"detail": "Idempotency key reused with a different request payload"},
+                from .exception_handler import denial as _denial
+
+                return _denial(
+                    422,
+                    "Idempotency key reused with a different request payload",
                 )
             try:
                 content = json.loads(record.response_body)
@@ -253,9 +261,13 @@ class IdempotencyMiddleware:
         now = datetime.now(UTC)
         async with self._session_factory() as session:
             try:
-                await session.execute(
-                    delete(IdempotencyRecord).where(IdempotencyRecord.expires_at < now)
-                )
+                global _last_cleanup_ts
+                mono_now = _time.monotonic()
+                if mono_now - _last_cleanup_ts >= _CLEANUP_INTERVAL_SECONDS:
+                    _last_cleanup_ts = mono_now
+                    await session.execute(
+                        delete(IdempotencyRecord).where(IdempotencyRecord.expires_at < now)
+                    )
                 session.add(
                     IdempotencyRecord(
                         id=uuid.uuid4(),

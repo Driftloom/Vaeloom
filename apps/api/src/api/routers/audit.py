@@ -54,10 +54,11 @@ async def query_events(
     is_admin = bool({"admin", "owner", "superadmin"}.intersection(roles))
 
     # Zero-trust scoping: non-admins or users without tenant default to viewing their own events
-    if not is_admin:
-        scoped_actor_id = actor_id if actor_id and actor_id != user_id else user_id
-    else:
-        scoped_actor_id = actor_id
+    if (not is_admin or not tenant_id) and actor_id and actor_id != user_id:
+        from ..utils.pagination import resolve_page_params
+        page, page_size = resolve_page_params(page, page_size, limit, offset)
+        return {"items": [], "total": 0, "page": page, "page_size": page_size}
+    scoped_actor_id = user_id if (not is_admin or not tenant_id) else actor_id
 
     filters = {
         "actor_id": scoped_actor_id,

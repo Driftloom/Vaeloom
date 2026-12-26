@@ -582,19 +582,22 @@ async def get_document_content(
     if content is None:
         raise HTTPException(status_code=404, detail="Document has no stored content")
 
-    filename = path.rsplit("/", 1)[-1] or path
+    import re as _re
+
+    raw_filename = path.rsplit("/", 1)[-1] or path
+    filename = _re.sub(r'[\r\n"\\\x00-\x1f\x7f]', "_", raw_filename).strip() or "document"
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     mime_type = CONTENT_TYPES.get(doc_type) or CONTENT_TYPES.get(ext) or "application/octet-stream"
 
-    # Security: Inline preview for in-browser rendering (images, pdfs, text)
-    # vs attachment for explicit file downloads
-    disposition = "inline" if inline else "attachment"
+    _active_types = frozenset({"html", "htm", "svg", "xml", "xhtml"})
+    safe_inline = inline and (doc_type or "").lower() not in _active_types and ext not in _active_types
+    disposition = "inline" if safe_inline else "attachment"
     csp = (
-        "default-src 'self' blob: data:; style-src 'unsafe-inline'; sandbox allow-scripts allow-same-origin"
-        if inline
+        "default-src 'self' blob: data:; style-src 'unsafe-inline'; sandbox"
+        if safe_inline
         else "default-src 'none'; sandbox"
     )
-    frame_options = "SAMEORIGIN" if inline else "DENY"
+    frame_options = "SAMEORIGIN" if safe_inline else "DENY"
     headers = {
         "Content-Disposition": f'{disposition}; filename="{filename}"',
         "Content-Security-Policy": csp,

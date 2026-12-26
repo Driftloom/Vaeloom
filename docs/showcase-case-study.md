@@ -66,8 +66,11 @@ blocks rejected output before it reaches the user — regression tests prove
 that path. The supervisor/graph path is deliberately different: after
 three failed QA attempts it returns the output flagged
 `qa_flag="best_effort_after_retries"` with pending approvals attached,
-rather than discarding the user's request. Scope gates deny unauthorized
-tools on every path.
+rather than discarding the user's request. That supervisor helper supplies no
+grounding context, so the grounding judge skips grounding validation on that
+path; grounding is therefore not guaranteed for every result, and rejected
+supervisor output can still reach the user with its flag. Scope gates deny
+unauthorized tools on every path.
 
 ## Measured state of this tree
 

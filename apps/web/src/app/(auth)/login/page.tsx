@@ -18,9 +18,16 @@ const DEMO_MODE = process.env['NEXT_PUBLIC_DEMO_MODE'] === 'true';
 const DEMO_EMAIL = process.env['NEXT_PUBLIC_DEMO_EMAIL'] ?? 'demo@vaeloom.app';
 const DEMO_PASSWORD = process.env['NEXT_PUBLIC_DEMO_PASSWORD'] ?? 'demo1234';
 
+function sanitizeRedirect(raw: string | null): string | null {
+  if (!raw) return null;
+  if (!raw.startsWith('/') || raw.startsWith('//') || raw.includes('\\')) return null;
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return null;
+  return raw;
+}
+
 function getRedirectFromWindow(): string | null {
   if (typeof window === 'undefined') return null;
-  return new URLSearchParams(window.location.search).get('redirect');
+  return sanitizeRedirect(new URLSearchParams(window.location.search).get('redirect'));
 }
 
 function LoginForm() {

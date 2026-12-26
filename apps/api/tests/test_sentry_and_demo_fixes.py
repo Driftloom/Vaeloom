@@ -243,6 +243,45 @@ class TestSentryIntegration:
             "https://api.vaeloom.app/invitations/[Filtered]/accept"
         )
 
+    def test_before_send_scrubs_list_valued_request_data_and_env(self):
+        exc = RuntimeError("unexpected failure")
+        hint = {"exc_info": (type(exc), exc, None)}
+        event = {
+            "request": {
+                "data": [
+                    {"password": "pw-list-secret", "title": "safe"},
+                    "https://api.vaeloom.app/reset?token=list-data-token",
+                ],
+                "env": {"OPENAI_API_KEY": "sk-env-secret", "PATH": "/usr/bin"},
+            }
+        }
+
+        cleaned = sentry_mod.before_send(event, hint)
+        assert cleaned is not None
+        assert cleaned["request"]["data"][0] == {
+            "password": "[Filtered]",
+            "title": "safe",
+        }
+        assert "list-data-token" not in cleaned["request"]["data"][1]
+        assert cleaned["request"]["env"] == {
+            "OPENAI_API_KEY": "[Filtered]",
+            "PATH": "/usr/bin",
+        }
+        assert "pw-list-secret" not in repr(cleaned)
+
+    def test_before_send_redacts_containers_beyond_depth_budget(self):
+        exc = RuntimeError("unexpected failure")
+        hint = {"exc_info": (type(exc), exc, None)}
+        nested: dict = {"password": "deep-depth-secret"}
+        for _ in range(5):
+            nested = {"nested": nested}
+        event = {"extra": nested}
+
+        cleaned = sentry_mod.before_send(event, hint)
+        assert cleaned is not None
+        assert "deep-depth-secret" not in repr(cleaned)
+        assert "[Filtered]" in repr(cleaned["extra"])
+
     @pytest.mark.asyncio
     async def test_failing_invitation_event_omits_token_from_url_and_breadcrumbs(
         self, monkeypatch, caplog

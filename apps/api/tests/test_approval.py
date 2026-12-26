@@ -166,6 +166,25 @@ class TestApprovalIntegrity:
         assert after.status_code == 200
         assert after.json()["status"] == "PENDING"
 
+    async def test_erased_payload_refused_403(self, client: AsyncClient, db_session):
+        """A signed approval whose payload is replaced with {} must still fail."""
+        from sqlalchemy import text
+
+        headers = await self._auth_header(client, "integrity-erased@test.com")
+        aid = await self._create_with_payload(client, headers)
+        await db_session.execute(
+            text("UPDATE agent_approvals SET payload = :p WHERE id = :id"),
+            {"p": "{}", "id": aid},
+        )
+        await db_session.commit()
+
+        res = await client.post(f"/api/v1/approvals/{aid}/approve", headers=headers)
+        assert res.status_code == 403
+
+        after = await client.get(f"/api/v1/approvals/{aid}", headers=headers)
+        assert after.status_code == 200
+        assert after.json()["status"] == "PENDING"
+
     async def test_missing_hmac_tag_refused_403(self, client: AsyncClient, db_session):
         from sqlalchemy import text
 

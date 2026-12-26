@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -19,14 +20,17 @@ logger = logging.getLogger(__name__)
 # is set (PaaS / multi-worker), tokens are stored in Redis with TTL 3600 so
 # any worker can validate. Falls back to in-memory for local/test.
 _redis_client = None
-_redis_checked = False
+_redis_retry_after = 0.0
+_REDIS_RETRY_COOLDOWN = 30.0
 
 
 def _get_redis():
-    global _redis_client, _redis_checked
-    if _redis_checked:
+    global _redis_client, _redis_retry_after
+    if _redis_client is not None:
         return _redis_client
-    _redis_checked = True
+    if time.monotonic() < _redis_retry_after:
+        return None
+    _redis_retry_after = time.monotonic() + _REDIS_RETRY_COOLDOWN
     redis_url = os.environ.get("REDIS_URL") or getattr(settings, "redis__url", "") or getattr(settings, "rate_limit_redis_url", "")
     if not redis_url or redis_url == "redis://localhost:6379/0":
         # Don't use default localhost in test/dev without explicit REDIS_URL — keep in-memory
@@ -119,8 +123,12 @@ def has_explicit_header_credential(request: Request) -> bool:
     return bool(request.headers.get("X-API-Key"))
 
 
+def _csrf_signing_key(secret: str) -> bytes:
+    return hmac.new(secret.encode(), b"vaeloom-csrf-v1", hashlib.sha256).digest()
+
+
 def _sign_token(token: str, secret: str) -> str:
-    return hmac.new(secret.encode(), token.encode(), hashlib.sha256).hexdigest()
+    return hmac.new(_csrf_signing_key(secret), token.encode(), hashlib.sha256).hexdigest()
 
 
 def _verify_token(token: str, signature: str, secret: str) -> bool:
@@ -220,7 +228,7 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             if not _verify_token(cookie_token, cookie_sig, settings.jwt_secret):
                 return _denial(403, "Invalid CSRF token", request)
 
-            if not _token_store.validate(cookie_token):
+            if not await asyncio.to_thread(_token_store.validate, cookie_token):
                 return _denial(403, "CSRF token expired", request)
 
             if not hmac.compare_digest(csrf_header.encode(), cookie_token.encode()):

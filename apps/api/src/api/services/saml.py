@@ -24,6 +24,11 @@ SAML_PROTOCOL = "urn:oasis:names:tc:SAML:2.0:protocol"
 DSIG_NS = "http://www.w3.org/2000/09/xmldsig#"
 
 
+def _safe_xml_fromstring(raw: bytes) -> ET.Element:
+    parser = ET.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
+    return ET.fromstring(raw, parser=parser)
+
+
 class SAMLValidationError(Exception):
     pass
 
@@ -69,7 +74,7 @@ def parse_response_envelope(saml_response: str) -> SAMLResponseEnvelope:
     """Decode a base64 SAML response into its response and assertion elements."""
     try:
         raw = base64.b64decode(saml_response, validate=True)
-        root = ET.fromstring(raw)
+        root = _safe_xml_fromstring(raw)
     except Exception as exc:  # base64, XML, and encoding failures alike
         raise SAMLValidationError(f"Failed to parse SAML response: {exc}") from exc
 
@@ -133,7 +138,7 @@ def _signxml_available() -> bool:
 def _verify_signature_with_signxml(
     assertion_element: ET.Element,
     idp_certificate: str,
-) -> bool:
+) -> ET.Element:
     """Verify XML digital signature using the signxml library.
 
     Args:
@@ -163,73 +168,21 @@ def _verify_signature_with_signxml(
         # signxml verifies the signature and returns the verified element tree
         # It handles canonicalization (C14N) and digest verification internally.
         verifier = XMLVerifier()
-        verifier.verify(
+        verified = verifier.verify(
             assertion_element,
             x509_cert=idp_certificate,
             require_x509=True,
         )
-
-        # If verify() returns without raising, the signature is valid.
+        signed_xml = getattr(verified, "signed_xml", None)
+        if signed_xml is None:
+            raise SAMLValidationError("Signature verification returned no signed XML element")
         logger.info("SAML signature verified successfully for assertion ID=%s", assertion_id)
-        return True
+        return signed_xml
 
     except SAMLValidationError:
         raise
     except Exception as exc:
         raise SAMLValidationError(f"Signature verification failed: {exc}") from exc
-
-
-def _verify_signature_manual(
-    assertion_element: ET.Element,
-    idp_certificate: str,
-) -> bool:
-    """Fallback: verify signature structure exists and extract digest for audit.
-
-    This is a structural validation only — it confirms the Signature element
-    is well-formed and contains the expected sub-elements. It does NOT perform
-    cryptographic verification. Use signxml for production SAML.
-
-    Raises:
-        SAMLValidationError: If signature structure is malformed.
-    """
-    sig_element = assertion_element.find(f".//{{{DSIG_NS}}}Signature")
-    if sig_element is None:
-        raise SAMLValidationError("No ds:Signature element found in assertion")
-
-    # Verify required Signature sub-elements exist
-    signed_info = sig_element.find(f"{{{DSIG_NS}}}SignedInfo")
-    if signed_info is None:
-        raise SAMLValidationError("Signature missing ds:SignedInfo element")
-
-    signature_value = sig_element.find(f"{{{DSIG_NS}}}SignatureValue")
-    if signature_value is None:
-        raise SAMLValidationError("Signature missing ds:SignatureValue element")
-
-    # Verify the canonicalization method is present
-    canonical_method = signed_info.find(f"{{{DSIG_NS}}}CanonicalizationMethod")
-    if canonical_method is None:
-        raise SAMLValidationError("SignedInfo missing ds:CanonicalizationMethod")
-
-    # Verify the signature method is present
-    signature_method = signed_info.find(f"{{{DSIG_NS}}}SignatureMethod")
-    if signature_method is None:
-        raise SAMLValidationError("SignedInfo missing ds:SignatureMethod")
-
-    # Verify at least one Reference with DigestValue exists
-    references = signed_info.findall(f"{{{DSIG_NS}}}Reference")
-    if not references:
-        raise SAMLValidationError("SignedInfo has no ds:Reference elements")
-
-    for ref in references:
-        digest_value = ref.find(f"{{{DSIG_NS}}}DigestValue")
-        if digest_value is None:
-            raise SAMLValidationError("Reference missing ds:DigestValue element")
-
-    logger.warning(
-        "SAML signature structure validated but NOT cryptographically verified. "
-        "Install 'signxml' for production signature validation."
-    )
-    return True
 
 
 class SAMLProvider:
@@ -248,7 +201,7 @@ class SAMLProvider:
     def parse_saml_response(self, saml_response: str) -> ET.Element:
         try:
             raw = base64.b64decode(saml_response)
-            root = ET.fromstring(raw)
+            root = _safe_xml_fromstring(raw)
         except ET.XMLSyntaxError as exc:
             raise SAMLValidationError(f"Failed to parse SAML response: {exc}") from exc
         if root.tag != f"{{{SAML_PROTOCOL}}}Response":
@@ -287,12 +240,13 @@ class SAMLProvider:
                 if audience_el.text not in self.allowed_audiences:
                     raise SAMLValidationError(f"Audience '{audience_el.text}' not in allowed list")
 
-        # Signature validation
-        self._validate_signature(assertion)
+        # Signature validation — extract identity ONLY from the verified XML
+        # element returned by signxml to defend against XML Signature Wrapping.
+        verified_assertion = self._validate_signature(assertion)
 
-        return self.extract_user_info(assertion)
+        return self.extract_user_info(verified_assertion)
 
-    def _validate_signature(self, assertion: ET.Element) -> None:
+    def _validate_signature(self, assertion: ET.Element) -> ET.Element:
         """Validate the XML digital signature on the SAML assertion.
 
         Uses signxml for cryptographic verification. Structural-only fallback
@@ -308,7 +262,7 @@ class SAMLProvider:
             )
 
         if self.idp_certificate and _signxml_available():
-            _verify_signature_with_signxml(assertion, self.idp_certificate)
+            return _verify_signature_with_signxml(assertion, self.idp_certificate)
         else:
             raise SAMLValidationError(
                 "SAML signature verification requires signxml library and idp_certificate. "

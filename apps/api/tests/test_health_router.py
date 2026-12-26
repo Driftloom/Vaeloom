@@ -1,7 +1,6 @@
 from unittest.mock import AsyncMock, patch
 
 import pytest
-
 from api.database import get_db
 from api.routers.health import router as health_router
 
@@ -43,10 +42,10 @@ class TestHealthRouter:
             resp = await client.get("/health/ready")
         finally:
             app.dependency_overrides.pop(get_db, None)
-        assert resp.status_code == 200
+        assert resp.status_code == 503
         data = resp.json()
         assert data["dependencies"]["database"]["status"] == "down"
-        assert "error" in data["dependencies"]["database"]
+        assert "error" not in data["dependencies"]["database"]
 
     @pytest.mark.asyncio
     async def test_readiness_redis_ok(self, client):

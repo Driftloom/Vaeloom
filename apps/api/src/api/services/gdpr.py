@@ -28,18 +28,23 @@ ALLOWED_TABLES = frozenset({
 })
 
 EXPORT_COLUMNS = {
-    "users": "*",
-    "auth_sessions": "*",
+    "users": ("id, email, display_name, avatar_url, auth_provider, status, preferences, "
+              "tenant_id, consent_version, consent_granted_at, bio, headline, location, "
+              "phone, social_links, job_title, email_verified, mfa_enabled, created_at, updated_at"),
+    "auth_sessions": ("id, user_id, provider, status, jti, expires_at, last_activity, "
+                      "device_info, ip_address, user_agent, family_id, created_at"),
     "workspaces": "*",
     "workspace_users": "*",
     "memories": "*",
     "agents": "*",
-    "integrations": "*",
+    "integrations": "id, name, provider, status, tenant_id, user_id, last_sync_at, created_at, updated_at",
     "notifications": "*",
     "events": "*",
     "usage_records": "*",
-    "api_keys": "*",
-    "connectors": "*",
+    "api_keys": ("id, name, key_prefix, permissions, tenant_id, user_id, expires_at, "
+                 "last_used, enabled, version, rotated_at, rotated_from, created_at"),
+    "connectors": ("id, workspace_id, type, name, tenant_id, scopes, status, last_synced_at, "
+                   "oauth_scopes, refresh_token_rotated_at, config_version, created_at, updated_at"),
     "consent_records": "*",
     "documents": "*",
     "document_actions": "*",
@@ -56,8 +61,10 @@ EXPORT_COLUMNS = {
     "agent_approvals": "*",
     "permissions": "*",
     "subscriptions": "*",
-    "gmail_watches": "*",
-    "provider_keys": "*",
+    "gmail_watches": ("id, workspace_id, user_id, topic, channel_id, resource_id, history_id, "
+                      "expiration, status, last_reconciled_at, created_at, updated_at"),
+    "provider_keys": ("id, user_id, workspace_id, provider, key_hint, key_prefix, is_active, "
+                      "is_valid, last_validated_at, last_used_at, validation_error, created_at, updated_at"),
     "memory_versions": "*",
     "resume_artifacts": "*",
     "resume_sources": "*",
@@ -127,6 +134,7 @@ USER_TABLES = [
     ("memory_records", "workspace_id"),
     ("entities", "workspace_id"),
     ("relationships", "workspace_id"),
+    ("resume_sources", "workspace_id"),
     ("resumes", "workspace_id"),
     ("resume_artifacts", "workspace_id"),
     ("applications", "workspace_id"),

@@ -75,7 +75,8 @@ class EncryptedString(TypeDecorator):
         if isinstance(value, str) and is_encrypted(value):
             try:
                 return decrypt_value(value)
-            except Exception:
+            except Exception as exc:
+                logger.warning("EncryptedString decryption failed; returning raw token: %s", exc)
                 return value
         return value
 
@@ -93,6 +94,7 @@ class EncryptionService:
             "s3_encryption": s3_encrypted,
             "backup_encryption": backup_encrypted,
             "fernet_available": _fernet_available(),
+            "verification_mode": "config_heuristic",
         }
 
 

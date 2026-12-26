@@ -73,6 +73,7 @@ from everyone. By participating in this project, you agree to abide by our
 4. **Run the seeded demo (fastest path — no Docker, no API keys)**
 
    ```bash
+   uv sync --project apps/api --extra dev   # includes aiosqlite for the SQLite demo
    pnpm demo            # seeds demo.db, starts API :8000 + web :3000
    pnpm demo --doctor   # preflight only: Node/uv/pnpm + per-tool fixes
    ```
@@ -292,9 +293,9 @@ Run tests:
 # Inside apps/api omit --project (it is relative to the cwd).
 cd apps/api && uv run python -m pytest tests/<path> -q -o addopts=""
 
-# Frontend tests
-cd apps/web && npx jest            # or pnpm --filter @vaeloom/web test
-cd apps/web && npx tsc --noEmit    # typecheck
+# Frontend tests (root-relative; each command starts from the repo root)
+pnpm --filter @vaeloom/web test
+pnpm --filter @vaeloom/web typecheck
 
 # Never trust a full-suite pass/fail count under -n 4 on Windows (xdist
 # crash truncates the run) -- see AGENTS.md "Backend testing".

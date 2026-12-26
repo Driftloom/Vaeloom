@@ -1,5 +1,7 @@
+import ipaddress
 import logging
 import time
+import uuid
 from collections import defaultdict
 from functools import wraps
 
@@ -46,13 +48,24 @@ def _resolve_rate_limit(endpoint) -> tuple[int, int] | None:
 class MemoryBackend:
     """In-memory sliding-window rate-limit store."""
 
+    _MAX_BUCKETS = 10_000
+
     def __init__(self) -> None:
         self._buckets: dict[str, list[float]] = defaultdict(list)
+
+    def _evict_idle(self, now: float, window_seconds: int) -> None:
+        if len(self._buckets) < self._MAX_BUCKETS:
+            return
+        cutoff = now - window_seconds
+        stale = [k for k, ts in self._buckets.items() if not ts or ts[-1] <= cutoff]
+        for k in stale:
+            del self._buckets[k]
 
     async def check_and_record(
         self, key: str, max_requests: int, window_seconds: int,
     ) -> tuple[bool, int]:
         now = time.time()
+        self._evict_idle(now, window_seconds)
         cutoff = now - window_seconds
         timestamps = self._buckets[key]
         timestamps[:] = [t for t in timestamps if t > cutoff]
@@ -72,7 +85,29 @@ class MemoryBackend:
 
 
 class RedisBackend:
-    """Redis-backed sliding-window rate-limit store (sorted sets)."""
+    """Redis-backed atomic sliding-window rate-limit store (Lua + sorted sets)."""
+
+    _SLIDING_WINDOW_LUA = """
+    local key = KEYS[1]
+    local now = tonumber(ARGV[1])
+    local min_score = tonumber(ARGV[2])
+    local max_requests = tonumber(ARGV[3])
+    local window_seconds = tonumber(ARGV[4])
+    local member = ARGV[5]
+    redis.call("ZREMRANGEBYSCORE", key, 0, min_score)
+    local count = redis.call("ZCARD", key)
+    if count >= max_requests then
+      local oldest = redis.call("ZRANGE", key, 0, 0, "WITHSCORES")
+      local retry_after = window_seconds
+      if #oldest >= 2 then
+        retry_after = math.max(1, math.floor(tonumber(oldest[2]) - min_score))
+      end
+      return {0, retry_after}
+    end
+    redis.call("ZADD", key, now, member)
+    redis.call("EXPIRE", key, window_seconds)
+    return {1, 0}
+    """
 
     def __init__(self, redis_url: str) -> None:
         import redis.asyncio as aioredis
@@ -83,20 +118,18 @@ class RedisBackend:
     ) -> tuple[bool, int]:
         now = time.time()
         min_score = now - window_seconds
-
-        await self._redis.zremrangebyscore(key, 0, min_score)
-        count = await self._redis.zcard(key)
-
-        if count >= max_requests:
-            oldest = await self._redis.zrange(key, 0, 0, withscores=True)
-            retry_after = oldest[0][1] - min_score if oldest else window_seconds
-            return False, max(1, int(retry_after))
-
-        pipe = self._redis.pipeline()
-        pipe.zadd(key, {str(now): now})
-        pipe.expire(key, window_seconds)
-        await pipe.execute()
-        return True, 0
+        member = f"{now:.6f}:{uuid.uuid4().hex[:8]}"
+        res = await self._redis.eval(
+            self._SLIDING_WINDOW_LUA,
+            1,
+            key,
+            now,
+            min_score,
+            max_requests,
+            window_seconds,
+            member,
+        )
+        return bool(int(res[0])), int(res[1])
 
     async def get_remaining(self, key: str, max_requests: int, window_seconds: int) -> int:
         try:
@@ -259,6 +292,27 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         return None, None
 
+    @staticmethod
+    def _resolve_client_ip(request: Request) -> str:
+        peer = request.client.host if request.client else "unknown"
+        try:
+            from ..config import settings
+            from .ip_filter import _parse_allowlist
+
+            trusted_raw = getattr(settings, "trusted_proxies", "")
+            if peer != "unknown" and trusted_raw:
+                peer_addr = ipaddress.ip_address(peer)
+                trusted_nets = _parse_allowlist(trusted_raw)
+                if any(peer_addr in net for net in trusted_nets):
+                    forwarded = request.headers.get("X-Forwarded-For", "")
+                    if forwarded:
+                        candidate = forwarded.split(",")[0].strip()
+                        if candidate:
+                            return candidate
+        except Exception:
+            pass
+        return peer
+
     def _get_limits(self, request: Request) -> tuple[int, int]:
         config, _route_path = self._resolve_endpoint_limit(request)
         if config:
@@ -283,6 +337,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         route_path: str | None,
         limit: int | None = None,
         scope: str | None = None,
+        window_seconds: int | None = None,
     ) -> None:
         # A6: the tenant limiter (inner) already published the canonical
         # headers for this request, and its numbers are the tighter, tenant
@@ -290,9 +345,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # its own per-route budget.
         if "X-RateLimit-Limit" in response.headers:
             return
-        default_max, default_window = self._get_limits(request)
+        if limit is None or window_seconds is None:
+            default_max, default_window = self._get_limits(request)
+        else:
+            default_max, default_window = limit, window_seconds
         max_req = limit if limit is not None else default_max
-        window_sec = default_window
+        window_sec = window_seconds if window_seconds is not None else default_window
         key = f"rl:{client_key}:{self._bucket_segment(request, route_path)}"
         if hasattr(self.backend, "get_remaining"):
             try:
@@ -321,9 +379,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # buckets by rotating the header (T6), so the bucket identity is the
         # client address. Per-user isolation is provided by the tenant
         # limiter, which runs after Auth (A6).
-        client_key: str = request.client.host if request.client else "unknown"
-        max_req, window_sec = self._get_limits(request)
-        _config, route_path = self._resolve_endpoint_limit(request)
+        client_key: str = self._resolve_client_ip(request)
+        config, route_path = self._resolve_endpoint_limit(request)
+        max_req, window_sec = config if config else (self.default_max_requests, self.default_window_seconds)
         key = f"rl:{client_key}:{self._bucket_segment(request, route_path)}"
 
         try:
@@ -348,6 +406,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         response = await call_next(request)
         await self._add_rate_limit_headers(
-            request, response, client_key, route_path, limit=max_req, scope="ip"
+            request, response, client_key, route_path, limit=max_req, scope="ip", window_seconds=window_sec
         )
         return response

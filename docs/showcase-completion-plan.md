@@ -251,8 +251,10 @@ wrong target architecture for a showcase (single-region managed PG, one
 deployable API+web instead of K8s/Istio/SPIFFE/BYOK/Kafka); decomposition
 would force `TenantContext`/GUCs/`authorize_workspace` over the wire and
 fail open; three execution models compete (queue worker+outbox, Trigger via
-`service-call.ts`, Temporal) — pick one, drop Temporal; PgBouncer session
-mode breaks transaction-scoped GUCs — benchmark real PG first; read replicas
+`service-call.ts`, Temporal) — pick one, drop Temporal; PgBouncer pooling
+mismatch: transaction-local GUCs reset at every transaction boundary, session
+mode leaks session-level `SET` state across reused clients, and transaction
+mode also breaks prepared statements — benchmark real PG first; read replicas
 break read-your-writes silently (RLS zero rows, no exception); test economics
 (2h36m serial, xdist unreliable on Windows) need tiered gates, not mutation
 testing; semantic prompt caching without tenant+workspace+user+model+pack
@@ -297,7 +299,7 @@ read replicas · multi-region — each needs a named trigger (see TODOS)
 
 | # | Mode | Severity | Mitigation |
 | --- | --- | --- | --- |
-| FM-4 | PgBouncer pooling mismatch: transaction-local GUCs reset at transaction end under any mode, while session mode leaks session-level `SET` state across clients on a reused connection; transaction mode also breaks prepared statements | Critical | No PgBouncer for showcase; if adopted: transaction mode + GUC-survival test proving no cross-client leakage |
+| FM-4 | PgBouncer pooling mismatch: transaction-local GUCs reset at transaction end under any mode, while session mode leaks session-level `SET` state across clients on a reused connection; transaction mode also breaks prepared statements | Critical | No PgBouncer for showcase; if adopted, choose a pooling mode only after a GUC-survival and prepared-statement test proves no cross-client leakage |
 | FM-5 | Read replica serves stale row to write-then-read flows (supersede, invite, approval) | Critical | No replicas; consistency routing + lag-injection test required first |
 | FM-6 | Semantic cache key omits tenant/workspace → cross-tenant PII answer | Critical | No semantic cache in showcase scope |
 | FM-7 | New public route missing from CSRF/auth allowlists → 403, or blanket skip exempts future endpoints | High | Parity test before any new route; never blanket-skip (AGENTS.md) |

@@ -1,3 +1,4 @@
+import ipaddress
 import uuid
 from datetime import datetime
 from urllib.parse import urlparse
@@ -9,22 +10,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..dependencies import get_current_user, get_tenant_id
 from ..services.webhook_service import webhook_service
-from ..utils.url_guard import DnsResolutionError, UrlBlockedError
+from ..utils.url_guard import DnsResolutionError, UrlBlockedError, _ip_is_allowed, is_blocked_host
 
 router = APIRouter()
-
-BLOCKED_HOSTS = frozenset({"localhost", "127.0.0.1", "0.0.0.0", "[::1]", "metadata.google.internal", "169.254.169.254"})
 
 
 def _validate_webhook_url(url: str) -> str:
     parsed = urlparse(url)
-    if parsed.scheme not in ("https",):
+    if parsed.scheme != "https":
         raise ValueError("Webhook URL must use HTTPS")
     hostname = (parsed.hostname or "").lower()
-    if hostname in BLOCKED_HOSTS:
+    if not hostname:
+        raise ValueError("Webhook URL must include a hostname")
+    if is_blocked_host(hostname):
         raise ValueError(f"Webhook URL cannot target blocked host: {hostname}")
-    if hostname.startswith("10.") or hostname.startswith("192.168.") or hostname.startswith("172."):
-        raise ValueError("Webhook URL cannot target private IP ranges")
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        return url
+    if not _ip_is_allowed(hostname):
+        raise ValueError("Webhook URL cannot target non-public IP addresses")
     return url
 
 

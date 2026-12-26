@@ -346,7 +346,8 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     dataMode: 'live',
     breadcrumbTitle: 'Notifications',
     mobilePattern: 'single-column',
-    description: 'Notification history, delivery status, templates, and subscription webhooks.',
+    description:
+      'Notification history, delivery status, JSON export, and pending approval actions.',
   },
 
   // ── Trust & Rights ────────────────────────────────────────────────────

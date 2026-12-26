@@ -200,7 +200,7 @@ async def llm_provider_exception_handler(request: Request, exc: Exception) -> JS
     )
     detail = "LLM provider unavailable"
     body = problem_envelope(
-        503, detail, str(exc)[:500], request, code="service_unavailable"
+        503, detail, None, request, code="service_unavailable"
     )
     return JSONResponse(
         status_code=503,

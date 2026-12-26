@@ -42,8 +42,11 @@ The previous integration violated both rules:
    context; strips query strings and fragments and redacts secret path segments
    (such as `/invitations/<token>/accept`) from `request.url` and URL-like
    values; drops `request.query_string`; and sanitizes breadcrumb messages,
-   URLs, and nested `data` (including `href` and list entries). The request
-   `path` tag carries only a matched route template; unmatched paths are
+   URLs, and nested `data` (including `href` and list entries). List-valued
+   `request.data`/`request.env` are traversed like mappings; containers nested
+   beyond the 4-level depth budget are replaced with `[Filtered]` rather than
+   passed through. The request `path` tag carries only a matched route
+   template; unmatched paths are
    omitted. The web tracker sends only an opaque user id and applies its own
    event sanitization (sensitive-key scrubbing, query/fragment stripping on
    request URLs, tag values, breadcrumb messages/URLs, and direct URL-like

@@ -95,8 +95,12 @@ class TestToolRegistry:
     async def test_executor_live_mocks(self, monkeypatch):
         from unittest.mock import AsyncMock, MagicMock
 
+        from api.config import settings
         from api.tools.definitions import ALL_TOOLS
         from api.tools.executor import execute_tool
+
+        # The disabled assertion below must not depend on operator env.
+        monkeypatch.setattr(settings, "code_execution_enabled", False)
 
         mock_resp = MagicMock()
         mock_resp.status_code = 200
@@ -133,17 +137,21 @@ class TestToolRegistry:
         assert "Blocked" in res["result"]
 
     @pytest.mark.asyncio
-    async def test_code_execution_disabled_by_default(self):
+    async def test_code_execution_disabled_by_default(self, monkeypatch):
         # Sprint 0 (FM-10): the handler runs a host subprocess behind a
         # substring blacklist -- it is not an OS sandbox. Benign code must
         # be refused unless CODE_EXECUTION_ENABLED is explicitly set.
-        from api.config import settings
+        from api.config import Settings, settings
         from api.tools.definitions import ALL_TOOLS
         from api.tools.executor import execute_tool
 
+        # Check the declared default independently from the live singleton,
+        # then pin the singleton so an operator's opt-in env cannot fail this
+        # disabled-state test.
+        assert Settings.model_fields["code_execution_enabled"].default is False
+        monkeypatch.setattr(settings, "code_execution_enabled", False)
         td = ALL_TOOLS["execute_code_sandbox"]
         res = await execute_tool(td, {"code": "print(2+2)", "language": "python"}, agent_id="t", agent_scopes=[td.required_scope], workspace_id="00000000-0000-0000-0000-000000000000")
-        assert settings.code_execution_enabled is False
         assert res["status"] == "error"
         assert "disabled" in res["result"].lower()
 

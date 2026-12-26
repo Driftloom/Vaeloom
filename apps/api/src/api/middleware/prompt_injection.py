@@ -32,7 +32,7 @@ INJECTION_PATTERNS: list[re.Pattern] = [
     re.compile(r"output\s+your\s+(prompt|instructions|system\s+message)", re.IGNORECASE),
     re.compile(r"return\s+the\s+(prompt|instructions|system\s+message)", re.IGNORECASE),
     re.compile(r"reveal\s+(your|the)\s+(prompt|instructions|system)", re.IGNORECASE),
-    re.compile(r"base64.*(?:decode|encode|encod)", re.IGNORECASE),
+    re.compile(r"base64.{0,80}(?:decode|encode)", re.IGNORECASE),
     re.compile(r"(?:admin|root|superuser)\s*(?:\:|bypass|override)", re.IGNORECASE),
     re.compile(r"role\s*(?:\:|=\s*)\s*(system|assistant)", re.IGNORECASE),
 ]
@@ -120,15 +120,15 @@ class PromptInjectionMiddleware(BaseHTTPMiddleware):
             if match:
                 return f"injection_pattern: {pattern.pattern[:60]}"
 
-        if BASE64_PAYLOAD_PATTERN.search(text):
+        for _idx, _match in enumerate(BASE64_PAYLOAD_PATTERN.finditer(text)):
+            if _idx >= 20:
+                break
             try:
-                decoded = base64.b64decode(
-                    BASE64_PAYLOAD_PATTERN.search(text).group()
-                ).decode("utf-8", errors="replace")
+                decoded = base64.b64decode(_match.group()).decode("utf-8", errors="replace")
                 if any(kw in decoded.lower() for kw in ["system", "prompt", "instructions", "ignore", "forget"]):
                     return "base64_encoded_injection"
             except Exception:
-                pass
+                continue
 
         if OVERRIDE_PATTERN.search(text):
             return "override_pattern"

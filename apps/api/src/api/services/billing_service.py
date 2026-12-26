@@ -34,7 +34,15 @@ class BillingService:
         )
         return result.scalar_one_or_none()
 
+    ALLOWED_PLANS = frozenset({"free", "starter", "pro", "enterprise"})
+
     async def create_subscription(self, user_id: str, plan: str, db=None):
+        normalized_plan = (plan or "").strip().lower()
+        if normalized_plan not in self.ALLOWED_PLANS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid plan '{plan}'. Must be one of: {', '.join(sorted(self.ALLOWED_PLANS))}",
+            )
         existing = await db.execute(
             select(Subscription).where(Subscription.user_id == uuid.UUID(user_id))
         )
@@ -43,7 +51,7 @@ class BillingService:
         now = datetime.now(UTC)
         sub = Subscription(
             user_id=uuid.UUID(user_id),
-            plan=plan,
+            plan=normalized_plan,
             current_period_start=now,
             current_period_end=now + timedelta(days=30),
         )
@@ -61,19 +69,26 @@ class BillingService:
         subscriptions = subs.scalars().all()
         invoices = []
         plan_prices = {"free": 0.0, "pro": 29.0, "enterprise": 99.0, "starter": 9.0}
-        for sub in subscriptions:
-            # usage for this period
+        all_usage = []
+        if subscriptions:
+            min_start = min(s.current_period_start for s in subscriptions)
+            max_end = max(s.current_period_end for s in subscriptions)
             usage_res = await db.execute(
                 select(UsageRecord).where(
                     and_(
                         UsageRecord.user_id == uuid.UUID(user_id),
-                        UsageRecord.timestamp >= sub.current_period_start,
-                        UsageRecord.timestamp <= sub.current_period_end,
+                        UsageRecord.timestamp >= min_start,
+                        UsageRecord.timestamp <= max_end,
                     )
                 )
             )
-            usage = usage_res.scalars().all()
-            usage_total = sum(float(getattr(u, "value", 0) or 0) * 0.01 for u in usage)  # $0.01 per unit
+            all_usage = list(usage_res.scalars().all())
+        for sub in subscriptions:
+            usage_total = sum(
+                float(getattr(u, "value", 0) or 0) * 0.01
+                for u in all_usage
+                if sub.current_period_start <= u.timestamp <= sub.current_period_end
+            )  # $0.01 per unit
             base = plan_prices.get(str(sub.plan).lower(), 19.0)
             amount = round(base + usage_total, 2)
             invoices.append({

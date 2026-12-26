@@ -92,7 +92,9 @@ pythonpath = [
     "../../packages/agent-evals/src",
     "../../agents/career-agent/src",
 ]
-addopts = "-n 4 --dist loadfile --timeout=120 --timeout-method=thread"
+# `-m "not staging"` enforces the opt-in: live staging tests stop/alter staging
+# infrastructure and must only run with an explicit `-m staging` override.
+addopts = '-n 4 --dist loadfile --timeout=120 --timeout-method=thread -m "not staging"'
 
 [tool.ruff]
 target-version = "py312"

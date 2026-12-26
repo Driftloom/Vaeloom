@@ -27,8 +27,11 @@ from ..utils.sanitize import sanitize_text
 # is not a revocation.
 _REVOKED_PREFIX = "jwt:revoked:"
 _CUTOFF_PREFIX = "jwt:cutoff:"
+import time as _time
+
 _redis_client = None
-_redis_checked = False
+_redis_retry_after = 0.0
+_REDIS_RETRY_COOLDOWN = 30.0
 
 
 def _token_digest(raw_token: str) -> str:
@@ -49,19 +52,22 @@ def _get_revocation_redis():
     enables it (never the localhost default), so tests/local without Redis
     pay no connection timeouts. Cached after first probe.
     """
-    global _redis_client, _redis_checked
+    global _redis_client, _redis_retry_after
     import os
 
-    if _redis_checked:
+    if _redis_client is not None:
         return _redis_client
-    _redis_checked = True
-    if not os.environ.get("REDIS_URL"):
+    if _time.monotonic() < _redis_retry_after:
+        return None
+    _redis_retry_after = _time.monotonic() + _REDIS_RETRY_COOLDOWN
+    redis_url = os.environ.get("REDIS_URL") or os.environ.get("REDIS__URL")
+    if not redis_url:
         return None
     try:
         import redis as _redis
 
         client = _redis.Redis.from_url(
-            os.environ["REDIS_URL"],
+            redis_url,
             decode_responses=True,
             socket_connect_timeout=1,
             socket_timeout=1,
@@ -79,9 +85,9 @@ def _get_revocation_redis():
 
 
 def set_revocation_redis(client) -> None:
-    global _redis_client, _redis_checked
+    global _redis_client, _redis_retry_after
     _redis_client = client
-    _redis_checked = True
+    _redis_retry_after = float("inf") if client is None else 0.0
 
 
 

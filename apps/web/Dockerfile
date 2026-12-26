@@ -1,8 +1,8 @@
-FROM node:26-alpine AS builder
+FROM node:22-alpine AS builder
 
 RUN apk add --no-cache libc6-compat
 
-# Node 26 no longer ships Corepack, so install the pinned pnpm directly.
+# Install the pinned pnpm directly so local and CI builds stay identical.
 # The version must stay in step with the one CI uses so both resolve the
 # committed lockfile identically.
 RUN npm install -g pnpm@9.12.0
@@ -35,7 +35,7 @@ ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
 
 RUN cd apps/web && pnpm next build --no-lint
 
-FROM node:26-alpine AS runner
+FROM node:22-alpine AS runner
 
 RUN apk add --no-cache libc6-compat
 
@@ -53,6 +53,9 @@ USER nextjs
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
+# The standalone server binds to $HOSTNAME; Docker sets it to the container
+# hostname, so without this it is unreachable via localhost (healthcheck).
+ENV HOSTNAME=0.0.0.0
 
 EXPOSE 3000
 

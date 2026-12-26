@@ -20,6 +20,7 @@ These are regression tests for data safety, not for configuration convenience.
 import importlib
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -140,6 +141,34 @@ def test_secret_manager_ignores_none_values(monkeypatch):
 
 
 # â”€â”€ alembic must prefer the canonical variable â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+
+def test_env_candidates_include_repo_root_when_cwd_is_apps_api(monkeypatch):
+    """`make dev-be` runs from apps/api; the repo-root `.env` must still load."""
+    import api.config as config_mod
+
+    repo_root = Path(__file__).resolve().parents[3]
+    monkeypatch.chdir(repo_root / "apps" / "api")
+    candidates = [p.resolve() for p in config_mod._env_file_candidates()]
+    assert (repo_root / ".env").resolve() in candidates
+
+
+def test_load_env_files_does_not_override_explicit_env(monkeypatch, tmp_path):
+    import api.config as config_mod
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("VAELOOM_ENV_LOADER_PROBE=from-file\n", encoding="utf-8")
+    monkeypatch.setattr(config_mod, "_env_file_candidates", lambda: [env_file])
+    monkeypatch.delenv("VAELOOM_ENV_LOADER_PROBE", raising=False)
+    try:
+        config_mod._load_env_files()
+        assert os.environ["VAELOOM_ENV_LOADER_PROBE"] == "from-file"
+
+        monkeypatch.setenv("VAELOOM_ENV_LOADER_PROBE", "explicit")
+        config_mod._load_env_files()
+        assert os.environ["VAELOOM_ENV_LOADER_PROBE"] == "explicit"
+    finally:
+        os.environ.pop("VAELOOM_ENV_LOADER_PROBE", None)
 
 
 def test_alembic_prefers_canonical_database_url(monkeypatch):

@@ -3,22 +3,48 @@ import os
 from pathlib import Path
 from typing import Any, Literal
 
-try:
-    from dotenv import load_dotenv
+_REPO_ROOT = Path(__file__).resolve().parents[4]
 
-    # 1. Load root .env if present (non-overriding baseline)
-    root_env = Path(".env")
-    if root_env.exists():
-        load_dotenv(root_env, override=False)
 
-    # 2. Prioritize apps/api/.env as fallback defaults (never override explicit
-    # environment: explicit env must always win over checked-in files, otherwise
-    # local/test commands silently talk to production — see zero-trust audit.)
-    for api_env in [Path("apps/api/.env"), Path(__file__).resolve().parent.parent.parent / ".env"]:
-        if api_env.exists():
-            load_dotenv(api_env, override=False)
-except Exception:
-    pass
+def _env_file_candidates() -> list[Path]:
+    """Environment files considered at import time, in precedence order.
+
+    Includes the repository-root `.env` resolved from this file rather than
+    only from the current working directory. `make setup` writes the root
+    `.env`, while `make dev-be` starts the API with cwd `apps/api`, which
+    previously missed the root file entirely.
+    """
+    return [
+        Path(".env"),
+        Path("apps/api/.env"),
+        Path(__file__).resolve().parent.parent.parent / ".env",
+        _REPO_ROOT / ".env",
+    ]
+
+
+def _load_env_files() -> None:
+    try:
+        from dotenv import load_dotenv
+    except Exception:
+        return
+
+    seen: set[Path] = set()
+    for env_path in _env_file_candidates():
+        try:
+            resolved = env_path.resolve()
+        except OSError:
+            resolved = env_path
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        try:
+            if env_path.exists():
+                load_dotenv(env_path, override=False)
+        except Exception:
+            continue
+
+
+_load_env_files()
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings

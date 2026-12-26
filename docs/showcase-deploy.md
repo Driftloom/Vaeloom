@@ -27,8 +27,8 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
    only the Alembic *target hostname* (step 3).
 3. **Migrate (deploy environment only)** — Alembic's remote-host guard
    refuses a non-local target unless `ALLOW_REMOTE_DDL=1` (or `CI=true`)
-   is set in the *deploy* environment. Set it for this step only, never
-   on a workstation:
+   is set in the *deploy* environment. For a manual CLI migration, set it
+   for this step only, never on a workstation:
 
    ```bash
    cd apps/api
@@ -36,11 +36,15 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
    ```
 
    Run it from `apps/api/` (where `alembic.ini` lives), not the repo root.
+   The API image runner also sets `ENV ALLOW_REMOTE_DDL=1` explicitly because
+   its default CMD runs `alembic upgrade head` before uvicorn; the guard still
+   protects workstation/CLI usage.
 4. **Build & start** the two images behind the platform's TLS terminator.
    Build locally (or in your own registry pipeline) — the repo's CI `Docker
    Build` checks are verification only (`push: false`, no artifact to pull):
 
    ```bash
+   cd ../..   # return to the repository root from apps/api
    docker build -f apps/api/Dockerfile -t vaeloom-api apps/api
    docker build -f apps/web/Dockerfile -t vaeloom-web .
    ```
@@ -80,14 +84,18 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
    **Screenshot capture procedure** (reproducible via the tracked
    `scripts/capture_screenshots.py`, seeded-demo credentials only): with the
    demo running (`pnpm demo` locally, or this deployment), drive headless
-   Chromium (Playwright) at 1440×900, sign in as
-   `demo@vaeloom.app` / `demo1234`, and capture
-   `docs/screenshots/<slug>.png` for: landing (`/`), dashboard
-   (`/workspace/<id>`), chat, agents, memory, resume, jobs, applications,
-   search (all under `/workspace/<id>/…` — discover the id from the
-   post-login URL or `GET /api/v1/workspaces`), onboarding (`/onboarding`),
-   knowledge-graph (Memory page → click the "Knowledge Graph" tab), plus
-   one 390×844 mobile pass of onboarding/dashboard.
+   Chromium (Playwright) at 1440×900. The script captures landing (`/`) in an
+   unauthenticated context, then signs in as `demo@vaeloom.app` / `demo1234`
+   (override with `DEMO_EMAIL` / `DEMO_PASSWORD`) to capture
+   `docs/screenshots/<slug>.png` for: dashboard (`/workspace/<id>`), chat,
+   agents, memory, resume, jobs, applications, search (all under
+   `/workspace/<id>/…` — the id is discovered from the post-login URL or
+   `GET /api/v1/workspaces`), knowledge-graph (Memory page → click the
+   "Knowledge Graph" tab), and mobile dashboard. Onboarding (`/onboarding`)
+   creates an incomplete onboarding row, so it is captured only with a
+   separate throwaway account via `ONBOARDING_EMAIL` / `ONBOARDING_PASSWORD`;
+   without those variables the script skips the onboarding captures rather
+   than altering the demo account's login state.
 8. **Proof link** — put the URL at the top of `README.md` next to the
    case-study link; remove the local-only caveat once live.
 

@@ -502,9 +502,10 @@ Enforced here, not aspirational.
   (`/saml/metadata`, `/saml/login`, `/saml/callback` in `routers/auth.py`,
   `signxml` verification in `services/saml.py`, replay rejection via
   `services/saml_request_cache.py`). Unprovisioned behavior differs per
-  endpoint: `/saml/metadata` still returns SP XML, while `/saml/login` answers
-  503 without an IdP SSO URL and `/saml/callback` answers 503 without an IdP
-  certificate. RBAC is a dependency-injection helper, not middleware.
+  endpoint: `/saml/metadata` still returns SP XML; `/saml/login` answers 503
+  without an IdP SSO URL; `/saml/callback` validates the supplied SAML response
+  first and then answers 503 without an IdP certificate. RBAC is a
+  dependency-injection helper, not middleware.
 - **12 tables still carry `USING (true)` service policies** covering
   `vaeloom_app`, and they are **scopeless** — no `tenant_id`, no `workspace_id`,
   no foreign key that could supply one (measured at head 0074; see
@@ -539,14 +540,27 @@ apps/
   web/                  Next.js 15 App Router frontend (@vaeloom/web)
   api/                  FastAPI backend in Python 3.12 (managed via uv)
 packages/
-  ui-kit/               Shared React UI components (@vaeloom/ui-kit)
-  shared-types/         Cross-stack TypeScript types & generated unions (@vaeloom/shared-types)
+  agent-common/         Shared agent runtime helpers
+  agent-contracts/      Agent contract schemas and interfaces
+  agent-delegation/     Agent-to-agent delegation primitives
+  agent-evals/          Agent evaluation utilities
+  agent-memory/         Agent memory abstractions
+  agent-observability/  Agent tracing and telemetry helpers
+  agent-policy/         Agent policy enforcement helpers
+  agent-security/       Agent security guardrails
+  agent-skills/         Agent skill loader and definitions
+  agent-tools/          Agent tool registry and helpers
+  connectors/           Connector shared primitives
+  domain/               Shared domain definitions
   eslint-config/        Shared ESLint rules (@vaeloom/eslint-config)
-  tsconfig/            Shared TypeScript configs (@vaeloom/tsconfig)
   observability/        OpenTelemetry & tracing helpers (@vaeloom/observability)
   plugin-sdk/           SDK for creating plugins (@vaeloom/plugin-sdk)
+  python-common/        Shared Python utilities
   queue/                Queue primitives (@vaeloom/queue)
   service-auth/         Service-level auth helpers (@vaeloom/service-auth)
+  shared-types/         Cross-stack TypeScript types & generated unions (@vaeloom/shared-types)
+  tsconfig/             Shared TypeScript configs (@vaeloom/tsconfig)
+  ui-kit/               Shared React UI components (@vaeloom/ui-kit)
   vaeloom-sync/         CRDT/Vault synchronization primitives (@vaeloom/vault-sync)
 archive/
   integrations-legacy-ts/  legacy TS packages: calendar, email, github, google-drive, notion, slack (ADR-048)

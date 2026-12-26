@@ -98,8 +98,10 @@ class SchedulerService:
         if tenant_id:
             conditions.append("tenant_id = :tenant_id")
             params["tenant_id"] = tenant_id
+        else:
+            conditions.append("1 = 0")
 
-        where_clause = " AND ".join(conditions) if conditions else "TRUE"
+        where_clause = " AND ".join(conditions)
         offset = (page - 1) * page_size
         params["limit"] = page_size
         params["offset"] = offset
@@ -110,17 +112,16 @@ class SchedulerService:
         )
         return [SchedulerService._fix_json_fields(r) for r in result.mappings().all()]
 
-    async def get_job(self, job_id: uuid.UUID, db: AsyncSession = None):
-        result = await db.execute(
-            text("SELECT * FROM scheduled_jobs WHERE id = :id"),  # nosec B608
-            {"id": job_id},
-        )
+    async def get_job(self, job_id: uuid.UUID, db: AsyncSession = None, tenant_id: str | None = None):
+        sql = "SELECT * FROM scheduled_jobs WHERE id = :id AND tenant_id = :tenant_id" if tenant_id is not None else "SELECT * FROM scheduled_jobs WHERE id = :id"
+        params = {"id": job_id, "tenant_id": tenant_id} if tenant_id is not None else {"id": job_id}
+        result = await db.execute(text(sql), params)  # nosec B608
         row = result.mappings().first()
         if not row:
             raise HTTPException(404, "Job not found")
         return SchedulerService._fix_json_fields(row)
 
-    async def update_job(self, job_id: uuid.UUID, dto, db: AsyncSession = None):
+    async def update_job(self, job_id: uuid.UUID, dto, db: AsyncSession = None, tenant_id: str | None = None):
         # T-008 + T-001: validate payload size and secrets
         try:
             from ..temporal.validation import validate_no_secrets, validate_payload_size
@@ -133,7 +134,7 @@ class SchedulerService:
                 validate_payload_size(dto.headers, label="schedule headers")
         except ValueError as ve:
             raise HTTPException(status_code=400, detail=str(ve))
-        await self.get_job(job_id, db)
+        await self.get_job(job_id, db, tenant_id=tenant_id)
         sets = []
         params: dict[str, Any] = {"id": job_id}
         for field in ("name", "cron", "method", "url", "event"):
@@ -154,12 +155,12 @@ class SchedulerService:
         sets.append("updated_at = :updated_at")
         params["updated_at"] = datetime.now(UTC)
 
-        await db.execute(
-            text(f"UPDATE scheduled_jobs SET {', '.join(sets)} WHERE id = :id"),  # nosec B608
-            params,
-        )
+        where = "id = :id AND tenant_id = :tenant_id" if tenant_id is not None else "id = :id"
+        if tenant_id is not None:
+            params["tenant_id"] = tenant_id
+        await db.execute(text(f"UPDATE scheduled_jobs SET {', '.join(sets)} WHERE {where}"), params)  # nosec B608
         await db.commit()
-        row = await self.get_job(job_id, db)
+        row = await self.get_job(job_id, db, tenant_id=tenant_id)
         # Shadow update to Temporal if cron/payload changed
         try:
             if dto.cron is not None or dto.payload is not None:
@@ -173,13 +174,14 @@ class SchedulerService:
             pass
         return row
 
-    async def pause_job(self, job_id: uuid.UUID, db: AsyncSession = None):
-        row_before = await self.get_job(job_id, db)
+    async def pause_job(self, job_id: uuid.UUID, db: AsyncSession = None, tenant_id: str | None = None):
+        row_before = await self.get_job(job_id, db, tenant_id=tenant_id)
         now = datetime.now(UTC)
-        await db.execute(
-            text("UPDATE scheduled_jobs SET status = :status, updated_at = :updated_at WHERE id = :id"),  # nosec B608
-            {"status": "paused", "updated_at": now, "id": job_id},
-        )
+        where = "id = :id AND tenant_id = :tenant_id" if tenant_id is not None else "id = :id"
+        params: dict[str, Any] = {"status": "paused", "updated_at": now, "id": job_id}
+        if tenant_id is not None:
+            params["tenant_id"] = tenant_id
+        await db.execute(text(f"UPDATE scheduled_jobs SET status = :status, updated_at = :updated_at WHERE {where}"), params)  # nosec B608
         await db.commit()
         try:
             import asyncio as _aio
@@ -189,15 +191,16 @@ class SchedulerService:
             _aio.create_task(pause_schedule(str(job_id), row_before.get("tenant_id")))
         except Exception:
             pass
-        return await self.get_job(job_id, db)
+        return await self.get_job(job_id, db, tenant_id=tenant_id)
 
-    async def resume_job(self, job_id: uuid.UUID, db: AsyncSession = None):
-        row_before = await self.get_job(job_id, db)
+    async def resume_job(self, job_id: uuid.UUID, db: AsyncSession = None, tenant_id: str | None = None):
+        row_before = await self.get_job(job_id, db, tenant_id=tenant_id)
         now = datetime.now(UTC)
-        await db.execute(
-            text("UPDATE scheduled_jobs SET status = :status, updated_at = :updated_at WHERE id = :id"),  # nosec B608
-            {"status": "active", "updated_at": now, "id": job_id},
-        )
+        where = "id = :id AND tenant_id = :tenant_id" if tenant_id is not None else "id = :id"
+        params: dict[str, Any] = {"status": "active", "updated_at": now, "id": job_id}
+        if tenant_id is not None:
+            params["tenant_id"] = tenant_id
+        await db.execute(text(f"UPDATE scheduled_jobs SET status = :status, updated_at = :updated_at WHERE {where}"), params)  # nosec B608
         await db.commit()
         try:
             import asyncio as _aio
@@ -207,24 +210,26 @@ class SchedulerService:
             _aio.create_task(resume_schedule(str(job_id), row_before.get("tenant_id")))
         except Exception:
             pass
-        return await self.get_job(job_id, db)
+        return await self.get_job(job_id, db, tenant_id=tenant_id)
 
-    async def trigger_job(self, job_id: uuid.UUID, db: AsyncSession = None):
-        await self.get_job(job_id, db)
+    async def trigger_job(self, job_id: uuid.UUID, db: AsyncSession = None, tenant_id: str | None = None):
+        await self.get_job(job_id, db, tenant_id=tenant_id)
         now = datetime.now(UTC)
-        await db.execute(
-            text("UPDATE scheduled_jobs SET last_run_at = :now, updated_at = :updated_at WHERE id = :id"),  # nosec B608
-            {"now": now, "updated_at": now, "id": job_id},
-        )
+        where = "id = :id AND tenant_id = :tenant_id" if tenant_id is not None else "id = :id"
+        params: dict[str, Any] = {"now": now, "updated_at": now, "id": job_id}
+        if tenant_id is not None:
+            params["tenant_id"] = tenant_id
+        await db.execute(text(f"UPDATE scheduled_jobs SET last_run_at = :now, updated_at = :updated_at WHERE {where}"), params)  # nosec B608
         await db.commit()
         return {"triggered": True, "job_id": str(job_id), "triggered_at": now.isoformat()}
 
-    async def delete_job(self, job_id: uuid.UUID, db: AsyncSession = None):
-        row_before = await self.get_job(job_id, db)
-        await db.execute(
-            text("DELETE FROM scheduled_jobs WHERE id = :id"),  # nosec B608
-            {"id": job_id},
-        )
+    async def delete_job(self, job_id: uuid.UUID, db: AsyncSession = None, tenant_id: str | None = None):
+        row_before = await self.get_job(job_id, db, tenant_id=tenant_id)
+        where = "id = :id AND tenant_id = :tenant_id" if tenant_id is not None else "id = :id"
+        params: dict[str, Any] = {"id": job_id}
+        if tenant_id is not None:
+            params["tenant_id"] = tenant_id
+        await db.execute(text(f"DELETE FROM scheduled_jobs WHERE {where}"), params)  # nosec B608
         await db.commit()
         try:
             import asyncio as _aio
@@ -236,8 +241,8 @@ class SchedulerService:
             pass
         return True
 
-    async def list_executions(self, job_id: uuid.UUID, db: AsyncSession = None):
-        await self.get_job(job_id, db)
+    async def list_executions(self, job_id: uuid.UUID, db: AsyncSession = None, tenant_id: str | None = None):
+        await self.get_job(job_id, db, tenant_id=tenant_id)
         result = await db.execute(
             text("SELECT * FROM job_executions WHERE job_id = :job_id ORDER BY created_at DESC LIMIT 50"),  # nosec B608
             {"job_id": job_id},

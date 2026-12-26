@@ -59,6 +59,12 @@ def _is_url_like(key: str, value: str) -> bool:
 
 def _scrub_value(value: Any, *, max_depth: int, key_hint: str = "") -> Any:
     if max_depth <= 0:
+        # Never return an unscrubbed container once the depth budget expires:
+        # sensitive keys or URL secrets nested deeper would leak verbatim.
+        if isinstance(value, (dict, list, tuple)):
+            return _FILTERED
+        if isinstance(value, str) and _is_url_like(key_hint, value):
+            return sanitize_url(value)
         return value
     if isinstance(value, dict):
         return _scrub_mapping(value, max_depth=max_depth - 1, key_hint=key_hint)
@@ -75,6 +81,10 @@ def _scrub_value(value: Any, *, max_depth: int, key_hint: str = "") -> Any:
 def _scrub_mapping(mapping: Any, *, max_depth: int = 4, key_hint: str = "") -> Any:
     """Redact sensitive keys and URL secrets recursively through dicts/lists."""
     if max_depth <= 0:
+        if isinstance(mapping, (dict, list, tuple)):
+            return _FILTERED
+        if isinstance(mapping, str) and _is_url_like(key_hint, mapping):
+            return sanitize_url(mapping)
         return mapping
     if isinstance(mapping, (list, tuple)):
         return [
@@ -154,10 +164,10 @@ def before_send(event: dict[str, Any], hint: dict[str, Any] | None = None) -> di
             request_ctx["headers"] = _scrub_mapping(request_ctx["headers"])
         if "cookies" in request_ctx:
             request_ctx["cookies"] = _FILTERED
-        if isinstance(request_ctx.get("data"), dict):
-            request_ctx["data"] = _scrub_mapping(request_ctx["data"])
-        if isinstance(request_ctx.get("env"), dict):
-            request_ctx["env"] = _scrub_mapping(request_ctx["env"])
+        if "data" in request_ctx:
+            request_ctx["data"] = _scrub_value(request_ctx["data"], max_depth=4)
+        if "env" in request_ctx:
+            request_ctx["env"] = _scrub_value(request_ctx["env"], max_depth=4)
         if isinstance(request_ctx.get("url"), str):
             request_ctx["url"] = sanitize_url(request_ctx["url"])
         if "query_string" in request_ctx:

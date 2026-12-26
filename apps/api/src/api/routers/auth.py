@@ -44,7 +44,50 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-_sso_states: dict[str, str] = {}
+import time as _time
+from urllib.parse import urlparse as _urlparse
+from xml.sax.saxutils import escape as _xml_escape
+from xml.sax.saxutils import quoteattr as _xml_quoteattr
+
+_SSO_STATE_TTL_SECONDS = 900.0
+_SSO_STATE_MAX_ENTRIES = 1024
+_sso_states: dict[str, tuple[str, str, float]] = {}
+
+
+def _prune_sso_states() -> None:
+    now = _time.monotonic()
+    expired = [k for k, v in _sso_states.items() if len(v) < 3 or now >= v[2]]
+    for k in expired:
+        _sso_states.pop(k, None)
+    while len(_sso_states) >= _SSO_STATE_MAX_ENTRIES:
+        _sso_states.pop(next(iter(_sso_states)), None)
+
+
+def _is_email_verified_claim(payload: dict) -> bool:
+    user_meta = payload.get("user_metadata") or {}
+    app_meta = payload.get("app_metadata") or {}
+    return (
+        payload.get("email_verified") is True
+        or user_meta.get("email_verified") is True
+        or app_meta.get("email_verified") is True
+        or bool(payload.get("email_confirmed_at"))
+        or bool(user_meta.get("email_confirmed_at"))
+    )
+
+
+def _validate_sso_redirect_uri(redirect_uri: str, request: Request | None, provider_config: dict) -> None:
+    parsed = _urlparse(redirect_uri)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="Invalid redirect_uri")
+    origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/").lower()
+    allowed = {str(o).rstrip("/").lower() for o in (settings.allowed_origins or [])}
+    explicit = provider_config.get("allowed_redirect_uris") or []
+    if redirect_uri in explicit:
+        return
+    if request is not None:
+        allowed.add(str(request.base_url).rstrip("/").lower())
+    if origin not in allowed:
+        raise HTTPException(status_code=400, detail="redirect_uri origin is not allowed")
 
 
 def _deliver_credentials(
@@ -296,13 +339,11 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
                     {"email": str(email).strip().lower()},
                 )
 
+            if not _is_email_verified_claim(current_user):
+                raise HTTPException(status_code=401, detail="Email must be verified before linking account")
             res = await db.execute(select(_User).where(func.lower(_User.email) == str(email).strip().lower()))
             existing_user = res.scalar_one_or_none()
             if existing_user:
-                if existing_user.auth_provider != "supabase":
-                    existing_user.auth_provider = "supabase"
-                    await db.flush()
-                    await db.refresh(existing_user)
                 user = existing_user
             else:
                 metadata = current_user.get("user_metadata", {}) or {}
@@ -315,8 +356,12 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
                     db.add(tenant)
                     await db.flush()
 
+                try:
+                    parsed_uid = _uuid.UUID(str(user_id))
+                except (ValueError, TypeError):
+                    raise HTTPException(status_code=401, detail="Invalid user identifier")
                 user_obj = _User(
-                    id=_uuid.UUID(user_id),
+                    id=parsed_uid,
                     email=str(email).strip().lower(),
                     display_name=display_name,
                     tenant_id=tenant.id if tenant else None,
@@ -468,9 +513,11 @@ async def sso_login(provider: str, redirect_uri: str = Query(...), request: Requ
     if not provider_config:
         raise HTTPException(status_code=400, detail=f"Unsupported SSO provider: {provider}")
 
+    _validate_sso_redirect_uri(redirect_uri, request, provider_config)
     sso = get_sso_provider(provider, SSOConfig(**provider_config))
     state = secrets.token_urlsafe(32)
-    _sso_states[state] = (provider, redirect_uri)
+    _prune_sso_states()
+    _sso_states[state] = (provider, redirect_uri, _time.monotonic() + _SSO_STATE_TTL_SECONDS)
     try:
         from ..middleware.csrf import _get_redis
 
@@ -522,8 +569,12 @@ async def sso_callback(
 
     if stored is None:
         raise HTTPException(status_code=400, detail="Invalid or expired SSO state")
-    if isinstance(stored, tuple):
-        expected_provider, original_redirect_uri = stored
+    if isinstance(stored, tuple) and len(stored) >= 3:
+        expected_provider, original_redirect_uri, expires_at = stored[0], stored[1], stored[2]
+        if _time.monotonic() >= expires_at:
+            raise HTTPException(status_code=400, detail="Invalid or expired SSO state")
+    elif isinstance(stored, tuple):
+        expected_provider, original_redirect_uri = stored[0], stored[1]
     else:
         expected_provider, original_redirect_uri = stored, None
 
@@ -663,10 +714,10 @@ async def saml_sp_metadata(request: Request):
     acs_url = f"{base_url}/api/v1/auth/saml/callback"
 
     metadata_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="{entity_id}">
+<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID={_xml_quoteattr(entity_id)}>
   <md:SPSSODescriptor AuthnRequestsSigned="false" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
     <md:NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</md:NameIDFormat>
-    <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="{acs_url}" index="1" isDefault="true"/>
+    <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location={_xml_quoteattr(acs_url)} index="1" isDefault="true"/>
   </md:SPSSODescriptor>
 </md:EntityDescriptor>"""
     return Response(content=metadata_xml.strip(), media_type="application/xml")
@@ -709,10 +760,10 @@ async def saml_login(
     authn_request = (
         f'<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" '
         f'xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" '
-        f'ID="{req_id}" Version="2.0" IssueInstant="{issue_instant}" '
-        f'Destination="{idp_sso_url}" AssertionConsumerServiceURL="{acs_url}" '
+        f'ID={_xml_quoteattr(req_id)} Version="2.0" IssueInstant={_xml_quoteattr(issue_instant)} '
+        f'Destination={_xml_quoteattr(idp_sso_url)} AssertionConsumerServiceURL={_xml_quoteattr(acs_url)} '
         f'ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST">'
-        f'<saml:Issuer>{sp_entity_id}</saml:Issuer>'
+        f'<saml:Issuer>{_xml_escape(sp_entity_id)}</saml:Issuer>'
         f'<samlp:NameIDPolicy Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress" AllowCreate="true"/>'
         f'</samlp:AuthnRequest>'
     )
@@ -757,7 +808,10 @@ async def saml_callback_post(
     import os
     cert = saml_cfg.get('idp_certificate') or os.environ.get('SAML_IDP_CERTIFICATE') or ''
     issuer = saml_cfg.get('issuer') or saml_cfg.get('expected_issuer') or os.environ.get('SAML_ISSUER') or 'https://idp.example.com'
-    allow_unsigned = os.environ.get('SAML_ALLOW_UNSIGNED', '').lower() in ('true', '1')
+    allow_unsigned = (
+        settings.service_environment == 'local'
+        and os.environ.get('SAML_ALLOW_UNSIGNED', '').lower() in ('true', '1')
+    )
     # Zero-Trust: fail-closed SAML signatures. Unsigned assertions are strictly rejected unless explicit dev opt-out.
     if not cert and not allow_unsigned:
         raise HTTPException(status_code=503, detail='SAML IdP not provisioned (missing certificate)')

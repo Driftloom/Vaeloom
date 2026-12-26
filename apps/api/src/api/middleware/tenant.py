@@ -152,9 +152,12 @@ class TenantMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # Skip public paths where workspace context is not applicable
-        from .auth import PUBLIC_PATHS, PUBLIC_PREFIXES
+        from .auth import PUBLIC_PATHS, PUBLIC_PREFIX_EXCEPTIONS, PUBLIC_PREFIXES
         path = request.url.path
-        if path in PUBLIC_PATHS or any(path.startswith(p) for p in PUBLIC_PREFIXES):
+        if path in PUBLIC_PATHS or (
+            path not in PUBLIC_PREFIX_EXCEPTIONS
+            and any(path.startswith(p) for p in PUBLIC_PREFIXES)
+        ):
             return await call_next(request)
 
         jwt_tenant_id = getattr(request.state, "tenant_id", None)
@@ -242,6 +245,8 @@ class TenantMiddleware(BaseHTTPMiddleware):
         # It must be validated against database ownership or membership for the authenticated user and tenant.
         workspace_id = None
         requested_workspace_id = header_workspace_id or path_workspace_id or query_workspace_id or jwt_workspace_id
+        if header_workspace_id:
+            workspace_from_path = False
 
         if requested_workspace_id:
             if not jwt_user_id:
