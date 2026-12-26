@@ -22476,6 +22476,12 @@ paths:
         schema:
           type: string
           title: Flag Id
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Workspace Id
       requestBody:
         required: true
         content:
@@ -22527,6 +22533,12 @@ paths:
         schema:
           type: string
           title: Flag Id
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Workspace Id
       responses:
         '204':
           description: Successful Response
@@ -22569,6 +22581,12 @@ paths:
         schema:
           type: string
           title: Flag Id
+      - name: workspace_id
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Workspace Id
       responses:
         '200':
           description: Successful Response
