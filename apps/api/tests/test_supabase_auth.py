@@ -30,6 +30,7 @@ class TestSupabaseAuth:
                 "iss": "https://mock-project.supabase.co/auth/v1",
                 "exp": 9999999999,
                 "iat": 1000000000,
+                "email_verified": True,
                 "user_metadata": {"full_name": "Supabase Test User"},
             },
             supa_secret,

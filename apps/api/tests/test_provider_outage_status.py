@@ -118,9 +118,11 @@ class TestProviderOutageStatusMapping:
         assert response.status_code == 503
         body = response.body.decode()
         assert '"status":503' in body
-        # The upstream reason is surfaced for operators but must not become a 500
-        # or leak as a traceback.
-        assert "upstream refused connection" in body
+        assert '"code":"service_unavailable"' in body
+        assert '"detail":"LLM provider unavailable"' in body
+        # Raw upstream error details are logged for operators but must not leak
+        # in the HTTP response body or surface as a traceback.
+        assert "upstream refused connection" not in body
 
 
 @pytest.mark.parametrize("exc_name", ["LLMProviderError", "LLMTransientError"])
