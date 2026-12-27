@@ -22,8 +22,6 @@ import os
 import sys
 from pathlib import Path
 
-import pytest
-
 SQLITE = "sqlite+aiosqlite:///./precedence-test.db"
 MANAGED = "postgresql+asyncpg://managed-host:5432/shared"
 
@@ -189,12 +187,10 @@ def test_alembic_prefers_canonical_database_url(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", MANAGED)
     monkeypatch.delenv("VAELOOM_TARGET_URL", raising=False)
 
-    env_py = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "alembic", "env.py"
-    )
-    assert os.path.exists(env_py), f"alembic/env.py not found at {env_py}"
+    env_py = Path(__file__).resolve().parents[1] / "alembic" / "env.py"
+    assert env_py.exists(), f"alembic/env.py not found at {env_py}"
 
-    source = open(env_py, encoding="utf-8").read()
+    source = env_py.read_text(encoding="utf-8")
     canonical = source.index('os.environ.get("DATABASE__URL")')
     alias = source.index('os.environ.get("DATABASE_URL")')
     assert canonical < alias, (
@@ -209,10 +205,8 @@ def test_alembic_target_url_still_wins(monkeypatch):
     monkeypatch.setenv("DATABASE__URL", SQLITE)
     monkeypatch.setenv("DATABASE_URL", MANAGED)
 
-    env_py = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "alembic", "env.py"
-    )
-    source = open(env_py, encoding="utf-8").read()
+    env_py = Path(__file__).resolve().parents[1] / "alembic" / "env.py"
+    source = env_py.read_text(encoding="utf-8")
     assert source.index('os.environ.get("VAELOOM_TARGET_URL")') < source.index(
         'os.environ.get("DATABASE__URL")'
     )
@@ -264,16 +258,73 @@ def test_secret_manager_normalizes_managed_database_url(monkeypatch):
     )
 
 
-def test_alembic_consults_migration_url_between_canonical_and_alias():
-    env_py = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "alembic", "env.py"
-    )
-    source = open(env_py, encoding="utf-8").read()
-    canonical = source.index('os.environ.get("DATABASE__URL")')
-    migration = source.index('os.environ.get("DATABASE_MIGRATION__URL")')
-    alias = source.index('os.environ.get("DATABASE_URL")')
-    assert canonical < migration < alias
+def _load_alembic_env(monkeypatch, module_name: str):
+    """Import `alembic/env.py` after taking its process-environment snapshot."""
+    import importlib.util
+
+    env_py = Path(__file__).resolve().parents[1] / "alembic" / "env.py"
+    source = env_py.read_text(encoding="utf-8")
     assert "normalize_database_url(url)" in source
+
+    import dotenv
+
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)
+    spec = importlib.util.spec_from_file_location(module_name, env_py)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _clear_database_env(monkeypatch):
+    for name in (
+        "VAELOOM_TARGET_URL",
+        "DATABASE__URL",
+        "DATABASE_MIGRATION__URL",
+        "DATABASE_URL",
+        "VAELOOM_VERIFY_ACTIVE",
+        "ALLOW_REMOTE_DDL",
+        "CI",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_alembic_process_migration_url_beats_runtime_url(monkeypatch):
+    """In deployment both URLs are process vars; the owner URL must run DDL."""
+    _clear_database_env(monkeypatch)
+    monkeypatch.setenv("DATABASE__URL", "postgresql+asyncpg://runtime:pw@localhost:5432/runtime")
+    monkeypatch.setenv(
+        "DATABASE_MIGRATION__URL", "postgresql+asyncpg://owner:pw@localhost:5432/owner"
+    )
+    alembic_env = _load_alembic_env(monkeypatch, "alembic_env_process_migration")
+
+    assert "owner" in alembic_env.get_database_url()
+
+
+def test_alembic_explicit_database_url_beats_dotenv_migration_url(monkeypatch):
+    """A local .env migrator URL must not overrule an exported DATABASE__URL."""
+    _clear_database_env(monkeypatch)
+    monkeypatch.setenv("DATABASE__URL", "postgresql+asyncpg://runtime:pw@localhost:5432/runtime")
+    alembic_env = _load_alembic_env(monkeypatch, "alembic_env_explicit_runtime")
+
+    # Simulate a value that load_dotenv() inserted after the process snapshot.
+    monkeypatch.setenv(
+        "DATABASE_MIGRATION__URL", "postgresql+asyncpg://owner:pw@localhost:5432/owner"
+    )
+    assert "runtime" in alembic_env.get_database_url()
+
+
+def test_alembic_target_url_beats_process_migration_url(monkeypatch):
+    _clear_database_env(monkeypatch)
+    monkeypatch.setenv(
+        "DATABASE_MIGRATION__URL", "postgresql+asyncpg://owner:pw@localhost:5432/owner"
+    )
+    monkeypatch.setenv(
+        "VAELOOM_TARGET_URL", "postgresql+asyncpg://explicit:pw@localhost:5432/explicit"
+    )
+    alembic_env = _load_alembic_env(monkeypatch, "alembic_env_explicit_target")
+
+    assert "explicit" in alembic_env.get_database_url()
 
 
 def test_database_helpers_normalize_resolved_urls(monkeypatch):

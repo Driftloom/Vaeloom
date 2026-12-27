@@ -46890,7 +46890,9 @@ export interface operations {
     };
     update_flag_api_v1_feature_flags__flag_id__put: {
         parameters: {
-            query?: never;
+            query: {
+                workspace_id: string;
+            };
             header?: never;
             path: {
                 flag_id: string;
@@ -46969,7 +46971,9 @@ export interface operations {
     };
     delete_flag_api_v1_feature_flags__flag_id__delete: {
         parameters: {
-            query?: never;
+            query: {
+                workspace_id: string;
+            };
             header?: never;
             path: {
                 flag_id: string;
@@ -47042,7 +47046,9 @@ export interface operations {
     };
     toggle_flag_api_v1_feature_flags__flag_id__toggle_post: {
         parameters: {
-            query?: never;
+            query: {
+                workspace_id: string;
+            };
             header?: never;
             path: {
                 flag_id: string;

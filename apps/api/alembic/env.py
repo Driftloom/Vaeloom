@@ -3,6 +3,11 @@ import os
 from logging.config import fileConfig
 from pathlib import Path
 
+# Snapshot real process-environment keys before any `.env` file is loaded, so
+# get_database_url() can tell an operator's explicit shell export apart from a
+# value that only exists in a local `.env` file.
+_PROCESS_ENV_KEYS = frozenset(os.environ)
+
 try:
     from dotenv import load_dotenv
 
@@ -15,11 +20,11 @@ try:
 except Exception:
     pass
 
-from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from alembic import context
 from api.database import Base
 from api.models import *  # noqa: F403 — ensure all models are loaded
 
@@ -41,12 +46,19 @@ def get_database_url() -> str:
     PostgreSQL from the `.env` alias. Migrations are DDL, so that is a
     write to someone else's database.
 
-    `DATABASE__URL` is the field name Pydantic actually uses, so it is checked
-    first. `DATABASE_MIGRATION__URL` (the owner/migrator setting) is consulted
-    next, then the single-underscore `DATABASE_URL` alias, then the
-    `sqlalchemy.url` config option. `VAELOOM_TARGET_URL` stays ahead of all of
-    them: it is the deliberate override for the owner/migrator role (OP-RLS-01)
-    and callers set it explicitly when they mean it.
+    Precedence, given the container/shell environment and any local `.env`:
+
+    1. ``VAELOOM_TARGET_URL`` — the deliberate migrator override.
+    2. ``DATABASE_MIGRATION__URL`` exported in the real process environment —
+       the owner/migrator URL the deployment supplies alongside a
+       least-privilege runtime ``DATABASE__URL``. Both are process variables
+       there, so the migrator URL must win.
+    3. ``DATABASE__URL`` — canonical runtime URL, including a developer's
+       explicit shell export that must beat a ``DATABASE_MIGRATION__URL``
+       introduced only by a local `.env` file.
+    4. ``DATABASE_MIGRATION__URL`` from the loaded environment files.
+    5. ``DATABASE_URL`` — single-underscore alias.
+    6. ``sqlalchemy.url`` from ``alembic.ini``.
 
     The URL is normalized through ``api.config.normalize_database_url`` so a
     production ``postgresql://...?sslmode=require`` value works here exactly as
@@ -54,8 +66,14 @@ def get_database_url() -> str:
     """
     from api.config import normalize_database_url
 
+    process_migration_url = (
+        os.environ.get("DATABASE_MIGRATION__URL")
+        if "DATABASE_MIGRATION__URL" in _PROCESS_ENV_KEYS
+        else None
+    )
     url = (
         os.environ.get("VAELOOM_TARGET_URL")
+        or process_migration_url
         or os.environ.get("DATABASE__URL")
         or os.environ.get("DATABASE_MIGRATION__URL")
         or os.environ.get("DATABASE_URL")

@@ -152,8 +152,9 @@ async def lifespan(app: FastAPI):
     try:
         import os
 
-        from alembic import command
         from alembic.config import Config
+
+        from alembic import command
         # Use absolute path to alembic.ini relative to this file
         # (main.py is at apps/api/src/api/main.py → 3 dirnames up = apps/api/)
         alembic_ini = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "alembic.ini")

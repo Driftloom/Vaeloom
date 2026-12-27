@@ -118,7 +118,7 @@ class TestRevocationCrossWorker:
         from api.services import auth_service as mod
 
         monkeypatch.setenv("REDIS_URL", "redis://localhost:9/0")
-        monkeypatch.setattr(mod, "_redis_checked", False)
+        monkeypatch.setattr(mod, "_redis_retry_after", 0.0)
         monkeypatch.setattr(mod, "_redis_client", None)
         try:
             r = await client.post("/api/v1/auth/signup",
@@ -140,7 +140,7 @@ class TestRevocationCrossWorker:
             assert revoked is True
         finally:
             monkeypatch.delenv("REDIS_URL", raising=False)
-            monkeypatch.setattr(mod, "_redis_checked", False)
+            monkeypatch.setattr(mod, "_redis_retry_after", 0.0)
             monkeypatch.setattr(mod, "_redis_client", None)
 
     async def test_concurrent_validation_consistent(self, client: AsyncClient, db_path: str):
