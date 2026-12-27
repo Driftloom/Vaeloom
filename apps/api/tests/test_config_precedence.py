@@ -22,8 +22,6 @@ import os
 import sys
 from pathlib import Path
 
-import pytest
-
 SQLITE = "sqlite+aiosqlite:///./precedence-test.db"
 MANAGED = "postgresql+asyncpg://managed-host:5432/shared"
 
@@ -189,12 +187,10 @@ def test_alembic_prefers_canonical_database_url(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", MANAGED)
     monkeypatch.delenv("VAELOOM_TARGET_URL", raising=False)
 
-    env_py = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "alembic", "env.py"
-    )
-    assert os.path.exists(env_py), f"alembic/env.py not found at {env_py}"
+    env_py = Path(__file__).resolve().parents[1] / "alembic" / "env.py"
+    assert env_py.exists(), f"alembic/env.py not found at {env_py}"
 
-    source = open(env_py, encoding="utf-8").read()
+    source = env_py.read_text(encoding="utf-8")
     canonical = source.index('os.environ.get("DATABASE__URL")')
     alias = source.index('os.environ.get("DATABASE_URL")')
     assert canonical < alias, (
@@ -209,10 +205,8 @@ def test_alembic_target_url_still_wins(monkeypatch):
     monkeypatch.setenv("DATABASE__URL", SQLITE)
     monkeypatch.setenv("DATABASE_URL", MANAGED)
 
-    env_py = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "alembic", "env.py"
-    )
-    source = open(env_py, encoding="utf-8").read()
+    env_py = Path(__file__).resolve().parents[1] / "alembic" / "env.py"
+    source = env_py.read_text(encoding="utf-8")
     assert source.index('os.environ.get("VAELOOM_TARGET_URL")') < source.index(
         'os.environ.get("DATABASE__URL")'
     )

@@ -20,11 +20,11 @@ try:
 except Exception:
     pass
 
-from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from alembic import context
 from api.database import Base
 from api.models import *  # noqa: F403 — ensure all models are loaded
 
