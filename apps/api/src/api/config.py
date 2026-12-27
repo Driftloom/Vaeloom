@@ -520,7 +520,7 @@ def validate_settings() -> dict[str, list[str]]:
     if settings.service_environment != "local":
         localhost_origins = [o for o in settings.allowed_origins if "localhost" in o]
         if localhost_origins:
-            errors.append(f"CORS allowed_origins contains localhost in non-local env: {localhost_origins} — set VAELOOM_ALLOWED_ORIGINS")
+            errors.append(f"CORS allowed_origins contains localhost in non-local env: {localhost_origins} — set ALLOWED_ORIGINS")
 
     if errors:
         raise RuntimeError(
