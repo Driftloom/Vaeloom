@@ -3053,11 +3053,9 @@ async def _execute_create_github_pull_request(params: dict[str, Any], workspace_
     if not repo or not title or not head:
         return {"status": "error", "tool": "create_github_pull_request", "result": "repo, title, and head are required"}
     try:
-        import os
-
         import httpx
 
-        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GITHUB_API_KEY")
+        token = await _resolve_github_token(workspace_id)
         if token:
             headers = {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}"}
             async with httpx.AsyncClient(timeout=10.0) as client:

@@ -54,7 +54,8 @@ class JobBoardClient:
                     "X-RapidAPI-Key": self.api_key,
                     "X-RapidAPI-Host": self.api_url.replace("https://", "").replace("http://", "").split("/")[0],
                 }
-                endpoint = f"{self.api_url.rstrip('/')}/search"
+                # RapidAPI JSearch deprecated /search in favor of /search-v2.
+                endpoint = f"{self.api_url.rstrip('/')}/search-v2"
             else:
                 headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
                 endpoint = f"{self.api_url.rstrip('/')}/jobs"
@@ -79,6 +80,9 @@ class JobBoardClient:
             return [self._normalize_job(j) for j in raw]
         if isinstance(raw, dict):
             jobs = raw.get("data", raw.get("jobs", raw.get("results", [])))
+            # JSearch /search-v2 nests the list under data.jobs alongside cursor.
+            if isinstance(jobs, dict):
+                jobs = jobs.get("jobs", jobs.get("results", []))
             if isinstance(jobs, list):
                 return [self._normalize_job(j) for j in jobs]
         return []

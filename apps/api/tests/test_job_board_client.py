@@ -132,6 +132,28 @@ class TestJobBoardClientNormalizeResponse:
         assert len(result) == 1
         assert result[0]["id"] == "4"
 
+    def test_dict_with_nested_data_jobs_v2(self):
+        from api.clients.job_board_client import JobBoardClient
+        client = JobBoardClient()
+        raw = {"data": {"jobs": [{"job_id": "v2-1", "job_title": "Backend Engineer", "employer_name": "Acme"}], "cursor": "next"}}
+        result = client._normalize_response(raw)
+        assert len(result) == 1
+        assert result[0]["id"] == "v2-1"
+        assert result[0]["title"] == "Backend Engineer"
+        assert result[0]["company"] == "Acme"
+
+    async def test_rapidapi_uses_search_v2_endpoint(self, mock_httpx):
+        from api.clients.job_board_client import JobBoardClient
+        client = JobBoardClient(api_url="https://jsearch.p.rapidapi.com", api_key="rapid-key")
+        mock_httpx.get = AsyncMock(return_value=MockResponse(json_data={
+            "data": {"jobs": [{"job_id": "j99", "job_title": "AI Engineer", "employer_name": "Driftloom"}], "cursor": None}
+        }))
+        result = await client.search_jobs(keywords=["ai", "engineer"])
+        assert result is not None and len(result) == 1
+        assert result[0]["id"] == "j99"
+        called_url = mock_httpx.get.call_args.args[0]
+        assert called_url == "https://jsearch.p.rapidapi.com/search-v2"
+
     def test_dict_with_no_matching_keys_returns_empty(self):
         from api.clients.job_board_client import JobBoardClient
         client = JobBoardClient()
