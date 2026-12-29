@@ -16,7 +16,9 @@ demo running locally.
 [![CI frontend](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-frontend.yml/badge.svg)](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-frontend.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**See it work:** [61-second walkthrough video](docs/screenshots/demo.mp4)
+**See it work:** **[Live showcase](https://vaeloom.vercel.app)** _(Render Free
+API wakes in ~30–50s after 15 min idle)_ ·
+[61-second walkthrough video](docs/screenshots/demo.mp4)
 ([inline GIF](docs/screenshots/demo.gif)) · `pnpm install && pnpm demo` (all
 local, seeded) · [case study](docs/showcase-case-study.md) — problem, hard
 problems, limits
@@ -270,10 +272,14 @@ a test.
   tenant, so the answer is 403 rather than 404. A workspace id supplied as a
   query parameter is refused earlier by `TenantMiddleware` with the same 403.
   Both are deliberate: a 404 would conflate "gone" with "not yours".
-- **The demo targets local SQLite.** The PostgreSQL path — RLS policies,
-  migrations, role guards, and the rollback proof — is exercised by
-  `pnpm verify:pg` and CI, but this repository does not include a deployment.
-  `ALLOW_REMOTE_DDL` must never be set on a workstation.
+- **The local demo targets SQLite; the live showcase runs on PostgreSQL.** This
+  repository intentionally ships no cloud credentials or Terraform state. The
+  single-region showcase deployment lives at
+  [https://vaeloom.vercel.app](https://vaeloom.vercel.app) (Vercel web proxy →
+  Render Free API → Supabase PostgreSQL 16 + pgvector + Upstash Redis; details
+  in [`docs/showcase-deploy.md`](docs/showcase-deploy.md)). The PostgreSQL path
+  is also exercised by `pnpm verify:pg` and CI. `ALLOW_REMOTE_DDL` must never be
+  set on a workstation.
 
 ## Repository map
 

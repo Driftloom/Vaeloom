@@ -26,11 +26,16 @@ trigger fires — not before.
 
 ## Showcase slice still open
 
-- [ ] Single-region deploy per `docs/showcase-deploy.md` (S-8): both Docker
-      images build and smoke-verify locally (web serves `/login` 200; API
-      imports clean, alembic config resolves) and prod compose validates — what
-      remains is only the credential-gated execution: provision managed
-      Postgres, set deploy-env secrets, migrate, seed, publish URL.
+- [x] Single-region deploy per `docs/showcase-deploy.md` (S-8, verified
+      2026-12-29): web live on Vercel (`https://vaeloom.vercel.app`, same-origin
+      proxy via `INTERNAL_API_URL`), API live on Render Free
+      (`https://vaeloom.onrender.com`, `/health` 200 and `/health/ready` 200
+      with `database: ok` and `redis: ok`), Supabase PostgreSQL 16 + pgvector
+      migrated to `0080 (head)`, Upstash Redis, Infisical `prod` → Render Secret
+      Sync, and Sentry verified end-to-end (`VAELOOM-API-1`, resolved). Optional
+      demo account seeding remains operator-run from checkout with
+      `ALLOW_REMOTE_SEED=1`. RLS/index cleanup (`0081`–`0082`) is tracked in PR
+      #141.
 - [x] Timed `pnpm demo` (measured 2026-12-10): `--reset` (fresh seeded DB, deps
       preinstalled) login-ready in 102.8s on the dev machine (launch → ready
       banner); README claim updated with that protocol. First-clone install time

@@ -109,6 +109,26 @@ One-click redeploy of the previous image. Database: expand/contract
 migrations only — the rollback-refusal proof in `pnpm verify:pg` depends
 on downgrades being able to fail loudly. Never force a downgrade.
 
+## Verified Showcase Topology (2026-12-29)
+
+| Layer | Live Setup | Notes |
+| --- | --- | --- |
+| Web | Vercel Hobby — `https://vaeloom.vercel.app` | Root directory `apps/web`, Node `22.x`; root `.vercelignore` excludes `**/.next-*` and `**/.trigger` (cuts upload from 382 MB → 2.2 MB) |
+| API | Render Free (Docker) — `https://vaeloom.onrender.com` | `apps/api/Dockerfile`, `dockerCommand`: `uvicorn api.main:app --workers 1 --host 0.0.0.0 --port 10000 --no-server-header` (no `sh -c` wrapper; default 4 workers OOMs on 512 MB RAM). Spins down after 15 min idle (~30–50s cold start) |
+| Database | Supabase PostgreSQL 16 + pgvector (`ap-south-1`) | Least-privilege runtime `vaeloom_app` (`rolbypassrls = false`) on `:6543` (`statement_cache_size=0`); owner DDL via `:5432` |
+| Redis | Upstash Redis (`rediss://`) | `RATE_LIMIT_REDIS_URL` required outside `local` |
+| Secrets | Infisical `prod /` → Render Secret Sync | `INFISICAL_ENABLED=false` inside the API container; sync pushes env vars directly to Render |
+| Observability | Sentry (`vaeloom-api`, `vaeloom-web`) | Verified with synthetic test event `VAELOOM-API-1` (resolved) |
+
+### Production Gotchas Learned on First Deploy
+
+- **Same-origin cookie proxy:** leave `NEXT_PUBLIC_API_URL` unset on Vercel and set `INTERNAL_API_URL=https://vaeloom.onrender.com`. `next.config.js` rewrites `/api/v1/*`, `/csrf-token`, and `/health/*` same-origin so `HttpOnly; Secure; SameSite=Lax` cookies work across Vercel and Render. Server routes (`/auth/callback`, public profile SSR, `csrf.ts`) also fall back to `INTERNAL_API_URL` (`6ee58e4b`).
+- **`ALLOWED_ORIGINS` format:** must be a JSON array (`["https://vaeloom.vercel.app"]`); `pydantic-settings` rejects comma-separated strings.
+- **Render `dockerCommand` quoting:** wrapping commands in `sh -c "..."` exits with status `127` on Render; use the bare `uvicorn` command on port `10000`.
+- **Supabase OAuth Redirect URLs:** set Site URL to `https://vaeloom.vercel.app` and add `https://vaeloom.vercel.app/auth/callback` and `https://vaeloom.vercel.app/**` in **Authentication → URL Configuration**; otherwise Supabase falls back to `http://localhost:3000`.
+- **Alembic log redaction:** `apps/api/alembic/env.py` redacts credentials via `make_url(db_url).render_as_string(hide_password=True)` (`e83330df`).
+- **Rotate credentials** if any password or key was ever printed in logs or pasted into chat before updating Infisical `prod /` (auto-sync pushes updated values to Render).
+
 ## Explicitly not in this runbook
 
 Kubernetes/Istio/SPIFFE, PgBouncer, read replicas, Kafka, Temporal,
