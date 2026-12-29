@@ -31,11 +31,11 @@ trigger fires — not before.
       proxy via `INTERNAL_API_URL`), API live on Render Free
       (`https://vaeloom.onrender.com`, `/health` 200 and `/health/ready` 200
       with `database: ok` and `redis: ok`), Supabase PostgreSQL 16 + pgvector
-      migrated to `0080 (head)`, Upstash Redis, Infisical `prod` → Render Secret
-      Sync, and Sentry verified end-to-end (`VAELOOM-API-1`, resolved). Optional
-      demo account seeding remains operator-run from checkout with
-      `ALLOW_REMOTE_SEED=1`. RLS/index cleanup (`0081`–`0082`) is tracked in PR
-      #141.
+      migrated to `0082 (head)`, Upstash Redis, Infisical `prod` → Render Secret
+      Sync, and Sentry verified end-to-end (`VAELOOM-API-1`, `VAELOOM-API-2`,
+      `VAELOOM-WEB-1` — all resolved). Optional demo account seeding remains
+      operator-run from checkout with `ALLOW_REMOTE_SEED=1`. RLS/index cleanup
+      (`0081`–`0082`) merged in PR #141 and applied live.
 - [x] Timed `pnpm demo` (measured 2026-12-10): `--reset` (fresh seeded DB, deps
       preinstalled) login-ready in 102.8s on the dev machine (launch → ready
       banner); README claim updated with that protocol. First-clone install time

@@ -12,12 +12,13 @@ versions are not supported and users are strongly advised to upgrade.
 
 ## Implemented Controls (0.2.0)
 
-- **Multi-tenancy:** Row-Level Security FORCE + policies on 44 audited tables
-  (42 as of 2026-08-22, +conversations/chat_messages in 0063 2026-10-01),
-  fail-closed (tenant GUCs always SET via `TenantContext` +
-  `set_rls_session_vars`).
-- **CSRF:** Redis-backed CSRF protection; auth routes exempt via
-  `SKIP_PREFIXES`, `/csrf-token` in `PUBLIC_PATHS`.
+- **Multi-tenancy:** Fail-closed Row-Level Security (`FORCE` + policies — 139
+  policies across `public` as of migration `0082`, with 0 unwrapped InitPlan
+  calls and 0 unindexed foreign keys; tenant/workspace/user GUCs set per
+  transaction via `TenantContext` + `set_rls_session_vars`).
+- **CSRF:** Redis-backed CSRF protection; `csrf.SKIP_PREFIXES` is narrowed to
+  `frozenset({"/scim"})`, with individual public auth endpoints enumerated in
+  `csrf.SKIP_PATHS` and `auth.PUBLIC_PATHS` (`/csrf-token` included).
 - **Network:** IP-allowlist middleware always mounted (no-op when empty),
   hardened CORS (restricted origins/methods/headers), security headers.
 - **Auth:** JWT validation fails fast on default secret (32+ chars required);
@@ -30,8 +31,9 @@ security vulnerability, please report it to us as described below.
 
 **Do not report security vulnerabilities through public GitHub issues.**
 
-Instead, please send an email to
-**[security@vaeloom.dev](mailto:security@vaeloom.dev)**.
+Instead, please report it privately through
+**[GitHub Private Vulnerability Reporting](https://github.com/Driftloom/Vaeloom/security/advisories/new)**
+or send an email to **[security@vaeloom.dev](mailto:security@vaeloom.dev)**.
 
 You should receive an acknowledgement within **48 hours**. If for some reason
 you do not, please follow up via email to ensure we received your message.
