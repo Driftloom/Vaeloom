@@ -10,6 +10,13 @@ and this project adheres to
 
 ### Added
 
+- **Deployment:** Live single-region showcase deployed and documented in
+  `docs/showcase-deploy.md` and `README.md` (`https://vaeloom.vercel.app` →
+  Render Free API → Supabase PostgreSQL 16 + pgvector + Upstash Redis; Infisical
+  Secret Sync; Sentry verified end-to-end)
+- **Deploy Hygiene:** Root `.vercelignore` (excludes `**/.next-*`,
+  `**/.trigger`, and local artifacts, cutting Vercel uploads from 382 MB to 2.2
+  MB) and `.gitignore` entry for `.vercel` (without a blanket `.env*` glob)
 - **Observability:** Conditional, fail-open Sentry error tracking for the API
   and web app - opt-in through `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, PII
   scrubbing, `SENTRY_TRACES_SAMPLE_RATE` (default `0.0`), CSP ingest allowlist,
@@ -34,6 +41,11 @@ and this project adheres to
 
 ### Fixed
 
+- **Security:** Redact database passwords in Alembic startup connection logs via
+  SQLAlchemy `render_as_string(hide_password=True)` (`e83330df`)
+- **Web Proxy:** Fall back to `INTERNAL_API_URL` in `/auth/callback`, public
+  profile SSR, and server-side CSRF base URL resolution so same-origin Vercel
+  proxy deployments reach the backend (`6ee58e4b`)
 - **Observability:** Fail-open Sentry setup - a placeholder or malformed DSN
   logs a warning instead of crashing `api.main` import; `next build` loads
   `withSentryConfig` from `@sentry/nextjs/config`

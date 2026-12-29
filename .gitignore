@@ -648,3 +648,5 @@ pnpm-store/
 # directory is not. No tracked file matches this pattern today.
 *secret*.yaml
 *secret*.yml
+
+.vercel
