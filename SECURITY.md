@@ -35,11 +35,10 @@ security vulnerability, please report it to us as described below.
 **Do not report security vulnerabilities through public GitHub issues.**
 
 Instead, please report it privately through
-**[GitHub Private Vulnerability Reporting](https://github.com/Driftloom/Vaeloom/security/advisories/new)**
-or send an email to **[security@vaeloom.dev](mailto:security@vaeloom.dev)**.
+**[GitHub Private Vulnerability Reporting](https://github.com/Driftloom/Vaeloom/security/advisories/new)**.
 
 You should receive an acknowledgement within **48 hours**. If for some reason
-you do not, please follow up via email to ensure we received your message.
+you do not, please follow up inside the private advisory thread.
 
 When reporting, please include:
 
@@ -50,17 +49,6 @@ When reporting, please include:
 - Step-by-step instructions to reproduce the issue
 - Proof-of-concept or exploit code (if possible)
 - Impact of the issue, including how an attacker might exploit it
-
-### PGP Key
-
-```
------BEGIN PGP PUBLIC KEY BLOCK-----
-
-[PGP key for security@vaeloom.dev — available via keys.openpgp.org]
------END PGP PUBLIC KEY BLOCK-----
-```
-
-You may encrypt sensitive information using the PGP key above.
 
 ## Security Practices
 
