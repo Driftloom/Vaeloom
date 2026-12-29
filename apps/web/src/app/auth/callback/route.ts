@@ -58,7 +58,10 @@ export async function GET(request: Request) {
           targetPath = redirect;
         } else {
           try {
-            const backendUrl = process.env['NEXT_PUBLIC_API_URL'] || 'http://localhost:8000';
+            const backendUrl =
+              process.env['NEXT_PUBLIC_API_URL'] ||
+              process.env['INTERNAL_API_URL'] ||
+              'http://localhost:8000';
             const meRes = await fetch(`${backendUrl}/api/v1/auth/me`, {
               headers: { Authorization: `Bearer ${accessToken}` },
             });

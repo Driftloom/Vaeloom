@@ -6,7 +6,9 @@ export const API_BASE = (function () {
     }
     return envUrl;
   }
-  return process.env['NEXT_PUBLIC_API_URL'] ?? 'http://127.0.0.1:8000';
+  return (
+    process.env['NEXT_PUBLIC_API_URL'] || process.env['INTERNAL_API_URL'] || 'http://127.0.0.1:8000'
+  );
 })();
 
 export const CSRF_HEADER = 'X-CSRF-Token';

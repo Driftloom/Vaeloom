@@ -9,7 +9,8 @@ interface PageProps {
 }
 
 const siteUrl = process.env['NEXT_PUBLIC_SITE_URL'] || 'https://vaeloom.app';
-const apiUrl = process.env['NEXT_PUBLIC_API_URL'] || 'http://localhost:8000';
+const apiUrl =
+  process.env['NEXT_PUBLIC_API_URL'] || process.env['INTERNAL_API_URL'] || 'http://localhost:8000';
 
 async function getProfileData(userId: string): Promise<PublicProfileData | null> {
   try {
