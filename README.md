@@ -238,7 +238,7 @@ fails it with `assert 0 == 4`.
 | Backend tests        | 5,658 passed, 90 skipped, 2 xfailed, 1 failed (flaky assertion, since fixed); 3 `live_provider` tests excluded |
 | Frontend tests       | 1,354 tests across 95 suites                                                                                   |
 | API contract         | OpenAPI 0.2.0 — 352 paths / 439 operations                                                                     |
-| Database migrations  | 82 (head `0082`)                                                                                               |
+| Database migrations  | 82 (head `0082`, updated 2026-12-29 after the 2026-12-09 test snapshot)                                        |
 | Postgres proof       | `pnpm verify:pg` — 9/9 checks, including a rollback that must refuse                                           |
 | Architecture records | 49 ADRs                                                                                                        |
 | Documentation        | 500+ tracked Markdown files under `docs/`                                                                      |

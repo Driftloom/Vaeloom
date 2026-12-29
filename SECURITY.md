@@ -12,10 +12,13 @@ versions are not supported and users are strongly advised to upgrade.
 
 ## Implemented Controls (0.2.0)
 
-- **Multi-tenancy:** Fail-closed Row-Level Security (`FORCE` + policies — 139
-  policies across `public` as of migration `0082`, with 0 unwrapped InitPlan
-  calls and 0 unindexed foreign keys; tenant/workspace/user GUCs set per
-  transaction via `TenantContext` + `set_rls_session_vars`).
+- **Multi-tenancy:** Row-Level Security (`FORCE` + policies — 139 policies
+  across `public` as of migration `0082`, with 0 unwrapped InitPlan calls and 0
+  unindexed foreign keys; tenant/workspace/user GUCs set per transaction via
+  `TenantContext` + `set_rls_session_vars`). Policies fail closed on
+  tenant/user-scoped tables; 8 scopeless operational tables retain accepted
+  `USING (true)` `vaeloom_app` policies from `0053`/`0054` (tracked in
+  `dr_drill_runner.py` `ACCEPTED_OPEN_TABLES`).
 - **CSRF:** Redis-backed CSRF protection; `csrf.SKIP_PREFIXES` is narrowed to
   `frozenset({"/scim"})`, with individual public auth endpoints enumerated in
   `csrf.SKIP_PATHS` and `auth.PUBLIC_PATHS` (`/csrf-token` included).

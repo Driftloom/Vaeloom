@@ -25,7 +25,9 @@ and this project adheres to
   `auth.<fn>(...)` RLS calls in `(SELECT ...)` InitPlans, consolidated 4
   overlapping permissive policy groups (`marketplace_reviews`,
   `webhook_deliveries`, `workspace_users`, `workspaces`), dropped duplicate
-  `ix_loop_checkpoints_workspace_id`, and added 19 covering FK B-tree indexes
+  `ix_loop_checkpoints_workspace_id`, and ensured 19 foreign-key targets are
+  covered (18 new B-tree indexes created; `idx_webhook_deliveries_webhook_id`
+  already existed from `0058`)
 - **Observability:** Conditional, fail-open Sentry error tracking for the API
   and web app — opt-in through `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN`, PII
   scrubbing, `SENTRY_TRACES_SAMPLE_RATE` (default `0.0`), CSP ingest allowlist,
@@ -39,9 +41,13 @@ and this project adheres to
   `ADR-049`), root `README.md`, `docs/GLOSSARY.md`, `docs/SUPPORT.md`,
   `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`; historical `00-*` reports bannered,
   duplicate `05-vaeloom-mvp-spec.md` / `vaeloom-mvp-e2e.md` marked superseded
-- **Auth/Security:** 139 fail-closed Row-Level Security policies across `public`
-  (0 unwrapped InitPlan calls, 0 unindexed foreign keys on live Supabase PG16);
-  CSRF Redis backend + IP-allowlist middleware mounted
+- **Auth/Security:** 139 Row-Level Security policies across `public` (0
+  unwrapped InitPlan calls, 0 unindexed foreign keys on live Supabase PG16);
+  fail-closed for tenant/user-scoped tables, with 8 accepted unconditional
+  `USING (true)` `vaeloom_app` exceptions on scopeless operational tables from
+  `0053`/`0054` (tracked in `dr_drill_runner.py` `ACCEPTED_OPEN_TABLES` and
+  `docs/security/RLS-SERVICE-POLICY-EXPOSURE.md`); CSRF Redis backend +
+  IP-allowlist middleware mounted
 - **AI/Agent System:** Resume document pipeline (5 templates, PDF/DOCX compile,
   semantic ATS tools), MCP native integration (`mcp__<Server>__<Tool>` bridge),
   browser scraping tools (SSRF-guarded, per-workspace quota)
