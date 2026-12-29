@@ -151,8 +151,12 @@ def _unwrap_initplan(expr: str) -> str:
         start = m.start()
         open_paren = m.end() - 1
         call_end = _find_matching_paren(expr, open_paren)
-        # Skip trailing whitespace then the outer ')'
+        # Skip optional PostgreSQL catalog-generated alias (e.g. `AS current_setting`
+        # or `AS uid`), trailing whitespace, then the outer ')'.
         outer_end = call_end + 1
+        alias_match = re.match(r"\s+AS\s+[A-Za-z_][A-Za-z0-9_]*", expr[outer_end:], re.I)
+        if alias_match:
+            outer_end += alias_match.end()
         while outer_end < n and expr[outer_end].isspace():
             outer_end += 1
         if outer_end < n and expr[outer_end] == ")":
@@ -195,7 +199,23 @@ def _rewrite_all_public_policies(bind, *, wrap: bool) -> None:
         bind.execute(sa.text(stmt))
 
 
+def _invite_role_guard(bind) -> str:
+    """Restrict merged invitation branches to the original 0072 role set.
+
+    Uses ``pg_has_role(current_user, role, 'member')`` to preserve PostgreSQL
+    role-membership semantics (matching ``TO postgres, service_role, vaeloom_app``)
+    without widening the invitation branch to ``PUBLIC`` or re-introducing
+    separate overlapping permissive policies.
+    """
+    roles = _existing_roles(bind, ["postgres", "service_role", "vaeloom_app"])
+    if not roles:
+        return "false"
+    checks = [f"pg_has_role(current_user, '{r}', 'member')" for r in roles]
+    return "(" + " OR ".join(checks) + ")"
+
+
 def _consolidate_overlapping_policies_upgrade(bind) -> None:
+    invite_guard = _invite_role_guard(bind)
     # 1. marketplace_reviews: remove SELECT overlap between
     #    p_marketplace_reviews_select and p_marketplace_reviews_user (FOR ALL).
     if _table_exists(bind, "marketplace_reviews"):
@@ -323,7 +343,7 @@ def _consolidate_overlapping_policies_upgrade(bind) -> None:
                 "WITH CHECK ("
                 "((app_workspace_owner(workspace_id))::text = "
                 "NULLIF((SELECT current_setting('app.user_id'::text, true)), ''::text)) "
-                "OR (EXISTS (SELECT 1 FROM public.workspace_invitations i "
+                f"OR ({invite_guard} AND EXISTS (SELECT 1 FROM public.workspace_invitations i "
                 "WHERE i.workspace_id = workspace_users.workspace_id "
                 "AND i.tenant_id = (NULLIF((SELECT current_setting('app.tenant_id'::text, true)), ''::text))::uuid "
                 "AND (i.status)::text = 'accepted'::text "
@@ -389,7 +409,7 @@ def _consolidate_overlapping_policies_upgrade(bind) -> None:
                     "OR (EXISTS (SELECT 1 FROM public.workspace_users m "
                     "WHERE m.workspace_id = workspaces.id "
                     "AND (m.user_id)::text = NULLIF((SELECT current_setting('app.user_id'::text, true)), ''::text))) "
-                    "OR (EXISTS (SELECT 1 FROM public.workspace_invitations i "
+                    f"OR ({invite_guard} AND EXISTS (SELECT 1 FROM public.workspace_invitations i "
                     "WHERE i.workspace_id = workspaces.id "
                     "AND (i.token_hash)::text = NULLIF((SELECT current_setting('app.lookup_token_hash'::text, true)), ''::text) "
                     "AND (i.status)::text = ANY (ARRAY['pending'::character varying, 'accepted'::character varying]::text[])))"

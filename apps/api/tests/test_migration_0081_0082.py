@@ -50,12 +50,54 @@ def test_wrap_initplan_preserves_already_wrapped():
     assert m0081._wrap_initplan(already) == already
 
 
+def test_unwrap_initplan_handles_pg16_catalog_aliases():
+    aliased_guc = (
+        "(workspace_id = (NULLIF(( SELECT current_setting('app.workspace_id'::text, true) AS current_setting), ''::text))::uuid)"
+    )
+    assert m0081._unwrap_initplan(aliased_guc) == (
+        "(workspace_id = (NULLIF(current_setting('app.workspace_id'::text, true), ''::text))::uuid)"
+    )
+    aliased_auth = "((user_id = ( SELECT auth.uid() AS uid)) OR ((user_id)::text = NULLIF(( SELECT current_setting('app.user_id'::text, true) AS current_setting), ''::text)))"
+    assert m0081._unwrap_initplan(aliased_auth) == (
+        "((user_id = auth.uid()) OR ((user_id)::text = NULLIF(current_setting('app.user_id'::text, true), ''::text)))"
+    )
+
+
+def test_0081_invite_role_guard_preserves_0072_scope():
+    class _FakeResult:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def fetchall(self):
+            return self._rows
+
+    class _FakeBind:
+        def __init__(self, roles):
+            self._roles = roles
+
+        def execute(self, _stmt, _params=None):
+            return _FakeResult([(r,) for r in self._roles])
+
+    guard = m0081._invite_role_guard(_FakeBind(["postgres", "vaeloom_app"]))
+    assert "pg_has_role(current_user, 'postgres', 'member')" in guard
+    assert "pg_has_role(current_user, 'vaeloom_app', 'member')" in guard
+    assert "service_role" not in guard
+    assert m0081._invite_role_guard(_FakeBind([])) == "false"
+
+
 def test_0082_fk_indexes_complete_and_unique():
     assert len(m0082.FK_INDEXES) == 19
     names = [name for name, _t, _c in m0082.FK_INDEXES]
     pairs = [(t, c) for _name, t, c in m0082.FK_INDEXES]
     assert len(set(names)) == 19
     assert len(set(pairs)) == 19
+    assert "idx_webhook_deliveries_webhook_id" in m0082.HISTORICAL_INDEXES
+
+
+def test_0082_head_contains_rls_coverage_sentinel():
+    src = (VERSIONS_DIR / "0082_fk_and_duplicate_indexes.py").read_text(encoding="utf-8")
+    assert "incomplete RLS coverage" in src
+    assert "_assert_chain_coverage(bind)" in src
 
 
 def test_loop_checkpoint_has_no_duplicate_workspace_index():
