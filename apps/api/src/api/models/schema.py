@@ -1267,7 +1267,7 @@ class LoopCheckpoint(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     request_id: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
-    workspace_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # LOOP-RESUME-01 (0039): tenant binding for resume isolation parity.
     tenant_id: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     state_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
