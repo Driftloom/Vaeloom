@@ -39,7 +39,7 @@ TARGET_DB_NAME = "vaeloom_staging_drill"
 #: and the RLS scoping migrations (scope classification, tenant backfill,
 #: app-role policies, coverage assertions). 0079 extends the built-in career
 #: memory-type pack with the profile sub-domains.
-EXPECTED_ALEMBIC_HEAD = "0080"
+EXPECTED_ALEMBIC_HEAD = "0082"
 
 #: Tables where the app role must NEVER match a USING (true) policy
 #: (RLS-SERVICE-POLICY-EXPOSURE.md §2, sharp set). Checked on the restored
