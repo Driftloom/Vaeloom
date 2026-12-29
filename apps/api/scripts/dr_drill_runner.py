@@ -39,7 +39,7 @@ TARGET_DB_NAME = "vaeloom_staging_drill"
 #: and the RLS scoping migrations (scope classification, tenant backfill,
 #: app-role policies, coverage assertions). 0079 extends the built-in career
 #: memory-type pack with the profile sub-domains.
-EXPECTED_ALEMBIC_HEAD = "0080"
+EXPECTED_ALEMBIC_HEAD = "0082"
 
 #: Tables where the app role must NEVER match a USING (true) policy
 #: (RLS-SERVICE-POLICY-EXPOSURE.md §2, sharp set). Checked on the restored
@@ -57,12 +57,15 @@ APP_ROLE_STRICT_TABLES = (
     "revoked_user_cutoffs",
     "approval_decision",
     "workspace_plugin_installs",
+    "webhook_deliveries",
 )
 
 #: Scopeless operational tables with an explicit accepted-risk restore
 #: (0053 §10 / 0054): no user/tenant/workspace/token column exists, so the
 #: documented *_service policy WITH vaeloom_app is the intended state. The
 #: check verifies the restore EXISTS (accidental drops fail the drill).
+#: (0081 moved ``webhook_deliveries`` into ``APP_ROLE_STRICT_TABLES`` because
+#: ``p_webhook_deliveries_tenant`` scopes ``vaeloom_app`` via ``webhooks.tenant_id``.)
 ACCEPTED_OPEN_TABLES = {
     "agent_schedules": "p_agent_schedules_service",
     "event_subscriptions": "p_event_subscriptions_service",
@@ -71,7 +74,6 @@ ACCEPTED_OPEN_TABLES = {
     "plugin_executions": "p_plugin_executions_service",
     "memory_taxonomy_ledger": "p_memory_taxonomy_ledger_service",
     "notification_device_tokens": "p_notification_device_tokens_service",
-    "webhook_deliveries": "p_webhook_deliveries_service",
     "dead_letter_events": "p_dead_letter_events_service",
 }
 
