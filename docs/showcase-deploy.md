@@ -32,7 +32,7 @@ no cloud account, secrets, or Terraform state; those stay with the owner.
 
    ```bash
    cd apps/api
-   ALLOW_REMOTE_DDL=1 uv run alembic upgrade head   # 80 revisions, head 0080
+   ALLOW_REMOTE_DDL=1 uv run alembic upgrade head   # 82 revisions, head 0082
    ```
 
    Run it from `apps/api/` (where `alembic.ini` lives), not the repo root.
@@ -118,7 +118,7 @@ on downgrades being able to fail loudly. Never force a downgrade.
 | Database | Supabase PostgreSQL 16 + pgvector (`ap-south-1`) | Least-privilege runtime `vaeloom_app` (`rolbypassrls = false`) on `:6543` (`statement_cache_size=0`); owner DDL via `:5432` |
 | Redis | Upstash Redis (`rediss://`) | `RATE_LIMIT_REDIS_URL` required outside `local` |
 | Secrets | Infisical `prod /` → Render Secret Sync | `INFISICAL_ENABLED=false` inside the API container; sync pushes env vars directly to Render |
-| Observability | Sentry (`vaeloom-api`, `vaeloom-web`) | Verified with synthetic test event `VAELOOM-API-1` (resolved) |
+| Observability | Sentry (`vaeloom-api`, `vaeloom-web`) | Verified end-to-end (`VAELOOM-API-1`, `VAELOOM-API-2`, `VAELOOM-WEB-1` — all resolved) |
 
 ### Production Gotchas Learned on First Deploy
 
@@ -127,6 +127,7 @@ on downgrades being able to fail loudly. Never force a downgrade.
 - **Render `dockerCommand` quoting:** wrapping commands in `sh -c "..."` exits with status `127` on Render; use the bare `uvicorn` command on port `10000`.
 - **Supabase OAuth Redirect URLs:** set Site URL to `https://vaeloom.vercel.app` and add `https://vaeloom.vercel.app/auth/callback` and `https://vaeloom.vercel.app/**` in **Authentication → URL Configuration**; otherwise Supabase falls back to `http://localhost:3000`.
 - **Alembic log redaction:** `apps/api/alembic/env.py` redacts credentials via `make_url(db_url).render_as_string(hide_password=True)` (`e83330df`).
+- **Render stale deploy recovery & build filters:** If a Render Free manual deploy overlaps a canceled auto-deploy and stalls with a stale container image, trigger **Manual Deploy → Clear build cache & deploy**. Add `apps/api/**` under **Settings → Build Filters → Included paths** so docs/web-only merges do not rebuild the API image.
 - **Rotate credentials** if any password or key was ever printed in logs or pasted into chat before updating Infisical `prod /` (auto-sync pushes updated values to Render).
 
 ## Explicitly not in this runbook

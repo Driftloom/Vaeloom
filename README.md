@@ -15,6 +15,7 @@ demo running locally.
 [![CI backend](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-backend.yml/badge.svg)](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-backend.yml)
 [![CI frontend](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-frontend.yml/badge.svg)](https://github.com/Driftloom/Vaeloom/actions/workflows/ci-frontend.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Driftloom/Vaeloom?include_prereleases&label=release)](https://github.com/Driftloom/Vaeloom/releases)
 
 **See it work:** **[Live showcase](https://vaeloom.vercel.app)** _(Render Free
 API wakes in ~30–50s after 15 min idle)_ ·
@@ -143,7 +144,7 @@ flowchart LR
 | Layer      | What lives there                                                                                         |
 | ---------- | -------------------------------------------------------------------------------------------------------- |
 | `apps/web` | 72 App Router routes, design-token driven UI kit, SSE chat, SWR data layer                               |
-| `apps/api` | FastAPI modules, orchestrator, memory/career services, 80 Alembic migrations                             |
+| `apps/api` | FastAPI modules, orchestrator, memory/career services, 82 Alembic migrations                             |
 | `packages` | 9 pnpm packages (`ui-kit`, `shared-types`, `vaeloom-sync`, …) plus a Python `agent-*` stack and `domain` |
 | `sdk`      | TypeScript client SDK generated from the OpenAPI contract                                                |
 | `plugins`  | Sandboxed example plugins (sentiment, summarizer, translator, tag generator)                             |
@@ -237,7 +238,7 @@ fails it with `assert 0 == 4`.
 | Backend tests        | 5,658 passed, 90 skipped, 2 xfailed, 1 failed (flaky assertion, since fixed); 3 `live_provider` tests excluded |
 | Frontend tests       | 1,354 tests across 95 suites                                                                                   |
 | API contract         | OpenAPI 0.2.0 — 352 paths / 439 operations                                                                     |
-| Database migrations  | 80 (head `0080`)                                                                                               |
+| Database migrations  | 82 (head `0082`, updated 2026-12-29 after the 2026-12-09 test snapshot)                                        |
 | Postgres proof       | `pnpm verify:pg` — 9/9 checks, including a rollback that must refuse                                           |
 | Architecture records | 49 ADRs                                                                                                        |
 | Documentation        | 500+ tracked Markdown files under `docs/`                                                                      |
