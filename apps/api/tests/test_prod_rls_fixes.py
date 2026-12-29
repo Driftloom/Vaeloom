@@ -88,10 +88,24 @@ def test_auth_me_queries_tenant_and_onboarding_before_commit():
         and isinstance(node.args[0], ast.Name)
         and node.args[0].id == "Tenant"
     ]
+    onboarding_select_lines = [
+        node.lineno
+        for node in ast.walk(me_fn)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "select"
+        and len(node.args) >= 1
+        and isinstance(node.args[0], ast.Name)
+        and node.args[0].id == "OnboardingState"
+    ]
     assert commit_lines, "Expected me() to call db.commit()"
     assert tenant_get_lines, "Expected me() to read Tenant"
+    assert onboarding_select_lines, "Expected me() to read OnboardingState"
     assert all(ln < min(commit_lines) for ln in tenant_get_lines), (
         f"db.get(Tenant, ...) at {tenant_get_lines} ran after db.commit() at {commit_lines}"
+    )
+    assert all(ln < min(commit_lines) for ln in onboarding_select_lines), (
+        f"select(OnboardingState) at {onboarding_select_lines} ran after db.commit() at {commit_lines}"
     )
 
 

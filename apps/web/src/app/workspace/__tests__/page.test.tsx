@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import WorkspaceIndexPage from '../page';
 import { api, ApiError, clearToken, clearRefreshToken } from '@/lib/api';
 import { navigateTo } from '@/lib/navigation';
@@ -42,6 +42,19 @@ describe('WorkspaceIndexPage stale cookie recovery', () => {
     await waitFor(() => {
       expect(navigateTo).toHaveBeenCalledWith('/session-expired');
     });
+  });
+
+  it('routes Sign in recovery button to /session-expired so HttpOnly cookies are cleared', async () => {
+    (api.me as jest.Mock).mockRejectedValueOnce(new ApiError(502, 'Bad gateway', 'bad_gateway'));
+
+    render(<WorkspaceIndexPage />);
+
+    const btn = await screen.findByRole('button', { name: 'Sign in' });
+    fireEvent.click(btn);
+
+    expect(clearToken).toHaveBeenCalled();
+    expect(clearRefreshToken).toHaveBeenCalled();
+    expect(navigateTo).toHaveBeenCalledWith('/session-expired');
   });
 
   it.each([
