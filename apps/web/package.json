@@ -66,5 +66,8 @@
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": ">=22.24.0"
   }
 }

@@ -236,6 +236,13 @@ class AuthService:
             db=db,
         )
 
+        # Validate before commit(): `user` was already refreshed inside the
+        # active RLS-scoped transaction above (line 230). Calling db.refresh()
+        # AFTER db.commit() runs in a new transaction where is_local=true GUCs
+        # are unset, reads 0 rows under PostgreSQL FORCE RLS, and raises
+        # InvalidRequestError (VAELOOM-API-5).
+        public_user = PublicUser.model_validate(user)
+
         # Durability before response: get_db commits in yield-teardown (after
         # the response is sent), so a fast follow-up request (e.g. immediate
         # workspace creation after signup) could otherwise observe the new
@@ -244,15 +251,11 @@ class AuthService:
         # bootstrap rows (tenant/user/workspace/session) durable before the
         # 201 is sent; the later get_db commit is then a harmless no-op.
         await db.commit()
-        # Refresh so DB-side column defaults (e.g. mfa_enabled=false from
-        # 0046) materialize on the ORM object before response validation.
-        # Without this, PublicUser sees None for never-assigned columns.
-        await db.refresh(user)
 
         return AuthResponse(
             access_token=access_token,
             refresh_token=refresh_token,
-            user=PublicUser.model_validate(user),
+            user=public_user,
         )
 
     async def login(

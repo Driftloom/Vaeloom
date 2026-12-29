@@ -9,17 +9,11 @@ import { navigateTo } from '@/lib/navigation';
 function cleanupAndGoLogin() {
   clearToken();
   clearRefreshToken();
-  // Only the legacy, JavaScript-readable cookies can be cleared from here.
-  // `vaeloom_at` / `vaeloom_rt` are HttpOnly, so `document.cookie` cannot see
-  // or delete them - only a `Set-Cookie` from the server can. Attempting it
-  // here was a silent no-op that looked like it was cleaning up. The session
-  // is already invalidated server-side by `POST /auth/logout`, and an
-  // anonymous visitor never had one.
-  try {
-    document.cookie = 'vaeloom.accessToken=; Path=/; Max-Age=0;';
-    document.cookie = 'vaeloom.refreshToken=; Path=/; Max-Age=0;';
-  } catch {}
-  navigateTo('/login');
+  // All session cookies (`vaeloom_at`, `vaeloom_rt`, `vaeloom.accessToken`,
+  // `vaeloom.refreshToken`) are HttpOnly, so client JS cannot delete them via
+  // `document.cookie`. Route through `/session-expired`, where middleware
+  // deletes all four cookies server-side instead of bouncing /login <-> /workspace.
+  navigateTo('/session-expired');
 }
 
 export default function WorkspaceIndexPage() {
@@ -149,22 +143,7 @@ export default function WorkspaceIndexPage() {
               >
                 Retry
               </Button>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  clearToken();
-                  clearRefreshToken();
-                  try {
-                    document.cookie = 'vaeloom_at=; Path=/; Max-Age=0;';
-                    document.cookie = 'vaeloom.accessToken=; Path=/; Max-Age=0;';
-                    document.cookie = 'vaeloom_rt=; Path=/; Max-Age=0;';
-                    document.cookie = 'vaeloom.refreshToken=; Path=/; Max-Age=0;';
-                  } catch {}
-                  navigateTo('/login');
-                }}
-              >
+              <Button type="button" variant="primary" size="sm" onClick={cleanupAndGoLogin}>
                 Sign in again
               </Button>
             </div>

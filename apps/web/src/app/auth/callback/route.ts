@@ -101,14 +101,22 @@ export async function GET(request: Request) {
           : `${baseUrl}/${targetPath}`;
         const response = NextResponse.redirect(destination);
 
-        // Set cookies for frontend
+        // Set HttpOnly cookies for server-side middleware auth check.
+        // Only middleware.ts reads these server-side; client JS never reads them.
+        const isHttps =
+          request.url.startsWith('https://') ||
+          request.headers.get('x-forwarded-proto') === 'https';
         response.cookies.set('vaeloom.accessToken', accessToken, {
+          httpOnly: true,
+          secure: isHttps,
           path: '/',
           maxAge: 86400,
           sameSite: 'lax',
         });
         if (refreshToken) {
           response.cookies.set('vaeloom.refreshToken', refreshToken, {
+            httpOnly: true,
+            secure: isHttps,
             path: '/',
             maxAge: 86400 * 30,
             sameSite: 'lax',

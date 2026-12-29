@@ -29,7 +29,9 @@ from ..models.schema import (
     Folder,
     Memory,
     Relationship,
+    User,
     VaultSyncConflictHistory,
+    Workspace,
 )
 from ..schemas.knowledge_graph import CreateEdgeRequest, CreateNodeRequest, NodeType
 from ..services.knowledge_graph_service import kg_service
@@ -167,9 +169,20 @@ async def _get_or_create_vault_connector(
     )
     connector = (await db.execute(stmt)).scalar_one_or_none()
     if not connector:
+        # Workspaces belong to a tenant through their owner (no tenant_id column
+        # on workspaces). Setting connectors.tenant_id satisfies PostgreSQL
+        # FORCE RLS WITH CHECK on insert (fixes VAELOOM-API-6).
+        owner_tenant_id = (
+            await db.execute(
+                select(User.tenant_id)
+                .join(Workspace, Workspace.user_id == User.id)
+                .where(Workspace.id == workspace_id)
+            )
+        ).scalar_one_or_none()
         connector = Connector(
             id=uuid.uuid4(),
             workspace_id=workspace_id,
+            tenant_id=owner_tenant_id,
             type="vault_sync",
             name="Vault Sync",
             # A brand-new connector has no client and no history. Seeding

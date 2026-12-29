@@ -330,7 +330,6 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
 
             from sqlalchemy import func, text
 
-            from ..models.schema import Tenant as _Tenant
             from ..models.schema import User as _User
 
             with contextlib.suppress(Exception):
@@ -346,25 +345,31 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
             if existing_user:
                 user = existing_user
             else:
-                metadata = current_user.get("user_metadata", {}) or {}
-                display_name = metadata.get("full_name") or metadata.get("name") or current_user.get("name") or str(email).split("@")[0]
-
-                tenant_result = await db.execute(select(_Tenant).where(_Tenant.slug == "default"))
-                tenant = tenant_result.scalar_one_or_none()
-                if not tenant:
-                    tenant = _Tenant(name="Default", slug="default")
-                    db.add(tenant)
-                    await db.flush()
+                from ..services.tenant_provisioning import tenant_provisioner
 
                 try:
                     parsed_uid = _uuid.UUID(str(user_id))
                 except (ValueError, TypeError):
                     raise HTTPException(status_code=401, detail="Invalid user identifier")
+
+                clean_email = str(email).strip().lower()
+                metadata = current_user.get("user_metadata", {}) or {}
+                display_name = metadata.get("full_name") or metadata.get("name") or current_user.get("name") or clean_email.split("@")[0]
+
+                # Provision an isolated personal tenant (A1) with app.lookup_slug
+                # set first so INSERT ... RETURNING passes p_tenants_select RLS
+                # on PostgreSQL FORCE RLS (fixes VAELOOM-API-3).
+                tenant = await tenant_provisioner._create_personal_tenant(
+                    db, clean_email, display_name
+                )
+                await tenant_provisioner._set_guc(db, "app.tenant_id", str(tenant.id))
+                await tenant_provisioner._set_guc(db, "app.user_id", str(parsed_uid))
+
                 user_obj = _User(
                     id=parsed_uid,
-                    email=str(email).strip().lower(),
+                    email=clean_email,
                     display_name=display_name,
-                    tenant_id=tenant.id if tenant else None,
+                    tenant_id=tenant.id,
                     auth_provider="supabase",
                     status="ACTIVE",
                 )
@@ -391,11 +396,8 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
         default_ws = await workspace_service.create(user_id=str(user.id), name="Default Workspace", db=db)
         workspaces = [default_ws]
 
-    await db.commit()
-
-    # E6: enterprise gating is server-derived from the tenant's subscription
-    # (plan / entitlement list), not a client build flag. Unknown tenant or
-    # unprefetched relationship fails closed.
+    # Query tenant & onboarding BEFORE commit(): commit() drops transaction-scoped
+    # RLS GUCs (is_local=true), so post-commit reads return 0 rows on PG FORCE RLS.
     enterprise_enabled = False
     tenant_id = getattr(user, "tenant_id", None)
     tenant = None
@@ -422,6 +424,8 @@ async def me(current_user: dict = Depends(get_current_user), db: AsyncSession = 
     else:
         onboarding_required = not onboarding_row.is_completed
         onboarding_completed = onboarding_row.is_completed
+
+    await db.commit()
 
     return MeResponse(
         user=user,

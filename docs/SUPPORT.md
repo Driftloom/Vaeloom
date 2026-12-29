@@ -6,8 +6,8 @@
 
 | Channel          | Use for                                    | Address                                                             |
 | ---------------- | ------------------------------------------ | ------------------------------------------------------------------- |
-| Email (security) | Vulnerabilities only — never public issues | `security@vaeloom.dev` (48h ack, PGP available — see `SECURITY.md`) |
-| Email (support)  | Account, billing, workspace issues         | `support@vaeloom.dev`                                               |
+| Security reports | Vulnerabilities only — never public issues | [GitHub Private Vulnerability Reporting](https://github.com/Driftloom/Vaeloom/security/advisories/new) (see `SECURITY.md`) |
+| General support  | Account, setup, workspace issues           | [GitHub Issues](https://github.com/Driftloom/Vaeloom/issues)                                                              |
 | GitHub Issues    | Bugs and feature requests on public repos  | Issue tracker (include template below)                              |
 | Docs             | Self-serve setup, architecture, API        | `docs/README.md` → `docs/usage-guide.md`                            |
 | Onboarding       | New-developer walkthrough                  | `docs/DEVELOPER_ONBOARDING.md`                                      |
