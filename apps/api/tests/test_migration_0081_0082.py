@@ -95,9 +95,20 @@ def test_0082_fk_indexes_complete_and_unique():
 
 
 def test_0082_head_contains_rls_coverage_sentinel():
+    import ast
+
     src = (VERSIONS_DIR / "0082_fk_and_duplicate_indexes.py").read_text(encoding="utf-8")
     assert "incomplete RLS coverage" in src
-    assert "_assert_chain_coverage(bind)" in src
+    tree = ast.parse(src)
+    upgrade_fn = next(
+        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "upgrade"
+    )
+    calls = {
+        node.func.id
+        for node in ast.walk(upgrade_fn)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    assert "_assert_chain_coverage" in calls, "upgrade() must invoke _assert_chain_coverage(bind)"
 
 
 def test_loop_checkpoint_has_no_duplicate_workspace_index():
