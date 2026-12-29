@@ -138,8 +138,14 @@ def do_run_migrations(connection: Connection) -> None:
 async def run_async_migrations() -> None:
     configuration = config.get_section(config.config_ini_section, {})
     db_url = get_database_url()
-    print(f"ALEMBIC CONNECTING TO: {db_url}")
     if db_url:
+        from sqlalchemy.engine import make_url
+
+        try:
+            _redacted = make_url(db_url).render_as_string(hide_password=True)
+        except Exception:
+            _redacted = "<unparseable>"
+        print(f"ALEMBIC CONNECTING TO: {_redacted}")
         configuration["sqlalchemy.url"] = db_url
     connect_args = {}
     if db_url and "postgresql" in db_url:
