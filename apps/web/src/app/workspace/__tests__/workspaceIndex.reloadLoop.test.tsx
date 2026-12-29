@@ -89,7 +89,7 @@ describe('WorkspaceIndexPage — API-down behavior (reload loop guard)', () => {
 
     render(<WorkspaceIndexPage />);
 
-    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login'));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/session-expired'));
     expect(clearToken).toHaveBeenCalled();
     expect(clearRefreshToken).toHaveBeenCalled();
     expect(mockRouterReplace).not.toHaveBeenCalled();
