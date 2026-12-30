@@ -209,10 +209,17 @@ class ResumeTemplateRegistry:
             trim_blocks=True,
             lstrip_blocks=True,
         )
-        # Fallback to HTML template if Typst twin missing (graceful)
+        # Fallback to HTML template if Typst twin missing (graceful).
+        # Defense-in-depth: validate slug before constructing template path.
+        import re as _re
+
+        if not _re.fullmatch(r"[a-z0-9_-]+", slug):
+            raise ValueError(f"Invalid resume template slug: {slug}")
         typ_path = f"resumes/{slug}.typ.j2"
         html_path = f"resumes/{slug}.html.j2"
-        chosen = typ_path if (TEMPLATES_DIR / typ_path).exists() else html_path
+        templates_root = TEMPLATES_DIR.resolve()
+        typ_file = (templates_root / typ_path).resolve()
+        chosen = typ_path if typ_file.is_relative_to(templates_root) and typ_file.exists() else html_path
         jinja = typ_env.get_template(chosen)
         return jinja.render(**data, template=tpl.model_dump())
 

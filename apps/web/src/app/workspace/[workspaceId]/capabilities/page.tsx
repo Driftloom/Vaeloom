@@ -774,9 +774,18 @@ function CapabilitiesContent() {
                 name: cleanName,
                 category: toServerCategory(category),
                 description: `Imported capability from ${url}`,
-                author: url.includes('github.com')
-                  ? url.split('/')[3] || 'Git Author'
-                  : 'Remote Registry',
+                author: (() => {
+                  try {
+                    const parsed = new URL(url);
+                    const host = parsed.hostname.toLowerCase();
+                    if (host === 'github.com' || host === 'www.github.com') {
+                      return parsed.pathname.split('/')[1] || 'Git Author';
+                    }
+                  } catch {
+                    // Fall through to generic author label for non-URL inputs.
+                  }
+                  return 'Remote Registry';
+                })(),
                 type: category === 'mcp' ? 'mcp' : 'custom',
                 config: {
                   url,

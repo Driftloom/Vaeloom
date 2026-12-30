@@ -12,6 +12,12 @@ export interface GitExecResult {
   code: number;
 }
 
+function assertSafeGitArg(value: string, label: string): void {
+  if (!value || value.startsWith('-') || /[\0\r\n]/.test(value)) {
+    throw new Error(`Unsafe git ${label}`);
+  }
+}
+
 export class GitClient {
   constructor(public readonly cwd: string) {}
 
@@ -160,25 +166,30 @@ export class GitClient {
   }
 
   public async getRemoteUrl(remote = 'origin'): Promise<string | null> {
-    const res = await this.exec(['remote', 'get-url', remote]);
+    assertSafeGitArg(remote, 'remote name');
+    const res = await this.exec(['remote', 'get-url', '--', remote]);
     return res.code === 0 && res.stdout ? res.stdout : null;
   }
 
   public async setRemoteUrl(url: string, remote = 'origin'): Promise<void> {
+    assertSafeGitArg(remote, 'remote name');
+    assertSafeGitArg(url, 'remote URL');
     const existing = await this.getRemoteUrl(remote);
     if (existing) {
-      await this.exec(['remote', 'set-url', remote, url]);
+      await this.exec(['remote', 'set-url', '--', remote, url]);
     } else {
-      await this.exec(['remote', 'add', remote, url]);
+      await this.exec(['remote', 'add', '--', remote, url]);
     }
   }
 
   public async fetch(remote = 'origin'): Promise<GitExecResult> {
-    return this.exec(['fetch', remote]);
+    assertSafeGitArg(remote, 'remote name');
+    return this.exec(['fetch', '--', remote]);
   }
 
   public async rebase(upstream: string): Promise<GitExecResult> {
-    return this.exec(['rebase', upstream]);
+    assertSafeGitArg(upstream, 'rebase upstream');
+    return this.exec(['rebase', '--', upstream]);
   }
 
   public async isRebaseInProgress(): Promise<boolean> {

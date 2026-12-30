@@ -141,15 +141,32 @@
     results.forEach(r => {
       const critical = r.violations.filter(v => v.impact === 'critical').length;
       const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td><strong>${r.page}</strong></td>
-        <td>${r.url}</td>
-        <td>${r.violations.map(v => `<span class="badge ${v.impact}">${v.id}</span>`).join(' ')}</td>
-        <td>${r.passes}</td>
-        <td class="${critical > 0 ? 'status-fail' : 'status-pass'}">
-          ${critical > 0 ? 'FAIL' : 'PASS'}
-        </td>
-      `;
+
+      const pageTd = document.createElement('td');
+      const strong = document.createElement('strong');
+      strong.textContent = String(r.page ?? '');
+      pageTd.appendChild(strong);
+
+      const urlTd = document.createElement('td');
+      urlTd.textContent = String(r.url ?? '');
+
+      const violationsTd = document.createElement('td');
+      r.violations.forEach((v, idx) => {
+        if (idx > 0) violationsTd.appendChild(document.createTextNode(' '));
+        const badge = document.createElement('span');
+        badge.className = 'badge ' + String(v.impact ?? '').replace(/[^a-z-]/gi, '');
+        badge.textContent = String(v.id ?? '');
+        violationsTd.appendChild(badge);
+      });
+
+      const passesTd = document.createElement('td');
+      passesTd.textContent = String(r.passes ?? '');
+
+      const statusTd = document.createElement('td');
+      statusTd.className = critical > 0 ? 'status-fail' : 'status-pass';
+      statusTd.textContent = critical > 0 ? 'FAIL' : 'PASS';
+
+      tr.append(pageTd, urlTd, violationsTd, passesTd, statusTd);
       tbody.appendChild(tr);
     });
   </script>

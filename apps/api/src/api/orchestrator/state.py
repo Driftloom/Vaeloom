@@ -383,10 +383,13 @@ async def load_or_create_state(request_id: str, workspace_id: str | None = None)
     except Exception as exc:
         logger.warning(f"StateStore load failed for {request_id}: {exc}")
 
-    # Fallback to local file if state store returned None
+    # Fallback to local file if state store returned None (reject path traversal).
+    if not request_id or "/" in request_id or "\\" in request_id or ".." in request_id:
+        return LoopState(request_id, workspace_id=workspace_id)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    state_file = STATE_DIR / f"{request_id}.json"
-    if state_file.exists():
+    base_dir = STATE_DIR.resolve()
+    state_file = (base_dir / f"{request_id}.json").resolve()
+    if state_file.is_relative_to(base_dir) and state_file.exists():
         try:
             data = json.loads(await asyncio.to_thread(state_file.read_text))
             logger.info(f"Loaded existing state from local file for {request_id}")

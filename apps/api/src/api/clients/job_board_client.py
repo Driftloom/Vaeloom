@@ -48,11 +48,15 @@ class JobBoardClient:
             if location:
                 params["location"] = location
 
-            is_rapidapi = "rapidapi.com" in self.api_url
+            from urllib.parse import urlparse
+
+            parsed_api = urlparse(self.api_url)
+            api_host = (parsed_api.hostname or "").lower()
+            is_rapidapi = api_host == "rapidapi.com" or api_host.endswith(".rapidapi.com")
             if is_rapidapi:
                 headers = {
                     "X-RapidAPI-Key": self.api_key,
-                    "X-RapidAPI-Host": self.api_url.replace("https://", "").replace("http://", "").split("/")[0],
+                    "X-RapidAPI-Host": parsed_api.netloc,
                 }
                 # RapidAPI JSearch deprecated /search in favor of /search-v2.
                 endpoint = f"{self.api_url.rstrip('/')}/search-v2"
