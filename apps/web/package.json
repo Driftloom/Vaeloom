@@ -60,7 +60,7 @@
     "@types/three": "0.170.0",
     "@vaeloom/eslint-config": "workspace:*",
     "@vaeloom/tsconfig": "workspace:*",
-    "eslint-config-next": "^16.4.5",
+    "eslint-config-next": "^16.5.3",
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
     "postcss": "^8.5.33",
