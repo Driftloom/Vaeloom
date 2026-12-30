@@ -111,6 +111,18 @@ on downgrades being able to fail loudly. Never force a downgrade.
 
 ## Verified Showcase Topology (2026-12-29)
 
+```mermaid
+flowchart LR
+  User["Browser"] -->|"HTTPS (same-origin /api/v1/*)"| Web["Vercel Hobby (apps/web, Node 22.x)"]
+  Web -->|"Rewrite via INTERNAL_API_URL"| API["Render Free Docker (apps/api, 1 worker)"]
+  API -->|"vaeloom_app · :6543 Tx Pooler (statement_cache_size=0)"| SupaPool[("Supabase PG16 + pgvector")]
+  API -.->|"Boot / CLI alembic · postgres · :5432 Session Pooler"| SupaDDL[("Supabase DDL Port :5432")]
+  API -->|"RATE_LIMIT_REDIS_URL (rediss://)"| Redis[("Upstash Redis")]
+  Infisical["Infisical prod /"] -->|"Secret Sync"| API
+  API -->|"Errors & traces"| Sentry["Sentry (vaeloom-api)"]
+  Web -->|"Client errors"| SentryWeb["Sentry (vaeloom-web)"]
+```
+
 | Layer | Live Setup | Notes |
 | --- | --- | --- |
 | Web | Vercel Hobby — `https://vaeloom.vercel.app` | Root directory `apps/web`, Node `22.x`; root `.vercelignore` excludes `**/.next-*` and `**/.trigger` (cuts upload from 382 MB → 2.2 MB) |

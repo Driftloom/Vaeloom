@@ -61,6 +61,17 @@ Full detail:
 
 ## Running the Stack
 
+```mermaid
+flowchart LR
+  Browser["Browser (localhost:3000)"] -->|"pnpm dev:web"| Web["Next.js App Router (apps/web)"]
+  Web -->|"Proxy /api/v1/* + CSRF cookie"| API["FastAPI (apps/api, :8000)"]
+  API -->|"Default dev"| SQLite[("SQLite (dev.db)")]
+  API -.->|"Prod-like docker compose"| PG[("PostgreSQL 16 + pgvector")]
+  API -.->|"Optional"| Redis[("Redis")]
+  API -.->|"Optional"| MinIO[("MinIO S3")]
+  Worker["Queue Worker (python -m api.workers.queue_worker)"] -.-> SQLite
+```
+
 ### Start Infrastructure (Docker, prod-like only)
 
 ```bash
