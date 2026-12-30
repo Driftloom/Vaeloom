@@ -3,6 +3,21 @@
 This runbook defines recovery procedures for infrastructure failures, data
 corruption, and region-level outages.
 
+```mermaid
+flowchart TD
+  Alert["Alert / Health Probe Failure"] --> Triage{"Classify Outage"}
+  Triage -->|"App crash / bad deploy"| Rollback["Redeploy previous container image"]
+  Triage -->|"Redis unavailable"| Cache["Fail-open / restart cache (no data loss)"]
+  Triage -->|"DB outage / corruption"| Restore["Restore RDS/PG snapshot + PITR WAL"]
+  Triage -->|"File storage loss"| S3["Sync from cross-region DR bucket"]
+  Restore --> Verify["Verify row counts + RLS policies + pgvector"]
+  Rollback --> Smoke["Run /health, /health/ready + smoke journey"]
+  Cache --> Smoke
+  Verify --> Smoke
+  S3 --> Smoke
+  Smoke --> Post["Record telemetry in DR-Drill-Log.md"]
+```
+
 ## RTO/RPO Targets
 
 > **WS-D 2026-09-15 (Updated 2026-09-17) — RTO/RPO Reconciliation & Live

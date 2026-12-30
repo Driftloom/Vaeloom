@@ -3,6 +3,26 @@
 This runbook covers the full deployment pipeline from code commit to production
 release.
 
+```mermaid
+sequenceDiagram
+  actor Dev as Engineer
+  participant GH as GitHub Actions
+  participant Reg as Container Registry (GHCR / ECR)
+  participant Inf as Infisical
+  participant App as Runtime (API + Web)
+  participant DB as PostgreSQL (PG16 + pgvector)
+
+  Dev->>GH: Merge PR / push release tag
+  GH->>GH: Lint, Typecheck, Tests, CodeQL, Trivy
+  GH->>Reg: Build & push API + Web images + SBOM
+  Inf-->>App: Sync production secrets
+  App->>DB: alembic upgrade head (owner :5432)
+  App->>App: Health probes (/health, /health/ready)
+  alt Probe fails
+    Dev->>App: Redeploy previous image tag (expand/contract DB)
+  end
+```
+
 ## Pre-Deployment Checklist
 
 - [ ] All CI checks passing (lint, typecheck, tests, security scan)

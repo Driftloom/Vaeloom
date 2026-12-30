@@ -8,6 +8,15 @@
 
 ## Next: SOC 2 Type I
 
+```mermaid
+flowchart LR
+  Cur["0.2.0 Live (MVP P00-P21, CONT P00-P04)"] --> SOC1["SOC 2 Type I"]
+  SOC1 --> ENT["ENT Track (ent-p00 to p21)"]
+  ENT --> Obs["Observability & SLO-Burn Alerts"]
+  Obs --> Mob["Mobile Audit Execution"]
+  Mob --> SOC2["SOC 2 Type II"]
+```
+
 - Freeze control narratives (access, change, backup, incident) against the
   `0.2.0` implementation: RLS 44-table evidence, audit-log tamper detection,
   API-key rotation records, CSRF/IP-allowlist config.

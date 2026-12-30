@@ -21,6 +21,20 @@ spec (`ENTERPRISE_ROUTES_ENABLED=1`); the default process mounts 296 paths
 > [Local enterprise profile](./enterprise/Local-Enterprise-Profile.md) to run
 > the full surface.
 
+## Request & Auth Pipeline
+
+```mermaid
+flowchart LR
+  Client["Client (Web / SDK / Trigger)"] --> CORS["CORS & Security Headers"]
+  CORS --> RL["Rate Limit Middleware"]
+  RL --> Auth{"Auth Check"}
+  Auth -->|"Public path (/health, /csrf-token, /api/v1/auth/*)"| CSRF
+  Auth -->|"JWT cookie / Bearer or X-API-Key (vael_*)"| CSRF["CSRF Double-Submit Check"]
+  CSRF --> Tenant["TenantContext + RLS GUCs (SET LOCAL)"]
+  Tenant --> Router["FastAPI Router (/api/v1/*)"]
+  Router --> DB[("PostgreSQL (FORCE RLS)")]
+```
+
 ## Authentication
 
 All API endpoints require authentication **except** the public paths `/health`,
