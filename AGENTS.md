@@ -593,6 +593,26 @@ calls this" / "what depends on that" before you grep.
 
 ---
 
+## Production Deployment Hygiene (Monorepo / Cost-Saving Defaults)
+
+- **Build filters always on:** Scope API hosts (Render/Railway/Fly) to
+  `apps/api/**` and frontend hosts (Vercel/Netlify) via an ignored build step
+  (`git diff --quiet HEAD^ HEAD -- apps/web/ packages/`). Docs-only merges must
+  never trigger app builds.
+- **Auto-deploy gating:** Use `After CI Checks Pass` for solo/showcase apps. Use
+  release tags (`v*`) or a manual approval gate for production apps with paying
+  users.
+- **Secret-sync batching:** Disable "auto-redeploy on sync" (Infisical/Doppler)
+  during multi-key rotations. Update all secrets in one batch, then
+  restart/redeploy once.
+- **Build once, deploy many:** For larger teams, build Docker images once in CI,
+  push to GHCR/ECR, and pull the prebuilt image in the platform instead of
+  rebuilding on every deploy.
+- **Runtime secret rotation:** Prefer rolling restarts / runtime reload over
+  full Docker image rebuilds when only env vars change.
+
+---
+
 ## Known state
 
 Measured numbers are deliberately absent from this file — they go stale. Run the
