@@ -18,6 +18,16 @@ function assertSafeGitArg(value: string, label: string): void {
   }
 }
 
+const FORBIDDEN_GIT_OPT_RE = /^(--upload-pack|--receive-pack|--exec)(?:=|$)/i;
+
+function assertSafeGitExecArgs(args: string[]): void {
+  for (const arg of args) {
+    if (FORBIDDEN_GIT_OPT_RE.test(arg) || arg.toLowerCase().startsWith('ext::')) {
+      throw new Error('Unsafe git argument');
+    }
+  }
+}
+
 export class GitClient {
   constructor(public readonly cwd: string) {}
 
@@ -28,6 +38,7 @@ export class GitClient {
    * churn the watcher forever.
    */
   public async exec(args: string[], opts: { trim?: boolean } = {}): Promise<GitExecResult> {
+    assertSafeGitExecArgs(args);
     const trim = opts.trim !== false;
     const normalize = (value: string | undefined, fallback: string): string => {
       const raw = value ?? fallback;

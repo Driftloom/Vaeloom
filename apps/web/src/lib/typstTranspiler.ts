@@ -11,7 +11,7 @@ export function toHtmlPreview(typstSource: string): string {
   // Handles: #heading, #text, #list, // provenance, #line, #grid
   let html = typstSource
     // provenance comments → hidden
-    .replace(/\/\/\s*provenance:.*$/gm, '')
+    .replace(/\/\/[ \t]*provenance:.*$/gm, '')
     // headings
     .replace(
       /#heading\[([^\]]+)\]/g,

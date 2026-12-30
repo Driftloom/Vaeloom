@@ -2896,7 +2896,7 @@ def _dispatch_agent(agent_type: str, agent: BaseAgent, message: str, request: Ag
 
     if agent_type == "ATSAgent" or registry_key == "ats":
         # Case-insensitive split on "vs"/"vs." so "Resume A VS Resume B" works (FINDING-011)
-        parts = re.split(r"\s+vs\.?\s+", message, maxsplit=1, flags=re.IGNORECASE)
+        parts = re.split(r"[ \t]+vs\.?[ \t]+", message, maxsplit=1, flags=re.IGNORECASE)
         if len(parts) == 2:
             return agent.score(parts[0].strip(), parts[1].strip())
         return agent.score(message.strip(), "")

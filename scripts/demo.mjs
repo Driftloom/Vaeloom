@@ -377,7 +377,8 @@ async function main() {
       console.log(`  Swagger  Sign in on http://127.0.0.1:${WEB_PORT}/login first so /docs shares the session cookie (or click Authorize in Swagger).`);
     }
   }
-  console.log(`  Sign in  ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
+  const pwDisplay = process.env.DEMO_PASSWORD ? "(from DEMO_PASSWORD env)" : "(local demo default)";
+  console.log(`  Sign in  ${DEMO_EMAIL} ${pwDisplay}`);
   console.log(`  Data     ${DEMO_DB}`);
   if (startApi) {
     console.log(

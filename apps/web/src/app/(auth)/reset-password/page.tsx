@@ -6,7 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { api as apiClient, ApiError } from '../../../lib/api';
 import { useToast } from '@/components/shared/Toast';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 /**
  * The single h1 for this route, shared by the sent / resetComplete / form

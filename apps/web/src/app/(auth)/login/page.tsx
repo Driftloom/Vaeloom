@@ -8,7 +8,7 @@ import { ApiError, api as apiClient } from '../../../lib/api';
 import { useToast } from '@/components/shared/Toast';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 // Set only by `scripts/demo.mjs` (the local seeded demo, which also prints
 // these credentials to the terminal). In demo mode the backend has no SSO

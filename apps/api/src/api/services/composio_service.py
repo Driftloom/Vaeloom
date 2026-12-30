@@ -367,7 +367,8 @@ class ComposioService:
                 user_msg = f"App '{app_name}' is not currently configured in your Composio account."
                 err_code = "COMPOSIO_APP_NOT_FOUND"
             else:
-                user_msg = f"Composio connection failed: {err_msg}"
+                logger.warning("Composio connection failed for %s: %s", slug, err_msg)
+                user_msg = "Composio connection failed. Check server logs for details."
                 err_code = "COMPOSIO_API_ERROR"
 
             return {

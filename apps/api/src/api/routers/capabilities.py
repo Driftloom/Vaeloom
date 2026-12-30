@@ -434,7 +434,7 @@ async def probe_mcp_endpoint(config: dict[str, Any], *, timeout_s: float = MCP_P
 # owns the rules, or reports that no validator exists. Nothing here executes the
 # capability and nothing here writes a row.
 
-_UNSUBSTITUTED_VAR_RE = re.compile(r"\$\{[^}]*\}")
+_UNSUBSTITUTED_VAR_RE = re.compile(r"\$\{[^}\r\n]{0,128}\}")
 
 #: Connector types ``ConnectorExtService._validate_config`` actually has a clause
 #: for. Anything else has no validator and must be reported as such.

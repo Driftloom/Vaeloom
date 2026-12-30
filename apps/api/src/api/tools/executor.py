@@ -2762,7 +2762,7 @@ async def _execute_audit_ats_formatting(params: dict[str, Any], workspace_id: st
         issues.append({"type": issue_type, "severity": severity,
                        "detail": detail, "suggestion": suggestion})
 
-    if re.search(r"^\s*\|.*\|", text, re.MULTILINE):
+    if re.search(r"^[ \t]*\|[^\r\n]*\|", text, re.MULTILINE):
         add("table_detected", "high",
             "Table-like pipe syntax detected — most ATS parsers scramble table content",
             "Convert tables to simple bullet lists")
@@ -2770,7 +2770,7 @@ async def _execute_audit_ats_formatting(params: dict[str, Any], workspace_id: st
         add("whitespace_alignment", "medium",
             "Long runs of spaces used for visual alignment",
             "Use single spaces or line breaks; alignment spacing breaks parsing")
-    if re.search(r"!\[[^\]]*\]\([^)]+\)|<img\b|📷|🖼", text, re.IGNORECASE):
+    if re.search(r"!\[[^\]\r\n]{0,256}\]\([^)\r\n]{1,512}\)|<img\b|📷|🖼", text, re.IGNORECASE):
         add("graphics_detected", "high",
             "Embedded images/icons detected",
             "Remove images; ATS parsers skip them entirely")
@@ -2793,7 +2793,7 @@ async def _execute_audit_ats_formatting(params: dict[str, Any], workspace_id: st
                 f"No standard '{header}' section header found",
                 f"Add a plain-text '{header.title()}' section heading")
 
-    date_ranges = re.findall(r"\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{4}|\d{1,2}/\d{4}|(?:19|20)\d{2})\s*(?:-|–|—|to)\s*((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{4}|\d{1,2}/\d{4}|(?:19|20)\d{2}|present)\b", lowered)
+    date_ranges = re.findall(r"\b((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,10}\.?[ \t]+\d{4}|\d{1,2}/\d{4}|(?:19|20)\d{2})[ \t]*(?:-|–|—|to)[ \t]*((?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,10}\.?[ \t]+\d{4}|\d{1,2}/\d{4}|(?:19|20)\d{2}|present)\b", lowered)
     if not date_ranges and ("experience" in headers_found or "employment history" in lowered):
         add("date_format_unrecognized", "medium",
             "No parseable employment date ranges found (e.g. 'Jan 2021 - Mar 2023')",
@@ -2804,7 +2804,7 @@ async def _execute_audit_ats_formatting(params: dict[str, Any], workspace_id: st
             f"Ambiguous short dates found: {', '.join(sorted(set(bad_dates))[:5])}",
             "Prefer unambiguous Month YYYY format")
 
-    if not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text):
+    if not re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text):
         add("contact_info_missing", "medium",
             "No email address detected",
             "Include a plain-text email in the header")

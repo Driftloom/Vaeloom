@@ -878,7 +878,8 @@ async def seed() -> None:
 
     await engine.dispose()
     print("\nSeed complete!")
-    print(f"  Sign in at http://localhost:3000/login with {DEMO_EMAIL} / {DEMO_PASSWORD}")
+    pw_display = "(from DEMO_PASSWORD env)" if os.environ.get("DEMO_PASSWORD") else "(local demo default)"
+    print(f"  Sign in at http://localhost:3000/login with {DEMO_EMAIL} {pw_display}")
 
 
 if __name__ == "__main__":

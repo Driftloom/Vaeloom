@@ -74,12 +74,12 @@ def to_json(typst_source: str, template_slug: str = "jakes-resume") -> dict:
     }
 
     # Name: first #text(...)[NAME] or #text(...)[{{name}}] upper
-    m = re.search(r'text\(.*?weight:\s*"bold".*?\[([^\]]+)\]', typst_source)
+    m = re.search(r'text\([^)\]]*weight:[ \t]*"bold"[^)\]]*\)\[([^\]]+)\]', typst_source)
     if m:
         content["name"] = m.group(1).strip()
 
     # Email heuristic
-    m = re.search(r'[\w\.-]+@[\w\.-]+\.\w+', typst_source)
+    m = re.search(r'[\w.-]+@[\w-]+(?:\.[\w-]+)+', typst_source)
     if m:
         content["email"] = m.group(0)
 
@@ -106,11 +106,11 @@ def to_json(typst_source: str, template_slug: str = "jakes-resume") -> dict:
         ]
 
     # Summary: text after heading SUMMARY
-    m = re.search(r'SUMMARY.*?\n(.+?)(?:\n#heading|\Z)', typst_source, re.DOTALL)
+    m = re.search(r'SUMMARY[^\r\n]*\n([^\r\n]+)', typst_source)
     if m:
         summary = m.group(1).strip().split("//")[0].strip()
         # Remove Typst markup
-        summary = re.sub(r'#text\[.*?\]', '', summary).strip()
+        summary = re.sub(r'#text\[[^\]]*\]', '', summary).strip()
         if summary and len(summary) > 10:
             content["summary"] = summary[:500]
 
