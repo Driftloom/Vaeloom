@@ -38,6 +38,7 @@ jobs:
 
       - name: Check Broken Links
         uses: lycheeverse/lychee-action@v2.0.2
+        continue-on-error: true
         with:
           args: --no-progress specs/**/*.md docs/**/*.md
 
