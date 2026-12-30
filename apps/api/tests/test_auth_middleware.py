@@ -95,3 +95,45 @@ class TestAuthMiddleware:
             result = await middleware.dispatch(request, AsyncMock())
         assert result.status_code == 401
         assert "Invalid token" in result.body.decode()
+
+
+class TestJwksBoundedRefresh:
+    def test_unknown_kid_triggers_single_bounded_refresh(self, monkeypatch):
+        from api.middleware import auth as auth_mod
+
+        url = "https://example.supabase.co/auth/v1/.well-known/jwks.json"
+        auth_mod._jwks_force_refresh_after.clear()
+
+        refreshes = 0
+        key = object()
+
+        class FakeJwksClient:
+            def get_signing_key_from_jwt(self, _token: str):
+                if refreshes == 0:
+                    raise jwt.PyJWKClientError('Unable to find a signing key that matches: "kid-new"')
+                return key
+
+            def get_signing_keys(self, refresh: bool = False):
+                nonlocal refreshes
+                assert refresh is True
+                refreshes += 1
+                return [key]
+
+        client = FakeJwksClient()
+        assert auth_mod._get_signing_key_with_bounded_refresh(client, url, "tok") is key
+        assert refreshes == 1
+
+        # Second unknown kid inside the cooldown window must NOT force another fetch.
+        class StillMissingClient:
+            def get_signing_key_from_jwt(self, _token: str):
+                raise jwt.PyJWKClientError('Unable to find a signing key that matches: "kid-bad"')
+
+            def get_signing_keys(self, refresh: bool = False):
+                nonlocal refreshes
+                refreshes += 1
+                return []
+
+        with pytest.raises(jwt.PyJWKClientError):
+            auth_mod._get_signing_key_with_bounded_refresh(StillMissingClient(), url, "tok")
+        assert refreshes == 1
+

@@ -1,10 +1,15 @@
 import asyncio
 import contextlib
 import logging
+import threading
+import time
 
 import jwt
 
 _jwks_clients: dict[str, object] = {}
+_jwks_force_refresh_after: dict[str, float] = {}
+_jwks_refresh_lock = threading.Lock()
+_JWKS_FORCED_REFRESH_COOLDOWN_SECONDS = 30.0
 _auth_logger = logging.getLogger(__name__)
 
 
@@ -16,6 +21,31 @@ def _get_jwks_client(jwks_url: str):
         client = PyJWKClient(jwks_url, cache_jwk_set=True, lifespan=3600)
         _jwks_clients[jwks_url] = client
     return client
+
+
+def _get_signing_key_with_bounded_refresh(jwks_client, jwks_url: str, token: str):
+    """Look up signing key, allowing at most one forced refresh per cooldown.
+
+    PyJWT 2.15+ suppresses automatic refetch on unknown ``kid`` for 30s after
+    any successful JWKS fetch, which can reject a freshly rotated key if the
+    Auth API fallback is unavailable. Allow one bounded refresh per cooldown
+    window so genuine rotations succeed promptly without turning unknown
+    ``kid`` values into an unbounded JWKS amplifier.
+    """
+    try:
+        return jwks_client.get_signing_key_from_jwt(token)
+    except jwt.PyJWKClientError as exc:
+        if "Unable to find a signing key" not in str(exc):
+            raise
+        now = time.monotonic()
+        with _jwks_refresh_lock:
+            if now < _jwks_force_refresh_after.get(jwks_url, 0.0):
+                raise
+            _jwks_force_refresh_after[jwks_url] = (
+                now + _JWKS_FORCED_REFRESH_COOLDOWN_SECONDS
+            )
+        jwks_client.get_signing_keys(refresh=True)
+        return jwks_client.get_signing_key_from_jwt(token)
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
@@ -253,7 +283,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
                         jwks_url = f"{supa_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
                         jwks_client = _get_jwks_client(jwks_url)
                         signing_key = await asyncio.to_thread(
-                            jwks_client.get_signing_key_from_jwt, token
+                            _get_signing_key_with_bounded_refresh,
+                            jwks_client,
+                            jwks_url,
+                            token,
                         )
                         payload = jwt.decode(
                             token,
