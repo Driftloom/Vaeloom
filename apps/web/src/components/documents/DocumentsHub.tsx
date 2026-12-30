@@ -353,8 +353,8 @@ export function DocumentsHub({
       <input
         ref={folderUpload.inputRef}
         type="file"
-        // @ts-expect-error webkitdirectory is standard in all modern browsers
         webkitdirectory=""
+        // @ts-expect-error non-standard directory attribute for legacy browsers
         directory=""
         multiple
         className="hidden"

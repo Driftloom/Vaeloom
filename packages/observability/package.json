@@ -27,17 +27,17 @@
     "prom-client": "^15.1.0"
   },
   "peerDependencies": {
-    "@nestjs/common": "^10.0.0"
+    "@nestjs/common": "^11.1.18"
   },
   "devDependencies": {
-    "@nestjs/common": "^10.3.0",
+    "@nestjs/common": "^11.1.18",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.12",
     "@vaeloom/eslint-config": "workspace:*",
     "@vaeloom/tsconfig": "workspace:*",
     "jest": "^30.5.2",
     "rxjs": "^7.8.1",
-    "ts-jest": "^29.1.0",
+    "ts-jest": "^29.4.16",
     "typescript": "^6.0.3"
   },
   "publishConfig": {
