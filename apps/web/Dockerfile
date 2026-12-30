@@ -37,7 +37,15 @@ RUN cd apps/web && pnpm next build --no-lint
 
 FROM node:22-alpine AS runner
 
-RUN apk add --no-cache libc6-compat
+# Patch base OS packages and strip bundled package managers not needed to run
+# the standalone Next.js server (`node apps/web/server.js`).
+RUN apk upgrade --no-cache \
+ && apk add --no-cache libc6-compat \
+ && rm -rf /usr/local/lib/node_modules/npm \
+           /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm \
+           /usr/local/bin/npx \
+           /usr/local/bin/corepack
 
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs

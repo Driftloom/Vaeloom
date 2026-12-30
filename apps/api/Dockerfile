@@ -18,15 +18,28 @@ FROM python:3.12-slim AS runner
 WORKDIR /app
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g; s|http://security.debian.org|https://security.debian.org|g' /etc/apt/sources.list.d/debian.sources \
- && apt-get update && apt-get install -y --no-install-recommends curl tesseract-ocr && rm -rf /var/lib/apt/lists/*
+ && apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && apt-get install -y --no-install-recommends curl tesseract-ocr \
+ && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /usr/local/bin /usr/local/bin
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /app/src/api/ ./api/
 COPY alembic/ alembic/
 COPY pyproject.toml .
 
-# Bake headless Chromium and Linux system dependencies directly into the runner image
-RUN playwright install --with-deps chromium && rm -rf /var/lib/apt/lists/*
+# Bake headless Chromium and Linux system dependencies directly into the runner image,
+# then strip build/install-only Python tools (pip, uv, uvx, wheel) from runtime.
+RUN playwright install --with-deps chromium \
+ && rm -rf /var/lib/apt/lists/* \
+           /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.12 \
+           /usr/local/bin/uv /usr/local/bin/uvx /usr/local/bin/wheel \
+           /usr/local/lib/python3.12/site-packages/pip \
+           /usr/local/lib/python3.12/site-packages/pip-*.dist-info \
+           /usr/local/lib/python3.12/site-packages/uv \
+           /usr/local/lib/python3.12/site-packages/uv-*.dist-info \
+           /usr/local/lib/python3.12/site-packages/wheel \
+           /usr/local/lib/python3.12/site-packages/wheel-*.dist-info
 RUN groupadd --system --gid 10001 vaeloom \
  && useradd --system --uid 10001 --gid vaeloom --home-dir /app --shell /usr/sbin/nologin vaeloom \
  && chown -R vaeloom:vaeloom /app /ms-playwright
