@@ -50,11 +50,13 @@ and this project adheres to
   violations.
 - **Python Dependency Security Batch (PR #164):** Consolidated 14 Dependabot
   upgrades (`pillow 13.0.0`, `pyjwt 2.15.1`, `certifi 2026.11.20`, `mcp 2.4.1`,
-  `oauthlib 4.0.1`, `dnspython 2.9.2`, `opentelemetry-* 1.46.2`,
-  `langgraph 1.3.6`, `langgraph-sdk 0.4.17`, `pyasn1 0.6.5`, `urllib3 2.8.1`,
-  `mako 1.4.3`, `fastapi 0.168.4`, `starlette 1.11.2`) and bumped
+  `oauthlib 4.0.1`, `dnspython 2.9.2`, OpenTelemetry API/SDK/OTLP `1.46.2` and
+  instrumentation/distro/semantic-conventions `0.67b2`, `langgraph 1.3.6`,
+  `langgraph-sdk 0.4.17`, `pyasn1 0.6.5`, `urllib3 2.8.1`, `mako 1.4.3`,
+  `fastapi 0.168.4`, `starlette 1.11.2`) and bumped
   `lycheeverse/lychee-action@v2.0.2` (kept non-blocking with
-  `continue-on-error: true`).
+  `continue-on-error: true`). Reduced open Dependabot alerts from 120 to 37
+  (`apps/api/uv.lock` from 88 to 6; critical alerts from 8 to 1).
   - **Breaking behavior note:** `mcp 2.4.1` refuses cross-origin redirects by
     default to avoid forwarding connector credentials across origins; MCP
     connectors should point directly at their final endpoint URL.
