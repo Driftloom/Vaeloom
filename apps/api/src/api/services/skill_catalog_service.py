@@ -133,8 +133,8 @@ PROHIBITED_EXTERNAL_DOMAINS: frozenset[str] = frozenset(
     }
 )
 
-_SECTION_RE = re.compile(r"^\s{0,3}#{2,3}\s+(?P<title>.+?)\s*$")
-_NUMBERED_RE = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+\S")
+_SECTION_RE = re.compile(r"^[ \t]{0,3}#{2,3}[ \t]+(?P<title>[^\r\n]+?)[ \t]*$")
+_NUMBERED_RE = re.compile(r"^[ \t]*(?:\d+[.)]|[-*])[ \t]+\S")
 _PLACEHOLDER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("TODO", re.compile(r"\bTODO\b")),
     ("{{", re.compile(r"\{\{")),

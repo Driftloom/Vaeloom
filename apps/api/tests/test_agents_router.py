@@ -266,7 +266,8 @@ class TestAgentsRouterCoverage:
             )
         assert res.status_code == 200
         assert "event: error" in res.text
-        assert "Agent gone" in res.text
+        assert "Invalid agent request" in res.text
+        assert "Agent gone" not in res.text
 
     async def test_execute_agent_stream_exception(self, client: AsyncClient):
         headers = await self._auth_header(client)
@@ -278,4 +279,5 @@ class TestAgentsRouterCoverage:
             )
         assert res.status_code == 200
         assert "event: error" in res.text
-        assert "boom" in res.text
+        assert "Agent execution failed" in res.text
+        assert "boom" not in res.text

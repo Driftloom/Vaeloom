@@ -73,30 +73,70 @@ def to_json(typst_source: str, template_slug: str = "jakes-resume") -> dict:
         "certifications": [],
     }
 
-    # Name: first #text(...)[NAME] or #text(...)[{{name}}] upper
-    m = re.search(r'text\(.*?weight:\s*"bold".*?\[([^\]]+)\]', typst_source)
-    if m:
-        content["name"] = m.group(1).strip()
+    # Name: first #text(...)[NAME] with weight: "bold" using balanced paren scan
+    # so nested calls like rgb("#333") match properly and never fall through to later fields.
+    search_pos = 0
+    while True:
+        idx = typst_source.find("text(", search_pos)
+        if idx == -1:
+            break
+        depth = 0
+        end_paren = -1
+        for i in range(idx + 4, len(typst_source)):
+            ch = typst_source[i]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    end_paren = i
+                    break
+        if end_paren == -1:
+            break
+        opts = typst_source[idx + 5 : end_paren]
+        if (
+            "weight:" in opts
+            and '"bold"' in opts.split("weight:", 1)[1].lstrip()[:6]
+            and end_paren + 1 < len(typst_source)
+            and typst_source[end_paren + 1] == "["
+        ):
+            close_bracket = typst_source.find("]", end_paren + 2)
+            if close_bracket != -1:
+                content["name"] = typst_source[end_paren + 2 : close_bracket].strip()
+                break
+        search_pos = idx + 5
 
-    # Email heuristic
-    m = re.search(r'[\w\.-]+@[\w\.-]+\.\w+', typst_source)
-    if m:
-        content["email"] = m.group(0)
+    # Email heuristic (linear token scan, no overlapping regex quantifiers).
+    for token in typst_source.replace(",", " ").replace(";", " ").replace("[", " ").replace("]", " ").replace(")", " ").replace("(", " ").split():
+        if "@" in token:
+            local, _, domain = token.partition("@")
+            if (
+                local
+                and "." in domain
+                and all(c.isalnum() or c in "._-+" for c in local)
+                and all(part and all(c.isalnum() or c in "-_" for c in part) for part in domain.split("."))
+            ):
+                content["email"] = token
+                break
 
     # Experience: lines starting with "- " are bullets; group them
     bullets: list[str] = []
-    for line in typst_source.splitlines():
+    lines = typst_source.splitlines()
+    for line in lines:
         stripped = line.strip()
         if stripped.startswith("- "):
             # Remove provenance comment
             bullet = stripped[2:].split("//")[0].strip()
             if bullet:
                 bullets.append(bullet)
-        # Also handle Typst list.item
+        # Also handle Typst list.item (linear scan, no regex backtracking)
         elif "list.item[" in line:
-            mm = re.search(r'list\.item\[([^\]]+)\]', line)
-            if mm:
-                bullets.append(mm.group(1).strip())
+            li_start = line.find("list.item[")
+            li_end = line.find("]", li_start + 10)
+            if li_end != -1:
+                bullet_text = line[li_start + 10 : li_end].strip()
+                if bullet_text:
+                    bullets.append(bullet_text)
 
     if bullets:
         # Put all bullets into a single generic experience entry for MVP
@@ -105,14 +145,23 @@ def to_json(typst_source: str, template_slug: str = "jakes-resume") -> dict:
             {"role": "Role", "company": "Company", "location": "", "start": "", "end": "Present", "bullets": bullets, "source_document_id": "typst-parsed"}
         ]
 
-    # Summary: text after heading SUMMARY
-    m = re.search(r'SUMMARY.*?\n(.+?)(?:\n#heading|\Z)', typst_source, re.DOTALL)
-    if m:
-        summary = m.group(1).strip().split("//")[0].strip()
-        # Remove Typst markup
-        summary = re.sub(r'#text\[.*?\]', '', summary).strip()
-        if summary and len(summary) > 10:
-            content["summary"] = summary[:500]
+    # Summary: first non-heading line after a line containing SUMMARY (LF or CRLF safe).
+    for idx, line in enumerate(lines):
+        if "SUMMARY" in line and idx + 1 < len(lines):
+            next_line = lines[idx + 1].strip().split("//")[0].strip()
+            # Remove #text[...] segments linearly without regex backtracking.
+            while True:
+                t_start = next_line.find("#text[")
+                if t_start == -1:
+                    break
+                t_end = next_line.find("]", t_start + 6)
+                if t_end == -1:
+                    break
+                next_line = next_line[:t_start] + next_line[t_end + 1 :]
+            summary = next_line.strip()
+            if summary and len(summary) > 10:
+                content["summary"] = summary[:500]
+            break
 
     return content
 

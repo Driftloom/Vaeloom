@@ -479,7 +479,8 @@ async def test_capability(
             try:
                 validate_mcp_config(config)
             except McpConfigError as exc:
-                validation_errors = [f"Invalid MCP connector config: {exc}"]
+                logger.warning("Invalid MCP connector config for %s: %s", cap_name, exc)
+                validation_errors = ["Invalid MCP connector config"]
         elif not str(config.get("api_key") or config.get("credentials") or "").strip() and not config.get("auth_type"):
             validation_errors = [
                 "Connector config declares neither credentials nor an auth_type; nothing was contacted."
@@ -948,7 +949,8 @@ async def chat_stream(
             yield f"event: done\ndata: {json.dumps({'status': 'completed', 'result': final_summary}, default=str)}\n\n"
 
         except Exception as e:
-            yield f"event: error\ndata: {json.dumps({'message': str(e)}, default=str)}\n\n"
+            logger.exception("Agent stream execution failed: %s", type(e).__name__)
+            yield f"event: error\ndata: {json.dumps({'message': 'Agent execution failed'})}\n\n"
             yield "event: done\ndata: {}\n\n"
 
     return StreamingResponse(
@@ -1167,9 +1169,11 @@ async def execute_agent(
                     yield f"data: {json.dumps(chunk)}\n\n"
                 yield "event: done\ndata: {}\n\n"
             except ValueError as e:
-                yield f"event: error\ndata: {json.dumps({'message': str(e)})}\n\n"
+                logger.warning("Agent stream validation error: %s", e)
+                yield f"event: error\ndata: {json.dumps({'message': 'Invalid agent request'})}\n\n"
             except Exception as e:
-                yield f"event: error\ndata: {json.dumps({'message': str(e)})}\n\n"
+                logger.exception("Agent stream failed: %s", type(e).__name__)
+                yield f"event: error\ndata: {json.dumps({'message': 'Agent execution failed'})}\n\n"
 
         return StreamingResponse(
             event_stream(),

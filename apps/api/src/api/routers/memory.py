@@ -749,6 +749,7 @@ async def get_memory_history(
         }
     except Exception as e:
         # Fallback to in-memory
+        logger.warning("Failed to load DB memory history, falling back to in-memory: %s", type(e).__name__)
         from ..services.memory_versioning import get_history
 
         versions = get_history(memory_id)
@@ -756,7 +757,7 @@ async def get_memory_history(
             "memory_id": str(memory_id),
             "total": len(versions),
             "versions": [v.model_dump(mode="json") for v in versions],
-            "fallback": str(e)[:200],
+            "fallback": "in-memory history used",
         }
 
 
@@ -810,7 +811,8 @@ async def get_memory_chunks(
             ],
         }
     except Exception as e:
-        return {"memory_id": str(memory_id), "chunks": [], "total": 0, "error": str(e)[:300]}
+        logger.warning("Failed to load memory chunks: %s", type(e).__name__)
+        return {"memory_id": str(memory_id), "chunks": [], "total": 0, "error": "Failed to load memory chunks"}
 
 
 @router.post("/search", response_model=list[MemorySearchResult])

@@ -241,7 +241,7 @@ export class RealtimeClient {
         try {
           h(msg);
         } catch (e) {
-          console.error(`Error in realtime event handler for ${event}:`, e);
+          console.error('Error in realtime event handler for %s:', event, e);
         }
       });
     }

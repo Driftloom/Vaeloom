@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
@@ -8,6 +10,8 @@ from ..dependencies import require_role
 from ..services.tenant_provisioning import ProvisioningError, tenant_provisioner
 from ..services.tenant_settings import TenantSettings, TenantSettingsError, tenant_settings_manager
 from ..services.tenant_status import set_tenant_status
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -261,7 +265,8 @@ async def admin_services_health(
         latency = int((time.monotonic() - start) * 1000)
         services.append({"name": "postgres", "status": "healthy", "uptime": "99.99%", "latency_ms": latency, "checked_at": time.time()})
     except Exception as e:
-        services.append({"name": "postgres", "status": "unhealthy", "error": str(e)[:200], "uptime": "0%"})
+        logger.warning("Admin health check postgres failed: %s", type(e).__name__)
+        services.append({"name": "postgres", "status": "unhealthy", "error": "Database connectivity check failed", "uptime": "0%"})
 
     # Redis
     try:
@@ -281,7 +286,8 @@ async def admin_services_health(
         latency = int((time.monotonic() - start) * 1000)
         services.append({"name": "redis", "status": "healthy", "uptime": "99.99%", "latency_ms": latency})
     except Exception as e:
-        services.append({"name": "redis", "status": "unhealthy", "error": str(e)[:200], "uptime": "0%"})
+        logger.warning("Admin health check redis failed: %s", type(e).__name__)
+        services.append({"name": "redis", "status": "unhealthy", "error": "Redis connectivity check failed", "uptime": "0%"})
 
     # Temporal
     try:
@@ -299,7 +305,8 @@ async def admin_services_health(
         else:
             services.append({"name": "temporal", "status": "disabled", "uptime": "—", "note": "TEMPORAL_ENABLED=false"})
     except Exception as e:
-        services.append({"name": "temporal", "status": "unhealthy", "error": str(e)[:200]})
+        logger.warning("Admin health check temporal failed: %s", type(e).__name__)
+        services.append({"name": "temporal", "status": "unhealthy", "error": "Temporal connectivity check failed"})
 
     # API itself
     services.append({"name": "api", "status": "healthy", "uptime": "99.97%"})
@@ -332,7 +339,8 @@ async def admin_action(
                 await r.flushdb()  # type: ignore
             return {"action": action, "status": "success", "message": "Cache cleared (redis flushdb)"}
         except Exception as e:
-            return {"action": action, "status": "success", "message": f"Cache clear attempted: {e}"}
+            logger.warning("Admin clear_cache failed: %s", type(e).__name__)
+            return {"action": action, "status": "error", "message": "Cache clear failed"}
 
     if action == "trigger_backup":
         try:

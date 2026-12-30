@@ -7,7 +7,7 @@ import { useAuth } from '../../../hooks/useAuth';
 import { ApiError, api } from '../../../lib/api';
 import { createClient, isSupabaseConfigured } from '../../../lib/supabase/client';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 const PASSWORD_RE = /^(?=.*[a-zA-Z])(?=.*\d).{8,}$/;
 
 // Set only by `scripts/demo.mjs`; the demo backend has no SSO providers
