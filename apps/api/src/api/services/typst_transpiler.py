@@ -129,11 +129,14 @@ def to_json(typst_source: str, template_slug: str = "jakes-resume") -> dict:
             bullet = stripped[2:].split("//")[0].strip()
             if bullet:
                 bullets.append(bullet)
-        # Also handle Typst list.item
+        # Also handle Typst list.item (linear scan, no regex backtracking)
         elif "list.item[" in line:
-            mm = re.search(r"list\.item\[([^\]]+)\]", line)
-            if mm:
-                bullets.append(mm.group(1).strip())
+            li_start = line.find("list.item[")
+            li_end = line.find("]", li_start + 10)
+            if li_end != -1:
+                bullet_text = line[li_start + 10 : li_end].strip()
+                if bullet_text:
+                    bullets.append(bullet_text)
 
     if bullets:
         # Put all bullets into a single generic experience entry for MVP
