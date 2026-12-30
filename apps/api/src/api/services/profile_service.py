@@ -2388,12 +2388,10 @@ class ProfileService:
     ) -> ProfileImportSummaryResponse:
         """Fetch a LinkedIn public profile page and extract profile data."""
         import re
-
-        import httpx
-
         from urllib.parse import urljoin as _urljoin
         from urllib.parse import urlparse as _urlparse
 
+        import httpx
         from fastapi import HTTPException
 
         from ..utils.url_guard import (
@@ -2402,19 +2400,29 @@ class ProfileService:
             assert_public_http_url,
         )
 
-        _ALLOWED_LINKEDIN_HOSTS = {"www.linkedin.com", "linkedin.com"}
+        def _normalize_linkedin_url(candidate: str) -> str | None:
+            try:
+                parsed = _urlparse(candidate)
+            except ValueError:
+                return None
+            if parsed.scheme != "https" or parsed.username or parsed.password:
+                return None
+            host = (parsed.hostname or "").lower()
+            if host == "www.linkedin.com":
+                safe_host = "www.linkedin.com"
+            elif host == "linkedin.com":
+                safe_host = "linkedin.com"
+            else:
+                return None
+            # Reject non-standard ports to prevent SSRF via alternate ports.
+            if parsed.port not in (None, 443):
+                return None
+            path = parsed.path or "/"
+            query = f"?{parsed.query}" if parsed.query else ""
+            return f"https://{safe_host}{path}{query}"
 
-        def _is_allowed_linkedin_url(candidate: str) -> bool:
-            parsed = _urlparse(candidate)
-            return (
-                parsed.scheme == "https"
-                and not parsed.username
-                and not parsed.password
-                and (parsed.hostname or "").lower() in _ALLOWED_LINKEDIN_HOSTS
-            )
-
-        url = body.linkedin_url.strip()
-        if not _is_allowed_linkedin_url(url):
+        url = _normalize_linkedin_url(body.linkedin_url.strip())
+        if not url:
             raise HTTPException(status_code=422, detail="Must be a linkedin.com HTTPS URL")
 
         try:
@@ -2437,8 +2445,8 @@ class ProfileService:
                 if resp.status_code in (301, 302, 303, 307, 308):
                     loc = resp.headers.get("location", "")
                     if loc:
-                        redirect_url = _urljoin(url, loc)
-                        if _is_allowed_linkedin_url(redirect_url):
+                        redirect_url = _normalize_linkedin_url(_urljoin(url, loc))
+                        if redirect_url:
                             await assert_public_http_url(redirect_url)
                             resp = await client.get(redirect_url, headers=headers)
                 raw_text = resp.text if resp.status_code == 200 else ""

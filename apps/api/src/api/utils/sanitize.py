@@ -4,7 +4,7 @@ import re
 import urllib.parse
 from html.parser import HTMLParser
 
-_DROP_CONTENT_TAGS = frozenset({"script", "style", "iframe", "object", "embed"})
+_DROP_CONTENT_TAGS = frozenset({"script", "style", "iframe", "object"})
 _EVENT_HANDLER_RE = re.compile(r"\son\w+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
 _JAVASCRIPT_URI_RE = re.compile(r"\b(javascript|vbscript|data\s*:\s*text/html)\s*:", re.IGNORECASE)
 _WHITESPACE_RE = re.compile(r"\s{2,}")
@@ -14,7 +14,7 @@ class _TagStripper(HTMLParser):
     """Strip HTML tags and drop contents of dangerous blocks (linear-time)."""
 
     def __init__(self) -> None:
-        super().__init__(convert_charrefs=False)
+        super().__init__(convert_charrefs=True)
         self._parts: list[str] = []
         self._drop_depth = 0
 
@@ -33,15 +33,27 @@ class _TagStripper(HTMLParser):
         if self._drop_depth == 0:
             self._parts.append(data)
 
-    def get_text(self) -> str:
+    def finish(self) -> str:
+        # Preserve unfinished non-markup tails (e.g. "if x<y then z") when not
+        # inside a dropped dangerous block instead of letting close() discard them.
+        tail = self.rawdata
+        if (
+            self._drop_depth == 0
+            and tail
+            and not tail.lstrip().lower().startswith(
+                ("<script", "<style", "<iframe", "<object", "<embed", "<!--", "</", "<img", "<svg", "<body", "<link", "<meta")
+            )
+        ):
+            self._parts.append(tail)
+            self.rawdata = ""
+        self.close()
         return "".join(self._parts)
 
 
 def _strip_html(value: str) -> str:
     stripper = _TagStripper()
     stripper.feed(value)
-    stripper.close()
-    return stripper.get_text()
+    return stripper.finish()
 
 
 def _decode_evasions(value: str) -> str:

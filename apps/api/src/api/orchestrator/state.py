@@ -23,6 +23,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -384,12 +385,19 @@ async def load_or_create_state(request_id: str, workspace_id: str | None = None)
         logger.warning(f"StateStore load failed for {request_id}: {exc}")
 
     # Fallback to local file if state store returned None (reject path traversal).
-    if not request_id or "/" in request_id or "\\" in request_id or ".." in request_id:
+    if (
+        not request_id
+        or ".." in request_id
+        or not re.fullmatch(r"[A-Za-z0-9._-]+", request_id)
+    ):
         return LoopState(request_id, workspace_id=workspace_id)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    base_dir = STATE_DIR.resolve()
-    state_file = (base_dir / f"{request_id}.json").resolve()
-    if state_file.is_relative_to(base_dir) and state_file.exists():
+    base_dir = os.path.realpath(str(STATE_DIR))
+    state_path = os.path.realpath(os.path.join(base_dir, f"{request_id}.json"))
+    if not state_path.startswith(base_dir + os.sep):
+        return LoopState(request_id, workspace_id=workspace_id)
+    state_file = Path(state_path)
+    if state_file.exists():
         try:
             data = json.loads(await asyncio.to_thread(state_file.read_text))
             logger.info(f"Loaded existing state from local file for {request_id}")
