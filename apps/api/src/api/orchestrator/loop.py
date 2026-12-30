@@ -2895,10 +2895,16 @@ def _dispatch_agent(agent_type: str, agent: BaseAgent, message: str, request: Ag
         return agent.execute(profile)
 
     if agent_type == "ATSAgent" or registry_key == "ats":
-        # Case-insensitive split on "vs"/"vs." so "Resume A VS Resume B" works (FINDING-011)
-        parts = re.split(r"[ \t]+vs\.?[ \t]+", message, maxsplit=1, flags=re.IGNORECASE)
-        if len(parts) == 2:
-            return agent.score(parts[0].strip(), parts[1].strip())
+        # Case-insensitive linear split on whitespace-delimited "vs"/"vs."
+        # (supports multiline "resume\nvs\njob" without regex backtracking).
+        split_at: tuple[int, int] | None = None
+        for m in re.finditer(r"(?i)vs\.?", message):
+            start, end = m.span()
+            if start > 0 and end < len(message) and message[start - 1].isspace() and message[end].isspace():
+                split_at = (start, end)
+                break
+        if split_at is not None:
+            return agent.score(message[: split_at[0]].strip(), message[split_at[1] :].strip())
         return agent.score(message.strip(), "")
 
     if agent_type == "JobSearchAgent" or registry_key == "job_search":

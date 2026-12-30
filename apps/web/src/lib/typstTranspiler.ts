@@ -9,9 +9,27 @@
 export function toHtmlPreview(typstSource: string): string {
   // Minimal Typst-like → HTML for instant preview (no server round-trip)
   // Handles: #heading, #text, #list, // provenance, #line, #grid
-  let html = typstSource
-    // provenance comments → hidden
-    .replace(/\/\/[ \t]*provenance:.*$/gm, '')
+  // Linear line-by-line provenance stripping (handles any whitespace incl. NBSP, zero ReDoS).
+  const withoutProvenance = typstSource
+    .split('\n')
+    .map((line) => {
+      let idx = line.indexOf('//');
+      while (idx !== -1) {
+        if (
+          line
+            .slice(idx + 2)
+            .trimStart()
+            .startsWith('provenance:')
+        ) {
+          return line.slice(0, idx);
+        }
+        idx = line.indexOf('//', idx + 2);
+      }
+      return line;
+    })
+    .join('\n');
+
+  let html = withoutProvenance
     // headings
     .replace(
       /#heading\[([^\]]+)\]/g,

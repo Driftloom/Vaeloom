@@ -434,7 +434,6 @@ async def probe_mcp_endpoint(config: dict[str, Any], *, timeout_s: float = MCP_P
 # owns the rules, or reports that no validator exists. Nothing here executes the
 # capability and nothing here writes a row.
 
-_UNSUBSTITUTED_VAR_RE = re.compile(r"\$\{[^}\r\n]{0,128}\}")
 
 #: Connector types ``ConnectorExtService._validate_config`` actually has a clause
 #: for. Anything else has no validator and must be reported as such.
@@ -505,9 +504,17 @@ def _unsubstituted_vars(config: dict[str, Any]) -> list[str]:
         if not isinstance(values, dict):
             continue
         for key, value in values.items():
-            if isinstance(value, str):
-                for match in _UNSUBSTITUTED_VAR_RE.findall(value):
-                    hits.append(f"{section}.{key}={match}")
+            if not isinstance(value, str):
+                continue
+            pos = value.find("${")
+            while pos != -1:
+                end = value.find("}", pos + 2)
+                if end == -1:
+                    break
+                segment = value[pos : end + 1]
+                if "\n" not in segment and "\r" not in segment:
+                    hits.append(f"{section}.{key}={segment}")
+                pos = value.find("${", end + 1)
     return sorted(set(hits))
 
 

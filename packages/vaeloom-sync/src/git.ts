@@ -13,17 +13,33 @@ export interface GitExecResult {
 }
 
 function assertSafeGitArg(value: string, label: string): void {
-  if (!value || value.startsWith('-') || /[\0\r\n]/.test(value)) {
+  if (
+    !value ||
+    value.startsWith('-') ||
+    /[\0\r\n]/.test(value) ||
+    value.toLowerCase().startsWith('ext::')
+  ) {
     throw new Error(`Unsafe git ${label}`);
   }
 }
 
 const FORBIDDEN_GIT_OPT_RE = /^(--upload-pack|--receive-pack|--exec)(?:=|$)/i;
+const GIT_VALUE_FLAGS = new Set(['-m', '-F', '-C', '-c', '-u', '-b', '-B']);
 
 function assertSafeGitExecArgs(args: string[]): void {
-  for (const arg of args) {
-    if (FORBIDDEN_GIT_OPT_RE.test(arg) || arg.toLowerCase().startsWith('ext::')) {
-      throw new Error('Unsafe git argument');
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--') {
+      // Everything after '--' is a positional path/operand, not an option.
+      break;
+    }
+    if (GIT_VALUE_FLAGS.has(arg)) {
+      // Skip the flag's literal operand (e.g. commit message after -m).
+      i += 1;
+      continue;
+    }
+    if (FORBIDDEN_GIT_OPT_RE.test(arg)) {
+      throw new Error('Unsafe git option');
     }
   }
 }
