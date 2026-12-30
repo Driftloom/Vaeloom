@@ -35,6 +35,7 @@ from .exception_handler import denial as _denial
 # (scripts/gen_openapi.py calls app.openapi() in-process). They remain reachable
 # to a caller presenting a valid token.
 PUBLIC_PATHS = frozenset({
+    "/",
     "/health",
     "/health/ready",
     "/health/startup",

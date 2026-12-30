@@ -505,6 +505,21 @@ async def get_csrf_token():
 # (tracing) and stays.
 
 
+@app.get("/", include_in_schema=False)
+async def _service_root():
+    payload = {
+        "service": settings.service_name,
+        "status": "ok",
+        "version": settings.service_version,
+        "health": "/health",
+        "message": "Vaeloom API is running. Sign in through the web app.",
+    }
+    frontend_url = os.environ.get("FRONTEND_URL", "").strip().rstrip("/")
+    if frontend_url:
+        payload["web"] = frontend_url
+    return payload
+
+
 @app.get("/metrics", tags=["observability"])
 async def _prometheus_metrics():
     from fastapi.responses import PlainTextResponse
