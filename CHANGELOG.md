@@ -8,6 +8,59 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.2.0-rc.2] - 2026-12-30
+
+### Added
+
+- **API Root Status (PR #161):** Added unauthenticated public `GET /` status
+  endpoint (`include_in_schema=False`) returning service name, status, version,
+  `/health` link, and `web` (when `FRONTEND_URL` is configured) so opening the
+  API root no longer returns raw `401 Not authenticated`.
+
+### Fixed
+
+- **Live PostgreSQL `FORCE RLS` Fixes (PR #157):**
+  - `VAELOOM-API-3` (`GET /api/v1/auth/me`): first-time Supabase/Google OAuth
+    now provisions an isolated personal tenant via
+    `tenant_provisioner._create_personal_tenant()` (sets `app.lookup_slug`
+    before insert) and reads `Tenant` + `OnboardingState` before `db.commit()`.
+  - `VAELOOM-API-5` (`POST /api/v1/auth/signup`): validates
+    `PublicUser.model_validate(user)` before `db.commit()` instead of calling
+    `db.refresh(user)` after `is_local=true` GUCs clear.
+  - `VAELOOM-API-6` (`GET /api/v1/vault-sync/status`):
+    `_get_or_create_vault_connector()` now sets `Connector.tenant_id` from the
+    workspace owner's `User.tenant_id`.
+  - All three Sentry issues verified with 0 new events post-deploy and marked
+    resolved.
+- **Auth & Cookie Hardening (PR #157, PR #164):** Set `httpOnly: true` and
+  `secure: isHttps` on `vaeloom.accessToken` / `vaeloom.refreshToken` in
+  `auth/callback/route.ts`, routed `workspace/page.tsx` recovery through
+  `/session-expired`, and added bounded unknown-`kid` JWKS refresh (at most one
+  forced refresh per 30s cooldown) for PyJWT `2.15.1` key rotation handling.
+- **Security Baseline & Docs (PR #157):** Raised `engines.node` to `>=22.24.0`
+  in root and `apps/web/package.json` (plus helper scripts/docs) and removed
+  placeholder `security@vaeloom.dev` / PGP lines from `SECURITY.md` and
+  `docs/SUPPORT.md`.
+
+### Security
+
+- **Node Overrides (PR #162, PR #164):** Bumped `@grpc/grpc-js`
+  `1.14.5 → 1.14.6` and `minimatch` (`>=9`) `11.0.10 → 11.0.25` in both
+  `package.json` and `pnpm-workspace.yaml` to clear upstream `pnpm audit`
+  violations.
+- **Python Dependency Security Batch (PR #164):** Consolidated 14 Dependabot
+  upgrades (`pillow 13.0.0`, `pyjwt 2.15.1`, `certifi 2026.11.20`, `mcp 2.4.1`,
+  `oauthlib 4.0.1`, `dnspython 2.9.2`, OpenTelemetry API/SDK/OTLP `1.46.2` and
+  instrumentation/distro/semantic-conventions `0.67b2`, `langgraph 1.3.6`,
+  `langgraph-sdk 0.4.17`, `pyasn1 0.6.5`, `urllib3 2.8.1`, `mako 1.4.3`,
+  `fastapi 0.168.4`, `starlette 1.11.2`) and bumped
+  `lycheeverse/lychee-action@v2.0.2` (kept non-blocking with
+  `continue-on-error: true`). Reduced open Dependabot alerts from 120 to 37
+  (`apps/api/uv.lock` from 88 to 6; critical alerts from 8 to 1).
+  - **Breaking behavior note:** `mcp 2.4.1` refuses cross-origin redirects by
+    default to avoid forwarding connector credentials across origins; MCP
+    connectors should point directly at their final endpoint URL.
+
 ## [0.2.0-rc.1] - 2026-12-29
 
 ### Added
@@ -181,7 +234,9 @@ and this project adheres to
 - Documentation framework with architecture overview and API docs
 - Security tooling (Dependabot, CodeQL, Semgrep, Trivy)
 
-[unreleased]: https://github.com/Driftloom/Vaeloom/compare/v0.2.0-rc.1...HEAD
+[unreleased]: https://github.com/Driftloom/Vaeloom/compare/v0.2.0-rc.2...HEAD
+[0.2.0-rc.2]:
+  https://github.com/Driftloom/Vaeloom/compare/v0.2.0-rc.1...v0.2.0-rc.2
 [0.2.0-rc.1]: https://github.com/Driftloom/Vaeloom/releases/tag/v0.2.0-rc.1
 [0.2.0]: https://github.com/Driftloom/Vaeloom/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Driftloom/Vaeloom/releases/tag/v0.1.0
