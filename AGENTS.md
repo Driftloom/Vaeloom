@@ -563,7 +563,7 @@ packages/
   ui-kit/               Shared React UI components (@vaeloom/ui-kit)
   vaeloom-sync/         CRDT/Vault synchronization primitives (@vaeloom/vault-sync)
 archive/
-  integrations-legacy-ts/  legacy TS packages: calendar, email, github, google-drive, notion, slack (ADR-048)
+  integrations-legacy-ts/  removed (previously calendar, email, github, google-drive, notion, slack; kept in git history per ADR-048)
   connectors-legacy-ts/    legacy TS packages: graphql, rest (ADR-048)
   connectors-mcp-ts/       legacy TS MCP connector under mcp/ (ADR-036/048)
   agents/                  27 archived root agent scaffold stubs (active agents/career-agent kept at root)
