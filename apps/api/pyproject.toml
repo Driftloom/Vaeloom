@@ -9,7 +9,7 @@ description = "Vaeloom Unified API - API Gateway + AI Service"
 requires-python = ">=3.12"
 license = {text = "MIT"}
 dependencies = [
-    "fastapi==0.168.3",
+    "fastapi==0.168.4",
     "uvicorn[standard]>=0.29.0",
     # vault_sync imports yaml for note frontmatter. It resolves transitively via
     # langchain-core today, which means the whole router fails to import - and
@@ -29,7 +29,7 @@ dependencies = [
     "redis[hiredis]>=5.0.0",
     "numpy>=1.26.0",
     "tenacity>=8.3.0",
-    "pyjwt>=2.8.0",
+    "pyjwt>=2.15.0",
     "alembic>=1.13.0",
     "pymupdf>=1.24.0",
     "python-docx>=1.1.0",
@@ -51,16 +51,16 @@ dependencies = [
     "google-auth-oauthlib>=1.2.0",
     "signxml>=4.0.4",
     "croniter>=3.0.0",
-    "starlette==1.10.0",
+    "starlette==1.11.2",
     "jinja2>=3.1.0",
     "playwright>=1.45.0",
-    "mcp>=2.0.0",
+    "mcp>=2.2.0",
     "temporalio>=1.9.0",
-    "langgraph>=0.2.39",
+    "langgraph>=1.2.14",
     "langchain-core>=0.3.0",
     "openpyxl>=3.1.5",
     "python-pptx>=1.0.2",
-    "pillow>=10.3.0",
+    "pillow>=13.0.0",
     "pytesseract>=0.3.13",
     "qdrant-client>=1.19.0",
     "composio>=0.21.1",
