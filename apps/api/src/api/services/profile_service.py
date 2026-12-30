@@ -531,12 +531,18 @@ class ProfileService:
             except Exception:
                 pass
 
-            # Local filesystem fallback
-            local_path = os.path.join(os.getcwd(), "data", "avatars", f"{user_id}.{ext}")
-            if os.path.exists(local_path):
+            # Local filesystem fallback — validate UUID & containment to prevent path traversal
+            import pathlib
+
+            try:
+                safe_uid = str(uuid.UUID(str(user_id)))
+            except (ValueError, TypeError):
+                return None
+            avatars_dir = pathlib.Path(os.getcwd(), "data", "avatars").resolve()
+            local_path = (avatars_dir / f"{safe_uid}.{ext}").resolve()
+            if local_path.is_relative_to(avatars_dir) and local_path.exists():
                 try:
-                    with open(local_path, "rb") as f:
-                        return f.read(), media_type
+                    return local_path.read_bytes(), media_type
                 except Exception:
                     pass
 
@@ -1111,10 +1117,13 @@ class ProfileService:
         education = []
         links = {}
 
+        from urllib.parse import urlparse as _urlparse
+
         for word in re.findall(r"https?://[^\s]+|www\.[^\s]+", raw_text):
-            if "linkedin.com" in word:
+            host = (_urlparse(word if "://" in word else f"https://{word}").hostname or "").lower()
+            if host == "linkedin.com" or host.endswith(".linkedin.com"):
                 links["linkedin"] = word
-            elif "github.com" in word:
+            elif host == "github.com" or host.endswith(".github.com"):
                 links["github"] = word
 
         email_match = re.search(r"[\w\.-]+@[\w\.-]+\.\w+", raw_text)
@@ -2379,13 +2388,47 @@ class ProfileService:
     ) -> ProfileImportSummaryResponse:
         """Fetch a LinkedIn public profile page and extract profile data."""
         import re
+        from urllib.parse import urljoin as _urljoin
+        from urllib.parse import urlparse as _urlparse
 
         import httpx
+        from fastapi import HTTPException
 
-        url = body.linkedin_url.strip()
-        if not url.startswith("https://www.linkedin.com/"):
-            from fastapi import HTTPException
-            raise HTTPException(status_code=422, detail="Must be a linkedin.com URL")
+        from ..utils.url_guard import (
+            DnsResolutionError,
+            UrlBlockedError,
+            assert_public_http_url,
+        )
+
+        def _normalize_linkedin_url(candidate: str) -> str | None:
+            try:
+                parsed = _urlparse(candidate)
+            except ValueError:
+                return None
+            if parsed.scheme != "https" or parsed.username or parsed.password:
+                return None
+            host = (parsed.hostname or "").lower()
+            if host == "www.linkedin.com":
+                safe_host = "www.linkedin.com"
+            elif host == "linkedin.com":
+                safe_host = "linkedin.com"
+            else:
+                return None
+            # Reject non-standard ports to prevent SSRF via alternate ports.
+            if parsed.port not in (None, 443):
+                return None
+            path = parsed.path or "/"
+            query = f"?{parsed.query}" if parsed.query else ""
+            return f"https://{safe_host}{path}{query}"
+
+        url = _normalize_linkedin_url(body.linkedin_url.strip())
+        if not url:
+            raise HTTPException(status_code=422, detail="Must be a linkedin.com HTTPS URL")
+
+        try:
+            await assert_public_http_url(url)
+        except (DnsResolutionError, UrlBlockedError):
+            raise HTTPException(status_code=422, detail="LinkedIn URL blocked by SSRF policy")
 
         raw_text = ""
         try:
@@ -2398,13 +2441,14 @@ class ProfileService:
                     )
                 }
                 resp = await client.get(url, headers=headers)
-                # Zero-trust: manual redirect with host re-check (SSRF guard).
+                # Zero-trust: manual redirect with strict scheme + exact host + SSRF re-check.
                 if resp.status_code in (301, 302, 303, 307, 308):
-                    from urllib.parse import urlparse as _urlparse
-
                     loc = resp.headers.get("location", "")
-                    if loc and "linkedin.com" in _urlparse(loc if "://" in loc else f"https://{loc}").netloc.lower():
-                        resp = await client.get(loc, headers=headers)
+                    if loc:
+                        redirect_url = _normalize_linkedin_url(_urljoin(url, loc))
+                        if redirect_url:
+                            await assert_public_http_url(redirect_url)
+                            resp = await client.get(redirect_url, headers=headers)
                 raw_text = resp.text if resp.status_code == 200 else ""
         except Exception as e:
             logger.warning(f"LinkedIn fetch failed: {e}")

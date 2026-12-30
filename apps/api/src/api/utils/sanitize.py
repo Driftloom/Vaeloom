@@ -2,21 +2,66 @@ import contextlib
 import html
 import re
 import urllib.parse
+from html.parser import HTMLParser
 
-_TAG_RE = re.compile(r"<[^>]*>", re.IGNORECASE)
-_SCRIPT_BLOCK_RE = re.compile(r"<\s*script[^>]*>.*?<\s*/\s*script\s*>", re.IGNORECASE | re.DOTALL)
-_STYLE_BLOCK_RE = re.compile(r"<\s*style[^>]*>.*?<\s*/\s*style\s*>", re.IGNORECASE | re.DOTALL)
-_EVENT_HANDLER_RE = re.compile(r"\son\w+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
+_DROP_CONTENT_TAGS = frozenset({"script", "style", "iframe", "object"})
+_EVENT_HANDLER_RE = re.compile(r"\son\w+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
 _JAVASCRIPT_URI_RE = re.compile(r"\b(javascript|vbscript|data\s*:\s*text/html)\s*:", re.IGNORECASE)
 _WHITESPACE_RE = re.compile(r"\s{2,}")
+
+
+class _TagStripper(HTMLParser):
+    """Strip HTML tags and drop contents of dangerous blocks (linear-time)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._drop_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in _DROP_CONTENT_TAGS:
+            self._drop_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() in _DROP_CONTENT_TAGS and self._drop_depth > 0:
+            self._drop_depth -= 1
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        return None
+
+    def handle_data(self, data: str) -> None:
+        if self._drop_depth == 0:
+            self._parts.append(data)
+
+    def finish(self) -> str:
+        # Preserve unfinished non-markup tails (e.g. "if x<y then z") when not
+        # inside a dropped dangerous block instead of letting close() discard them.
+        tail = self.rawdata
+        if (
+            self._drop_depth == 0
+            and tail
+            and not tail.lstrip().lower().startswith(
+                ("<script", "<style", "<iframe", "<object", "<embed", "<!--", "</", "<img", "<svg", "<body", "<link", "<meta")
+            )
+        ):
+            self._parts.append(tail)
+            self.rawdata = ""
+        self.close()
+        return "".join(self._parts)
+
+
+def _strip_html(value: str) -> str:
+    stripper = _TagStripper()
+    stripper.feed(value)
+    return stripper.finish()
 
 
 def _decode_evasions(value: str) -> str:
     """Unwrap one layer of encoding evasions before stripping.
 
     Attackers hide `<script>` as %3Cscript%3E, &lt;script&gt;, \\u003cscript\\u003e,
-    or `&#x3C;script&#x3E;`. Decode repeatedly (max 3 rounds) so the strip regexes
-    below see the real payload. Runs before — never after — tag removal.
+    or `&#x3C;script&#x3E;`. Decode repeatedly (max 3 rounds) so the strip pass
+    below sees the real payload. Runs before — never after — tag removal.
     """
     decoded = value
     for _ in range(3):
@@ -35,7 +80,7 @@ def _decode_evasions(value: str) -> str:
 def sanitize_text(value: str | None) -> str:
     """Strip HTML/JS injection vectors from user-provided text.
 
-    Removes script blocks, markup tags, event-handler attributes and
+    Removes script/style blocks, markup tags, event-handler attributes and
     javascript: URIs. Applied server-side on all user-controlled free-text
     fields before persistence.
     """
@@ -43,12 +88,13 @@ def sanitize_text(value: str | None) -> str:
         return value or ""
 
     cleaned = _decode_evasions(value)
-    cleaned = _SCRIPT_BLOCK_RE.sub("", cleaned)
-    cleaned = _STYLE_BLOCK_RE.sub("", cleaned)
-    cleaned = _TAG_RE.sub("", cleaned)
-    # Second pass: tag removal can expose nested payloads (<<script>script>).
-    cleaned = _SCRIPT_BLOCK_RE.sub("", cleaned)
-    cleaned = _TAG_RE.sub("", cleaned)
+    # Bounded multi-pass HTML parser stripping eliminates nested-tag bypasses
+    # (e.g. <<script>script>) without backtracking regexes.
+    for _ in range(3):
+        stripped = _strip_html(cleaned)
+        if stripped == cleaned:
+            break
+        cleaned = stripped
     cleaned = _EVENT_HANDLER_RE.sub("", cleaned)
     cleaned = _JAVASCRIPT_URI_RE.sub("", cleaned)
     cleaned = _WHITESPACE_RE.sub(" ", cleaned)
