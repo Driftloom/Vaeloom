@@ -506,8 +506,8 @@ async def get_csrf_token():
 
 
 @app.get("/", include_in_schema=False)
-async def _service_root():
-    payload = {
+async def _service_root() -> dict[str, str]:
+    payload: dict[str, str] = {
         "service": settings.service_name,
         "status": "ok",
         "version": settings.service_version,
