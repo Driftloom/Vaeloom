@@ -22,8 +22,8 @@ overrides:
   systeminformation: 5.33.16
   zod: 4.6.7
   postcss: 8.5.35
-  'ws@>=8': 8.23.0
-  'ws@>=7 <8': 7.5.14
+  'ws@>=8': 8.23.4
+  'ws@>=7 <8': 7.5.16
   cross-spawn: 7.1.1
   effect: 3.22.1
   'minimatch@>=11': 11.0.25
@@ -42,8 +42,8 @@ overrides:
   cron-parser: 5.11.0
   es-toolkit: 1.53.1
   parse5: 8.1.1
-  'js-yaml@<4': 3.15.2
-  'js-yaml@>=4': 4.3.2
+  'js-yaml@<4': 3.15.3
+  'js-yaml@>=4': 4.3.3
   browserslist: 4.28.7
   'nanoid@<4': 3.3.18
   baseline-browser-mapping: 2.11.0
@@ -55,7 +55,10 @@ overrides:
   # include the aborted-walk advisories fixed in glob 14.0.6. glob 14 keeps
   # the CJS entry point and the glob.sync alias that test-exclude uses, so
   # force the patched major until the parents widen their ranges.
-  'glob@>=9': 14.0.6
+  # glob 14.0.6..15.0.13 are affected by advisories 1255205, 1255209, 1255212,
+  # and 1255221 (patched in 15.0.14). glob 15 keeps the CJS entry point and
+  # glob.sync alias that Jest/test-exclude consume.
+  'glob@>=9': 15.0.14
   # semver advisory (range-parsing ReDoS) patched in 7.8.6 and 6.3.2; pull the
   # vulnerable 7.7.4 (nx) and 6.3.1 (babel/eslint tooling) up to those patches.
   'semver@>=7': 7.8.6

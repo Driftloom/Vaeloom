@@ -652,5 +652,5 @@ export const SEO = {
   description:
     'Vaeloom is a memory-first personal intelligence system. Connect Gmail, GitHub, Drive, and more — it builds a knowledge graph of your work, keeps a living master resume, surfaces matched roles, and organizes your workspace. Agents suggest, you approve.',
   siteName: 'Vaeloom',
-  url: 'https://vaeloom.app',
+  url: process.env['NEXT_PUBLIC_SITE_URL'] ?? 'https://vaeloom.app',
 } as const;
