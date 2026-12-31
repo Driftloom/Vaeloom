@@ -52,7 +52,7 @@ $env:OTEL_SDK_DISABLED="true"
 
 | Gotcha                               | Rule                                                                                                                             |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE__URL` vs `DATABASE_URL`    | Prefer double-underscore `DATABASE__URL`; `DATABASE_URL` is accepted as a convenience alias. Also neutralize `VAELOOM_TARGET_URL` when running tests. |
+| `DATABASE__URL` vs `DATABASE_URL`    | Always export double-underscore `DATABASE__URL` to override `.env` — `DATABASE_URL` is a fallback alias only and will NOT override `DATABASE__URL` when both are set (per `apps/api/src/api/config.py:346`). Also neutralize `VAELOOM_TARGET_URL` when running tests. |
 | `JWT_SECRET` (not `AUTH_JWT_SECRET`) | Min 32 chars (`openssl rand -hex 32`); `validate_settings()` refuses to boot otherwise                                           |
 | CSP `connect-src`                    | `middleware.ts` + `next.config.js` must allow `http://localhost:8000` in dev, or the browser blocks API calls that work via curl |
 | CSRF                                 | `GET /csrf-token` → `X-CSRF-Token` header on mutations; `/api/v1/auth/*` exempt; missing header = 403                            |
