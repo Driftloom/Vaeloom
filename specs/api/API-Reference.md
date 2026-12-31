@@ -2,13 +2,10 @@
 
 > **Purpose:** Complete endpoint reference for the Vaeloom API, generated from
 > code truth **Status:** Complete **Owner:** Backend Team **Version:** 0.2.0
-> **Last Updated:** 2026-10-03 **Canonical source:**
-> [`./openapi.yaml`](./openapi.yaml) — **279 paths / 346 operations** in the
-> generated artefact; **284 paths / 351 operations** live from `app.openapi()`
-> (the artefact is missing 5 `/api/v1/memories/*` paths — bulk-status, bulk-tag,
-> export, import, `{memory_id}/supersede`). Regenerate via
-> `scripts/gen_openapi.py` to close that gap. Previously cited 254/315 here and
-> 241/294 in `AGENTS.md`; the two disagreed.
+> **Last Updated:** 2026-12-31 **Canonical source:**
+> [`./openapi.yaml`](./openapi.yaml) — **352 paths / 439 operations** in the
+> committed enterprise spec (`ENTERPRISE_ROUTES_ENABLED=1`); the default process
+> mounts 296 paths. Regenerate via `scripts/gen_openapi.py`.
 
 ## Base URLs
 
@@ -28,9 +25,8 @@ changing any route in `apps/api/src/api/routers/` or `apps/api/src/api/main.py`:
 
 1. Regen: `python scripts/gen_openapi.py` (sets mock env vars internally; safe
    to run offline)
-2. Verify: 284 paths / 351 operations expected from live `app.openapi()`; count
-   `^  /` path keys in `openapi.yaml` (279 as of 2026-10-03 — a regen is
-   required to reach 284)
+2. Verify: 352 paths / 439 operations expected in the committed enterprise spec
+   (`ENTERPRISE_ROUTES_ENABLED=1`; default process mounts 296 paths)
 3. Update this file: add/remove the endpoint row in the matching router table
    below and bump the counts in the header
 
@@ -419,5 +415,6 @@ All errors carry a `request_id` / `X-Request-ID` for log correlation.
 - [Connectors](./Connectors.md) — connector + MCP-bridge details
 - [Local Development](./Local-Development.md) — running the API locally
 
-> _Last verified: 2026-09-22 — 279 paths / 346 ops from `openapi.yaml`, 284 /
-> 351 live (regen `scripts/gen_openapi.py`)._
+> _Last verified: 2026-12-31 — 352 paths / 439 ops in the committed enterprise
+> spec (`openapi.yaml`, `ENTERPRISE_ROUTES_ENABLED=1`); 296 default subset
+> (regen `scripts/gen_openapi.py`)._

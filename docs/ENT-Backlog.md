@@ -31,7 +31,9 @@
 | ENT-P20 | Post-Deployment Validation                      | smoke 12/12 re-run, synthetic probes, SLO                                  | TBD   |
 | ENT-P21 | Maintenance and Continuous Improvement          | governance, backlog, quarterly review                                      | TBD   |
 
-> Pre-conditions (RED blockers): clean tree, OpenAPI regen (284 paths), single
-> migration tree, curated `scripts/`, full-suite re-run
-> (`MASTER-CHECKLIST-2026-09-15.md`). Pre-prod re-measures (EXC-P14-01..03) and
-> chaos/fuzz TODO (`docs/testing/Test-Matrix.md`) carry into ENT-P13/P14.
+> Pre-conditions (historical 2026-09-15 snapshot): clean tree, OpenAPI regen
+> (now 352 paths / 439 ops), single migration tree (now 82 revisions), curated
+> `scripts/`, full-suite re-run (`MASTER-CHECKLIST-2026-09-15.md`). Note:
+> historical ENT phase evidence now lives under `evidence/phases/ent/` and is
+> flagged for live runtime re-verification in
+> `docs/Audits/2026-11-05-feature-completeness-inventory.md`.

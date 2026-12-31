@@ -354,5 +354,5 @@ curl -X GET "https://api.Vaeloom.ai/v1/workspaces" \
 - [Backend Architecture.md](./Backend-Architecture.md)
 - [`/docs/Vaeloom-Complete-Documentation.md#132-api-structure`](../../docs/Vaeloom-Complete-Documentation.md#132-api-structure)
 
-> _Last verified: 2026-09-21 — principles unchanged; endpoint inventory lives in
-> API-Reference.md (284 paths / 351 ops live 2026-10-03)._
+> _Last verified: 2026-12-31 — principles unchanged; endpoint inventory lives in
+> API-Reference.md (352 paths / 439 ops enterprise spec; 296 default subset)._

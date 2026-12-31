@@ -1,56 +1,20 @@
 # Maintainers
 
-This file lists the current maintainers of the Vaeloom project, their areas of
-responsibility, and contact information.
+This file lists the maintainers of `Driftloom/Vaeloom` and how releases are
+managed.
 
 ## Project Maintainers
 
-| Name           | Email             | GitHub                                             | Area                                 |
-| -------------- | ----------------- | -------------------------------------------------- | ------------------------------------ |
-| Alex Chen      | alex@vaeloom.dev  | [@alexchen](https://github.com/alexchen)           | Platform Core, API Gateway           |
-| Maya Rodriguez | maya@vaeloom.dev  | [@mayarodriguez](https://github.com/mayarodriguez) | AI/ML, Knowledge Graph, Memory Store |
-| Kunal Sharma   | kunal@vaeloom.dev | [@kunalsharma](https://github.com/kunalsharma)     | Infrastructure, CI/CD, K8s           |
-| Emma Larsson   | emma@vaeloom.dev  | [@emmalarsson](https://github.com/emmalarsson)     | Frontend, UI Kit, Web App            |
-| Sam Okafor     | sam@vaeloom.dev   | [@samokafor](https://github.com/samokafor)         | Documentation, Developer Experience  |
-
-## Emeritus Maintainers
-
-No emeritus maintainers at this time.
+| Name                         | Role            | Area                                         | Contact                                                                                                   |
+| ---------------------------- | --------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Bappadala Rohith Kumar Naidu | Lead Maintainer | Architecture, API, Web, Infrastructure, Docs | [GitHub Issues](https://github.com/Driftloom/Vaeloom/issues) (security: see [SECURITY.md](./SECURITY.md)) |
 
 ## Governance
 
-### Decision Making
-
-Vaeloom uses a **Lazy Consensus** model for project decisions:
-
-- Proposed changes (features, architectural decisions, policy changes) are
-  communicated via GitHub issues or discussions.
-- A minimum **72-hour** comment period is provided for all proposals.
-- If no objections are raised within the comment period, the proposal is
-  considered accepted and may proceed.
-- Objections must be accompanied by a clear rationale and, where possible, a
-  proposed alternative.
-
-### Maintainer Responsibilities
-
-- Review and merge pull requests in their area of responsibility
-- Triage and respond to issues within 3 business days
-- Participate in release planning and execution
-- Mentor new contributors
-- Enforce the Code of Conduct
-
-### Adding and Removing Maintainers
-
-New maintainers may be added by:
-
-1. A nomination from an existing maintainer
-2. A second from another maintainer
-3. A 7-day Lazy Consensus period with no objections
-4. A majority vote if objections are raised
-
-Maintainers may step down voluntarily at any time. A maintainer may be removed
-by unanimous vote of the remaining maintainers due to sustained inactivity (no
-contributions for 6+ months) or a Code of Conduct violation.
+- Changes land on `master` via pull requests with required CI checks green.
+- Security issues must be reported through
+  [GitHub Private Vulnerability Reporting](https://github.com/Driftloom/Vaeloom/security/advisories/new),
+  never in public issues.
 
 ## Release Process
 
@@ -62,31 +26,33 @@ Vaeloom follows [Semantic Versioning 2.0.0](https://semver.org/):
 - **MINOR** — new features, backward-compatible
 - **PATCH** — bug fixes and security patches
 
-### Release Cadence
-
-- **Patch releases** — as needed (typically weekly)
-- **Minor releases** — every 4–6 weeks
-- **Major releases** — every 6–12 months, with at least 4 weeks of release
-  candidate phase
-
-### Release Approval
-
-A release requires:
-
-1. All tests passing on the `main` branch
-2. Updated `CHANGELOG.md` with the new version entry
-3. Updated version numbers in `package.json` and relevant `service.yaml` files
-4. Sign-off from at least **two maintainers** whose areas cover the changes
-5. A signed Git tag for the release commit
-6. Release notes published on GitHub with a summary of changes
+_(Note: `apps/api` is on `0.2.0`; workspace web/SDK/helper packages remain on
+`0.1.0` until a unified version bump.)_
 
 ### Release Steps
 
-1. Create a release branch: `release/v<major>.<minor>.<patch>`
-2. Finalize the changelog and bump version numbers
-3. Open a pull request from the release branch to `main`
-4. After approval, tag the merge commit: `git tag -s v<major>.<minor>.<patch>`
-5. GitHub Actions builds and publishes Docker images, npm packages, and PyPI
-   packages
-6. Publish the GitHub Release with changelog notes
-7. Announce the release on the community discussion board
+1. Ensure CI checks (`CI`, `API CI`, `Frontend CI`, `Security Scan`,
+   `Accessibility Audit`) pass on `master`. Note two path-filtered workflows:
+   - `Security Audit` skips Markdown-only pushes to `master`
+     (`.github/workflows/security-audit.yml`). Check the last applicable run on
+     `master` or trigger it manually via `gh workflow run security-audit.yml`
+     (Actions → **Security Audit** → **Run workflow**).
+   - `Docs Validation` runs only on PRs touching `specs/**`, `docs/**`,
+     `evidence/**`, `scripts/check_doc_links.py`, or `README.md` (not on pushes
+     to `master`). If a release PR does not touch those paths, run
+     `python scripts/check_doc_links.py` locally or confirm the last PR that
+     triggered it passed; if it changes `.vale.ini` or `.markdownlint.json`, run
+     `vale specs docs` and
+     `npx markdownlint-cli2 "specs/**/*.md" "docs/**/*.md"` directly to validate
+     the new config.
+2. Roll `CHANGELOG.md` from `[Unreleased]` into the release heading and align
+   version numbers across `apps/api/pyproject.toml`, `package.json` manifests,
+   `settings.service_version` in `apps/api/src/api/config.py`, `SERVICE_VERSION`
+   overrides in `docker-compose.yml`, and the committed OpenAPI spec
+   (`pnpm gen:openapi`).
+3. Open a release PR to `master` and merge once green.
+4. Tag the merge commit (e.g. `v0.2.0-rc.2` or `v0.2.0`) and push the tag.
+5. `.github/workflows/release.yml` generates an SPDX SBOM, builds and pushes
+   lowercase GHCR images (`ghcr.io/driftloom/vaeloom-api` and
+   `ghcr.io/driftloom/vaeloom-web`), attests provenance, and creates the GitHub
+   Release (automatically marking `-rc.*` / hyphenated tags as pre-releases).

@@ -62,7 +62,7 @@ graph TB
   end
 
   subgraph Persistence["Data & State"]
-    PG["PostgreSQL 16 + pgvector ✅ (Prod/CI)<br/>80 migrations · FORCE RLS (0077/0078) · HNSW vectors"]:::data
+    PG["PostgreSQL 16 + pgvector ✅ (Prod/CI)<br/>82 migrations · FORCE RLS (139 policies) · HNSW vectors"]:::data
     SQLITE["SQLite demo.db ✅ (pnpm demo local)<br/>Zero-config single-user seeded runtime"]:::data
     REDIS["Redis ⚠️ (Optional)<br/>Rate limiting / cache / token blocklist"]:::opt
   end

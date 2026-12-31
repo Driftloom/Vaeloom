@@ -17,7 +17,7 @@
 | Category                   | Directory                | Files | Owner       | Role                                                 |
 | :------------------------- | :----------------------- | :---- | :---------- | :--------------------------------------------------- |
 | **Phase Contracts**        | `specs/phase-contracts/` | 80    | Platform    | 🔒 Canonical Phase Specifications                    |
-| **API Specifications**     | `specs/api/`             | 4     | Backend     | 🔒 OpenAPI (284 paths / 351 ops) + API Reference     |
+| **API Specifications**     | `specs/api/`             | 4     | Backend     | 🔒 OpenAPI (352 paths / 439 ops) + API Reference     |
 | **Product Specifications** | `specs/product/`         | 20    | Product     | 🔒 Functional Requirements & 13 Feature Specs        |
 | **System Invariants**      | `specs/architecture/`    | 6     | Platform    | 🔒 C4 Architecture, LLD, Event Catalog               |
 | **Database Schemas**       | `specs/database/`        | 4     | Backend     | 🔒 67 Tables (Schema, Data Dict, Indexes, ERD)       |
@@ -69,9 +69,10 @@ graph LR
 **Note on stale numbers in phase docs:** Phase evidence files (`docs/phases/`)
 contain historical baselines that were accurate at the time of execution (e.g.,
 `2557` tests, `99` OpenAPI paths). These are frozen audit records and should NOT
-be modified. Current values: **4620 tests collected**, **284 OpenAPI paths / 351
-ops** (v0.2.0, regen 2026-09-21 via `scripts/gen_openapi.py`), **49 ADRs** — see
-`AGENTS.md` and `docs/backend/openapi.yaml`.
+be modified. Current values: **352 OpenAPI paths / 439 ops** (committed
+enterprise spec, `ENTERPRISE_ROUTES_ENABLED=1`; 296 default subset), **49
+ADRs**, **82 Alembic migrations**, **139 RLS policies** — see `AGENTS.md` and
+`specs/api/openapi.yaml`.
 
 ## Diagram Index
 

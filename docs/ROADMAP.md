@@ -1,63 +1,59 @@
 # Vaeloom Roadmap
 
-> **Last updated:** 2026-09-15 — **Owner:** Product + Platform Current release:
-> **0.2.0** (OpenAPI 284 paths / 351 ops live, 45 ADRs, RLS on 44 audited
-> tables). MVP track P00–P21 complete; CONT track complete through P04; ENT
-> track not started. Execution status lives in the 66-phase prompts overlay
-> (`docs/prompts/vaeloom-66-independent-end-to-end-phase-prompts/EXECUTION-STATUS.md`).
+> **Last updated:** 2026-12-31 — **Owner:** Product + Platform · Current
+> prerelease: **0.2.0-rc.2** (OpenAPI **352 paths / 439 ops** enterprise spec /
+> 296 default subset, **49 ADRs**, **82 Alembic migrations**, **139 RLS
+> policies**). Live showcase deployed at `https://vaeloom.vercel.app` (Vercel →
+> Render Free → Supabase PG16 + Upstash Redis). Phase execution status lives in
+> [`specs/phase-contracts/EXECUTION-STATUS.md`](../specs/phase-contracts/EXECUTION-STATUS.md).
 
-## Next: SOC 2 Type I
+## Next: Next Version & Showcase Polish (`v0.2.0` GA)
 
 ```mermaid
 flowchart LR
-  Cur["0.2.0 Live (MVP P00-P21, CONT P00-P04)"] --> SOC1["SOC 2 Type I"]
-  SOC1 --> ENT["ENT Track (ent-p00 to p21)"]
-  ENT --> Obs["Observability & SLO-Burn Alerts"]
-  Obs --> Mob["Mobile Audit Execution"]
-  Mob --> SOC2["SOC 2 Type II"]
+  Cur["0.2.0-rc.2 Live (82 migrations, 49 ADRs)"] --> QA["Manual Live QA & Evidence Re-verification"]
+  QA --> UI["UI Upgrade & Fresh Screenshots"]
+  UI --> GA["v0.2.0 GA + README & Social Preview"]
+  GA --> Obs["Observability & SLO-Burn Alerts"]
+  Obs --> SOC["SOC 2 Readiness"]
 ```
 
-- Freeze control narratives (access, change, backup, incident) against the
-  `0.2.0` implementation: RLS 44-table evidence, audit-log tamper detection,
-  API-key rotation records, CSRF/IP-allowlist config.
-- Close audit-owned gaps first: empty `testing/smoke|security|chaos|fuzz`
-  suites, unmeasured coverage/WCAG/perf claims (EXC-P14-01..03, P15 owns).
-- Auditor readiness review, then Type I report (design effectiveness).
+- Complete full manual QA pass on `https://vaeloom.vercel.app` (auth/OAuth,
+  onboarding, memory search & knowledge graph, resume studio/PDF compile,
+  agents, jobs/applications kanban, 0 new Sentry errors).
+- Re-verify historical `evidence/phases/ent/ent-p21/` metrics and
+  `supervisor.py` / `packages/agent-evals` against current `master` before
+  citing figures publicly.
+- Land UI upgrade, refresh `docs/screenshots/`, update `README.md` + GitHub
+  Social preview, and cut `v0.2.0` (aligning web/SDK/package versions).
 
-## Then: ENT Track Evidence (ent-p00–p21)
+## Then: Observability & Reliability
 
-- Wire ENT-track SAML (`services/saml.py`, real `signxml`) to the router or
-  formally defer; promote RBAC from DI helper to enforced middleware (F-21).
-- Execute the 22 ENT phases with gate reports, registers, and handoffs under
-  `docs/phases/ent-pXX/` per the governing phase prompts.
+- Add free keep-alive probe against `https://vaeloom.onrender.com/health` (or
+  move API off Render Free) to eliminate the ~30–50s cold-start delay.
+- Wire Grafana dashboards and alert rules to SLO-burn targets, and enable
+  continuous runtime verification beyond `/health/ready`.
+- Note: `.github/workflows/release.yml` already ships tagged GHCR images,
+  SPDX SBOM, and SLSA build-provenance attestations (`v0.2.0-rc.1`,
+  `v0.2.0-rc.2`).
+
+## Then: Mobile & Enterprise Graduation
+
+- Execute `docs/MOBILE_AUDIT.md` findings against
+  `docs/frontend/Mobile-Architecture.md` and cover mobile flows in E2E.
 - Graduate the 10 enterprise-gated routers behind `enterprise_routes_enabled`
-  with per-router evidence.
+  with per-router live runtime evidence (note: SAML is already wired with
+  `signxml` at `apps/api/src/api/routers/auth.py`).
 
-## Then: Observability Enablement
+## Then: SOC 2 Readiness
 
-- Remove the FastAPI 0.141.1 OTel shim (`.agents/findings/37`) on upgrade;
-  confirm auto-instrumentation + `/metrics` + correlation IDs end to end.
-- Turn Grafana dashboards (3 dashboards, 23 panels) and 9 alert rules into
-  SLO-burn alerts tied to the published 99.9% target.
-- Ship the pending release workflow (CI has api/frontend/docker/deploy, no
-  release job) with SBOM/SLSA L2 attestation per release.
-
-## Then: Mobile Audit Execution
-
-- Execute `docs/MOBILE_AUDIT.md` findings against the React Native architecture
-  (`docs/frontend/Mobile-Architecture.md`).
-- Cover offline cache, push-notification, and biometric-auth paths in E2E
-  (currently 60 e2e: 24 gating + 36 visual).
-- Align mobile API usage with the versioned `/api/v1/` contract and the
-  `transformKeys()` casing rule.
-
-## Then: SOC 2 Type II
-
-- Operate Type I controls for the observation window with continuous evidence
-  (audit exports, retention runs, access reviews).
-- Remediate any Type I exceptions; Type II audit (operating effectiveness).
+- Freeze control narratives (access, change, backup, incident) against the live
+  `0.2.0` implementation (139 RLS policies, audit trail, key rotation, CSRF).
+- Close remaining testing gaps (fuzz/chaos/load suites under `testing/`).
+- Conduct readiness review and observation window once real customer traffic
+  begins.
 
 ## Non-Goals (this horizon)
 
-- Rewriting frozen phase evidence (`docs/phases/`) or SHA-pinned prompts.
-- New public API versions (`/api/v2/`) before ENT evidence lands.
+- Rewriting frozen phase evidence (`evidence/phases/`) or SHA-pinned prompts.
+- New public API versions (`/api/v2/`) before `v0.2.0` GA lands.

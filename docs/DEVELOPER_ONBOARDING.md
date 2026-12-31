@@ -1,6 +1,7 @@
 # Vaeloom Developer Onboarding Guide
 
-> **Last Updated:** 2026-10-03 · Backend 0.2.0 · API spec 284 paths / 351 ops
+> **Last Updated:** 2026-12-31 · Backend 0.2.0 · API spec 352 paths / 439 ops
+> (enterprise spec; default app mounts 296 paths)
 
 Welcome to Vaeloom. This guide walks you through setting up a local development
 environment, running the stack, and understanding the architecture.
@@ -11,7 +12,7 @@ environment, running the stack, and understanding the architecture.
 | -------------- | ---------------------------------------------- | -------------------------------------------------- |
 | Node.js        | **22.24.0** (`.nvmrc`)                         | Frontend + tooling                                 |
 | pnpm           | >=9.x                                          | Package management (25 packages)                   |
-| Python         | 3.12.13 (`apps/api/.python-version`, via `uv`) | Backend                                            |
+| Python         | 3.12 (`apps/api/.python-version`, via `uv`)    | Backend                                            |
 | `uv`           | Latest                                         | Python runner + venv (do NOT use raw `pip`/`venv`) |
 | Docker Desktop | Latest                                         | PostgreSQL, Redis, MinIO (prod-like only)          |
 | Git            | Latest                                         | Version control                                    |
@@ -20,8 +21,8 @@ environment, running the stack, and understanding the architecture.
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/your-org/vaeloom.git
-cd vaeloom
+git clone https://github.com/Driftloom/Vaeloom.git
+cd Vaeloom
 
 # 2. Install Node.js dependencies (all 25 packages)
 pnpm install
@@ -36,21 +37,22 @@ uv run --project apps/api playwright install chromium
 
 ## Environment (read this — 4 gotchas)
 
-Pydantic `model_config` has **no `env_file`**: `.env` files are ignored. Export
-vars in the shell before starting anything. Nested delimiter = **double
-underscore**.
+`apps/api/src/api/config.py` calls `load_dotenv()` at import time for the root
+`.env` and `apps/api/.env` (non-overriding fallback). Export vars in the shell
+before starting anything whenever you need to override a `.env` value. Nested
+delimiter = **double underscore**.
 
 ```powershell
 $env:JWT_SECRET="test-jwt-secret-for-ci-only-32-chars-long!!"  # 32+ chars or boot refusal
 $env:ENCRYPTION_KEY="MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
-$env:DATABASE__URL="sqlite+aiosqlite:///./dev.db"              # NOT DATABASE_URL (single-_ won't bind)
+$env:DATABASE__URL="sqlite+aiosqlite:///./dev.db"              # Prefer double-underscore
 $env:LLM_API_KEY="mock-key"
 $env:OTEL_SDK_DISABLED="true"
 ```
 
 | Gotcha                               | Rule                                                                                                                             |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE__URL` vs `DATABASE_URL`    | Double underscore binds; root `.env.example` single-`_` is wrong, `apps/api/.env.example` is correct                             |
+| `DATABASE__URL` vs `DATABASE_URL`    | Always export double-underscore `DATABASE__URL` to override `.env` — `DATABASE_URL` is a fallback alias only and will NOT override `DATABASE__URL` when both are set (per `apps/api/src/api/config.py:346`). Also neutralize `VAELOOM_TARGET_URL` when running tests. |
 | `JWT_SECRET` (not `AUTH_JWT_SECRET`) | Min 32 chars (`openssl rand -hex 32`); `validate_settings()` refuses to boot otherwise                                           |
 | CSP `connect-src`                    | `middleware.ts` + `next.config.js` must allow `http://localhost:8000` in dev, or the browser blocks API calls that work via curl |
 | CSRF                                 | `GET /csrf-token` → `X-CSRF-Token` header on mutations; `/api/v1/auth/*` exempt; missing header = 403                            |
