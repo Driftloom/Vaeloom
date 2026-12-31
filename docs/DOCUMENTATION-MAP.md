@@ -69,9 +69,10 @@ graph LR
 **Note on stale numbers in phase docs:** Phase evidence files (`docs/phases/`)
 contain historical baselines that were accurate at the time of execution (e.g.,
 `2557` tests, `99` OpenAPI paths). These are frozen audit records and should NOT
-be modified. Current values: **4620 tests collected**, **284 OpenAPI paths / 351
-ops** (v0.2.0, regen 2026-09-21 via `scripts/gen_openapi.py`), **49 ADRs** — see
-`AGENTS.md` and `docs/backend/openapi.yaml`.
+be modified. Current values: **352 OpenAPI paths / 439 ops** (committed
+enterprise spec, `ENTERPRISE_ROUTES_ENABLED=1`; 296 default subset), **49
+ADRs**, **82 Alembic migrations**, **139 RLS policies** — see `AGENTS.md` and
+`specs/api/openapi.yaml`.
 
 ## Diagram Index
 

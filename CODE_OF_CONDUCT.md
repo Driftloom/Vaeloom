@@ -60,8 +60,7 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported confidentially to the repository maintainers via
-**[GitHub Private Vulnerability / Advisory Reporting](https://github.com/Driftloom/Vaeloom/security/advisories/new)**
-or by contacting the maintainers listed in [`MAINTAINERS.md`](./MAINTAINERS.md).
+**[GitHub Private Vulnerability / Advisory Reporting](https://github.com/Driftloom/Vaeloom/security/advisories/new)**.
 All reports will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

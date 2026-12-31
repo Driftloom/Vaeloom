@@ -32,7 +32,12 @@ _(Note: `apps/api` is on `0.2.0`; workspace web/SDK/helper packages remain on
 ### Release Steps
 
 1. Ensure CI checks (`CI`, `API CI`, `Frontend CI`, `Security Scan`,
-   `Security Audit`, `Docs Validation`, `Accessibility Audit`) pass on `master`.
+   `Security Audit`, `Accessibility Audit`) pass on `master`. Check
+   `Docs Validation` on the pull request — it only runs on PRs touching
+   `specs/**`, `docs/**`, `evidence/**`, `scripts/check_doc_links.py`, or
+   `README.md` (not on pushes to `master`). If a release PR does not touch those
+   paths, run `python scripts/check_doc_links.py` locally or confirm the last PR
+   that triggered it passed.
 2. Roll `CHANGELOG.md` from `[Unreleased]` into the release heading and align
    version numbers in `apps/api/pyproject.toml` / `package.json` manifests.
 3. Open a release PR to `master` and merge once green.

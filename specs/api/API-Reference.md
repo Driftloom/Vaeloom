@@ -415,5 +415,6 @@ All errors carry a `request_id` / `X-Request-ID` for log correlation.
 - [Connectors](./Connectors.md) — connector + MCP-bridge details
 - [Local Development](./Local-Development.md) — running the API locally
 
-> _Last verified: 2026-09-22 — 279 paths / 346 ops from `openapi.yaml`, 284 /
-> 351 live (regen `scripts/gen_openapi.py`)._
+> _Last verified: 2026-12-31 — 352 paths / 439 ops in the committed enterprise
+> spec (`openapi.yaml`, `ENTERPRISE_ROUTES_ENABLED=1`); 296 default subset
+> (regen `scripts/gen_openapi.py`)._

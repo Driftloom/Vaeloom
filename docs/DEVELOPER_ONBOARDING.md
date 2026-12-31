@@ -22,7 +22,7 @@ environment, running the stack, and understanding the architecture.
 ```bash
 # 1. Clone the repository
 git clone https://github.com/Driftloom/Vaeloom.git
-cd vaeloom
+cd Vaeloom
 
 # 2. Install Node.js dependencies (all 25 packages)
 pnpm install
