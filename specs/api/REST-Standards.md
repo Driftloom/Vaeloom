@@ -394,5 +394,5 @@ curl -s -o /dev/null -w "%{http_code}" -X POST "https://api.Vaeloom.ai/v1/docume
 - [API Reference.md](./API-Reference.md)
 - [Authentication.md](./Authentication.md)
 
-> _Last verified: 2026-09-22 — conventions unchanged; live endpoint inventory in
-> API-Reference.md (284 paths / 351 ops live, 2026-10-03)._
+> _Last verified: 2026-12-31 — conventions unchanged; live endpoint inventory in
+> API-Reference.md (352 paths / 439 ops enterprise spec; 296 default subset)._

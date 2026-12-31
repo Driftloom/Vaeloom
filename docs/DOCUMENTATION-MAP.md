@@ -17,7 +17,7 @@
 | Category                   | Directory                | Files | Owner       | Role                                                 |
 | :------------------------- | :----------------------- | :---- | :---------- | :--------------------------------------------------- |
 | **Phase Contracts**        | `specs/phase-contracts/` | 80    | Platform    | 🔒 Canonical Phase Specifications                    |
-| **API Specifications**     | `specs/api/`             | 4     | Backend     | 🔒 OpenAPI (284 paths / 351 ops) + API Reference     |
+| **API Specifications**     | `specs/api/`             | 4     | Backend     | 🔒 OpenAPI (352 paths / 439 ops) + API Reference     |
 | **Product Specifications** | `specs/product/`         | 20    | Product     | 🔒 Functional Requirements & 13 Feature Specs        |
 | **System Invariants**      | `specs/architecture/`    | 6     | Platform    | 🔒 C4 Architecture, LLD, Event Catalog               |
 | **Database Schemas**       | `specs/database/`        | 4     | Backend     | 🔒 67 Tables (Schema, Data Dict, Indexes, ERD)       |

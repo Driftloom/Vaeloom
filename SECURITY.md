@@ -54,67 +54,44 @@ When reporting, please include:
 
 ### Dependency Scanning
 
-All dependencies are scanned automatically via GitHub Dependabot on every
-commit. Pull requests introducing vulnerable dependencies are blocked from
-merging. Snyk integration is **planned** (not yet active) — Dependabot is
-currently the only active scanner.
+Dependencies are monitored automatically via **GitHub Dependabot** alerts and
+PRs, plus **`pnpm audit`** and **`pip-audit`** in
+`.github/workflows/security-audit.yml`. Dependabot security updates are enabled
+on this repository.
 
-### Static Application Security Testing (SAST)
+### Static Application Security Testing (SAST) & Container Scanning
 
-Every pull request is analysed with:
+Every pull request and push to `master` is analysed in
+`.github/workflows/security-scan.yml` with:
 
-- **CodeQL** — semantic code analysis for JavaScript, TypeScript, and Python
-- **Semgrep** — custom and OSS rule sets for common vulnerability patterns
-- **Trivy** — filesystem and IaC scanning for misconfigurations
+- **CodeQL (`github/codeql-action@v4`)** — semantic code analysis for
+  JavaScript, TypeScript, and Python
+- **Trivy** — filesystem and Docker image (`apps/api`, `apps/web`) vulnerability
+  scanning (`ignore-unfixed: true` for actionable patch tracking)
 
 ### Penetration Testing
 
-A full third-party penetration test is conducted **quarterly** on the latest
-release. Internal penetration tests are performed after every major feature
-release. Results are triaged and remediated before the next release.
+Automated security test suites and adversarial test modules run inside the
+repository CI. External third-party penetration testing is **not** scheduled on
+a quarterly cadence for this open-source release; reports via Private
+Vulnerability Reporting are triaged as they arrive.
 
 ### Secrets Scanning
 
-Pre-commit hooks and CI pipelines run `git secrets` and `truffleHog` to detect
-accidental commits of credentials, API keys, or tokens.
+CI runs **Gitleaks** (`.gitleaks.toml`) in both `security-scan.yml` and
+`security-audit.yml`, and GitHub Secret Scanning is enabled on the repository.
 
 ## Bug Bounty Program
 
-Vaeloom operates a **paid bug bounty program** for verified vulnerabilities.
-
-### Scope
-
-- The Vaeloom platform (API Gateway, microservices, web app)
-- SDKs and client libraries
-- Infrastructure configuration (Kubernetes, Terraform, CI/CD)
-
-### Out of Scope
-
-- Issues in third-party dependencies that are already reported upstream
-- Denial of Service attacks
-- Social engineering of Vaeloom employees or contractors
-- Physical security attacks
-- Self-XSS, UI redressing, or issues requiring man-in-the-middle
-
-### Rewards
-
-| Severity | Reward         |
-| -------- | -------------- |
-| Critical | $5,000–$10,000 |
-| High     | $2,000–$5,000  |
-| Medium   | $500–$2,000    |
-| Low      | $100–$500      |
-
-Rewards are paid in USD via bank transfer or cryptocurrency. Duplicate reports
-are not rewarded. All decisions regarding severity and reward amount are at the
-sole discretion of the Vaeloom security team.
+Vaeloom does **not** currently operate a paid bug bounty program. Responsible
+disclosures submitted through
+**[GitHub Private Vulnerability Reporting](https://github.com/Driftloom/Vaeloom/security/advisories/new)**
+are credited in the resulting security advisory (unless you request anonymity).
 
 ## Disclosure Policy
 
-- Reporters are expected to allow a **90-day** disclosure window from the date a
-  fix is released before making any information public.
-- Vaeloom will release a security advisory on GitHub and may assign a CVE for
-  confirmed vulnerabilities.
-- Reporters will be credited in the advisory unless they request anonymity.
-- Coordinated disclosure is strongly preferred. We will work with you to
-  establish a mutually agreeable disclosure timeline.
+- Please allow a **90-day** coordinated disclosure window from the date a fix is
+  released before sharing exploit details publicly.
+- Confirmed vulnerabilities receive a GitHub Security Advisory on this
+  repository once patched.
+- Reporters are credited in the advisory unless they request anonymity.

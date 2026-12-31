@@ -8,6 +8,51 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- **Docs & Mermaid Diagrams (PR #171):** Added 6 Mermaid diagrams across
+  `docs/showcase-deploy.md`, `docs/API_REFERENCE.md`,
+  `docs/DEVELOPER_ONBOARDING.md`, `docs/DEPLOYMENT_RUNBOOK.md`,
+  `docs/DISASTER_RECOVERY.md`, and `docs/ROADMAP.md`, plus 3 missing
+  subdirectory indexes (`docs/coding-guidelines/README.md`,
+  `docs/developer-experience/README.md`, `docs/frontend/README.md`).
+- **Deployment Hygiene Guidelines (PR #170):** Added monorepo build-filter,
+  auto-deploy gating, secret-sync batching, and runtime secret rotation rules to
+  `AGENTS.md`.
+
+### Changed
+
+- **Legacy Archive & Dependency Cleanup (PR #166, PR #167):** Removed
+  `archive/integrations-legacy-ts/` (history preserved in git per ADR-048),
+  resolved the remaining 6 Dependabot PRs (`@types/react ^19.3.4`,
+  `postcss ^8.5.35`, `@nestjs/core` & `@nestjs/common ^11.1.18`,
+  `@nestjs/jwt ^11.0.2`, `pytest 9.2.0`, `pytest-asyncio 1.5.0`, dev-lint,
+  dev-test), and fixed the broken archive link in `archive/README.md`. Open
+  Dependabot alerts dropped from 37 to 5 (all upstream-unpatched `orjson` ×4 and
+  `pillow ImageMath` ×1); `pnpm audit`: 0 advisories.
+
+### Security
+
+- **Critical/High CodeQL Fixes (PR #168):** Hardened `import_from_linkedin`
+  SSRF/redirect validation, `get_avatar` / `state.py` / `resume_templates.py`
+  path traversal checks, exact hostname checks in `job_board_client.py` and
+  `capabilities/page.tsx`, linear-time `HTMLParser` sanitization in
+  `sanitize.py`, git argument guards in `packages/vaeloom-sync/src/git.ts`, and
+  safe DOM creation in `testing/accessibility/report-template.html`.
+- **Docker Runner Image Hardening (PR #169):** Added `apk upgrade --no-cache`
+  and stripped `npm`/`npx`/`corepack` from `apps/web/Dockerfile` runner
+  (`trivy-docker-web`: 75 → 0 alerts); added `apt-get upgrade -y` and stripped
+  `pip`/`uv`/`uvx`/`wheel` from `apps/api/Dockerfile` runner.
+- **Remaining CodeQL Fixes & Scan Hygiene (PR #170):** Genericized leaked
+  exception details in `admin_console.py`, `agents.py`, `memory.py`, and
+  `composio_service.py` (with matching assertions in `test_agents_router.py`);
+  replaced flagged regexes with linear scanners across `typstTranspiler.ts`,
+  `typst_transpiler.py`, `loop.py`, `capabilities.py`, `executor.py`,
+  `skill_catalog_service.py`, and auth `EMAIL_RE`; fixed tainted format string
+  in `realtime-client.ts`; removed raw `DEMO_PASSWORD` stdout prints; enabled
+  Trivy `ignore-unfixed: true`; and upgraded `github/codeql-action/*` to `@v4`.
+  Total open alerts dropped from 935 to 62 (`-873`, 93.4% cleared).
+
 ## [0.2.0-rc.2] - 2026-12-30
 
 ### Added
