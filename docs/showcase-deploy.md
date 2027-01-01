@@ -136,19 +136,23 @@ flowchart LR
 
 To keep PR merges to `master` safe while batching multi-PR UI/feature work:
 
-- **Vercel (`apps/web/vercel.json`):** sets `git.deploymentEnabled.master = false`
-  so merges to `master` do **not** auto-deploy production while feature-branch
-  Preview URLs and Deploy Hooks remain active. Create a Deploy Hook targeting
-  `master` in **Vercel → Project Settings → Git → Deploy Hooks** and save it as
-  GitHub secret `VERCEL_DEPLOY_HOOK_URL`.
+- **Vercel (unconnected Hobby org repo + `apps/web/vercel.json`):** Vercel
+  Hobby projects cannot connect directly to a GitHub organization repo, so
+  `vaeloom.vercel.app` does **not** auto-deploy on `master` merges. Instead,
+  `.github/workflows/release.yml` (`deploy-vercel`) runs `vercel deploy --prod`
+  via CLI on GA tags using `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and
+  `VERCEL_PROJECT_ID` (synced from Infisical `prod /github` → GitHub Actions
+  secrets). `apps/web/vercel.json` also sets `git.deploymentEnabled.master =
+  false` as a safeguard if Git integration is ever connected later.
 - **Render:** set **Settings → Build & Deploy → Auto-Deploy** to **Off** (keep
   `apps/api/**` build filters if ever re-enabled), copy the **Deploy Hook** URL,
-  and save it as GitHub secret `RENDER_DEPLOY_HOOK_URL`.
-- **GitHub Actions (`.github/workflows/release.yml`):** `deploy-showcase` fires
-  only on non-prerelease `v*.*.*` tags (skips `*-rc.*` / `*-beta.*` and skips
-  cleanly if either secret is unset). Render receives `?ref=<GITHUB_SHA>` (or
-  `&ref=<GITHUB_SHA>` when the hook already carries `?key=...`) so the exact
-  tagged commit deploys.
+  and store it in Infisical `prod /github` as `RENDER_DEPLOY_HOOK_URL` (synced
+  to GitHub Actions secrets).
+- **GitHub Actions (`.github/workflows/release.yml`):** `deploy-vercel` and
+  `deploy-render` fire only on non-prerelease `v*.*.*` tags (skip `*-rc.*` /
+  `*-beta.*` and skip cleanly if secrets are unset). Render receives
+  `?ref=<GITHUB_SHA>` (or `&ref=<GITHUB_SHA>` when the hook already carries
+  `?key=...`) so the exact tagged commit deploys.
 
 ### Production Gotchas Learned on First Deploy
 
