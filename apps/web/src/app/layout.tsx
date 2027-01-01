@@ -144,9 +144,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       suppressHydrationWarning
     >
       <head>
+        <meta name="theme-color" content="#0d0d10" />
         {/* Pre-paint theme resolution — prevents flash of wrong theme. The
             brand default is dark; stored user choice or OS light preference
-            is applied before first paint. */}
+            is applied before first paint. Must follow the theme-color meta tag
+            so querySelector finds and updates it before hydration. */}
         <script
           nonce={nonce}
           suppressHydrationWarning
@@ -160,7 +162,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <meta name="apple-mobile-web-app-title" content="Vaeloom" />
         <meta name="format-detection" content="telephone=no" />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta name="theme-color" content="#0d0d10" />
       </head>
       <body className="antialiased h-full min-h-screen bg-background text-text">
         <ErrorTrackingBoundary>
