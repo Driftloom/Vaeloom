@@ -238,8 +238,8 @@ export function Sidebar({
     <>
       <aside
         aria-label="Sidebar navigation"
-        className={`h-full border-r border-border-subtle bg-surface flex flex-col transition-[width,transform] duration-200 select-none relative overflow-hidden ${
-          open ? 'fixed inset-y-0 left-0 z-40 w-60' : 'hidden md:flex'
+        className={`h-full border-r border-border-subtle bg-surface flex flex-col transition-[width,transform] duration-200 select-none overflow-hidden ${
+          open ? 'fixed inset-y-0 left-0 z-40 w-60 md:relative' : 'hidden md:flex md:relative'
         } ${isCol ? 'md:w-16' : 'md:w-60'}`}
       >
         {/* Brand Header */}
