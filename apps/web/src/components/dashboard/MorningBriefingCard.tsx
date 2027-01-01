@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import useSWR from 'swr';
+import { AlertTriangleIcon, CheckIcon, RefreshCwIcon } from '@vaeloom/ui-kit';
 import { request } from '@/lib/api';
 
 export interface MicroLearningNudge {
@@ -42,9 +43,8 @@ interface MorningBriefingCardProps {
 }
 
 export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
-  const [completedPriorities, setCompletedPriorities] = useState<Record<number, boolean>>({});
   const [isRunningCycle, setIsRunningCycle] = useState(false);
-  const [cycleSuccessMessage, setCycleSuccessMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const endpoint = workspaceId ? `/cognition/briefing/today?workspace_id=${workspaceId}` : null;
 
@@ -58,26 +58,19 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
     dedupingInterval: 60000,
   });
 
-  const togglePriority = (idx: number) => {
-    setCompletedPriorities((prev) => ({
-      ...prev,
-      [idx]: !prev[idx],
-    }));
-  };
-
   const handleRunCycle = async () => {
     try {
       setIsRunningCycle(true);
-      setCycleSuccessMessage(null);
+      setFeedback(null);
       await request('/cognition/overnight/run', {
         method: 'POST',
         body: JSON.stringify({ workspace_id: workspaceId }),
       });
       await mutate();
-      setCycleSuccessMessage('Overnight cognition cycle completed & refreshed!');
-      setTimeout(() => setCycleSuccessMessage(null), 4000);
-    } catch (err) {
-      console.error('Failed to run overnight cycle:', err);
+      setFeedback({ kind: 'ok', text: 'Briefing updated.' });
+      window.setTimeout(() => setFeedback(null), 4000);
+    } catch {
+      setFeedback({ kind: 'error', text: 'Could not refresh briefing. Please try again.' });
     } finally {
       setIsRunningCycle(false);
     }
@@ -85,11 +78,14 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
 
   if (isLoading) {
     return (
-      <div className="rounded-xl border border-border bg-surface/50 p-6 backdrop-blur-sm animate-pulse">
-        <div className="h-6 w-48 bg-surface-300 rounded mb-4" />
-        <div className="h-20 bg-surface-200 rounded-xl mb-4 animate-pulse" />
-        <div className="h-12 bg-surface-200 rounded-xl animate-pulse" />
-      </div>
+      <section
+        aria-label="Today's briefing loading"
+        className="rounded-xl border border-border bg-surface p-5 space-y-3"
+      >
+        <div className="h-4 w-40 rounded bg-surface-200 animate-pulse" />
+        <div className="h-3 w-full max-w-md rounded bg-surface-200 animate-pulse" />
+        <div className="h-3 w-full max-w-sm rounded bg-surface-200 animate-pulse" />
+      </section>
     );
   }
 
@@ -101,200 +97,201 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
     !briefing.briefingDate
   ) {
     return (
-      <div className="rounded-xl border border-dashed border-border bg-surface/50 p-6 text-center">
-        <div className="text-sm font-medium text-text-secondary mb-3">
-          No Morning Briefing compiled yet for today.
+      <section
+        aria-label="Today's briefing"
+        className="rounded-xl border border-border bg-surface px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div>
+          <h2 className="text-sm font-semibold text-text">Today&apos;s briefing</h2>
+          <p className="text-xs text-text-muted mt-0.5">
+            {error
+              ? 'Could not load today’s briefing right now.'
+              : 'No briefing has been compiled for today yet.'}
+          </p>
+          {feedback?.kind === 'error' && (
+            <p role="alert" className="text-xs text-error-fg mt-1">
+              {feedback.text}
+            </p>
+          )}
         </div>
         <button
+          type="button"
           onClick={handleRunCycle}
           disabled={isRunningCycle}
-          className="btn-primary inline-flex items-center gap-2"
+          className="btn-secondary btn-sm shrink-0 gap-1.5"
         >
-          {isRunningCycle ? 'Synthesizing...' : '⚡ Trigger Cognition Cycle'}
+          <RefreshCwIcon size={14} className={isRunningCycle ? 'animate-spin' : ''} />
+          {isRunningCycle ? 'Refreshing…' : 'Generate briefing'}
         </button>
-      </div>
+      </section>
     );
   }
 
   const topPriorities = Array.isArray(briefing.topPriorities) ? briefing.topPriorities : [];
   const alignmentPct = Math.round((briefing.realityGap?.alignmentScore ?? 1.0) * 100);
-  const isHealthy = alignmentPct >= 75;
-  const isModerate = alignmentPct >= 50 && alignmentPct < 75;
+  const statusTone = alignmentPct >= 75 ? 'aligned' : alignmentPct >= 50 ? 'moderate' : 'attention';
 
   return (
-    <div className="rounded-xl border border-border bg-surface p-6 shadow-card">
+    <section
+      aria-label="Today's briefing"
+      className="rounded-xl border border-border bg-surface p-5 shadow-card"
+    >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-border">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="flex h-2.5 w-2.5 rounded-full bg-success animate-pulse" />
-            <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-              Vaeloom Morning Briefing
-            </span>
-            <span className="text-xs text-text-muted">·</span>
-            <span className="text-xs text-text-muted">{briefing.briefingDate}</span>
+      <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-border-subtle">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-text">Today&apos;s briefing</h2>
+            <span className="text-xs text-text-dim tabular-nums">{briefing.briefingDate}</span>
           </div>
-          <h2 className="text-lg font-display font-medium text-text mt-1">
-            Focus Architecture & Cognition Digest
-          </h2>
+          <p className="text-xs text-text-muted mt-0.5">
+            Summary of open priorities and recent follow-through.
+          </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          {cycleSuccessMessage && (
-            <span className="text-xs text-success font-medium">{cycleSuccessMessage}</span>
+        <div className="flex items-center gap-2.5 shrink-0">
+          {feedback && (
+            <span
+              role={feedback.kind === 'error' ? 'alert' : 'status'}
+              className={`text-xs ${
+                feedback.kind === 'error' ? 'text-error-fg' : 'text-success-fg'
+              }`}
+            >
+              {feedback.text}
+            </span>
           )}
           <button
+            type="button"
             onClick={handleRunCycle}
             disabled={isRunningCycle}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-border bg-surface-100 text-text hover:bg-surface-200 transition disabled:opacity-50"
-            title="Runs the 02:00 AM background cognition cycle on-demand"
+            className="btn-secondary btn-sm gap-1.5"
           >
-            {isRunningCycle ? <span className="animate-spin text-xs">⟳</span> : <span>⚡</span>}
-            {isRunningCycle ? 'Synthesizing...' : 'Run Cognition Cycle'}
+            <RefreshCwIcon size={14} className={isRunningCycle ? 'animate-spin' : ''} />
+            {isRunningCycle ? 'Refreshing…' : 'Refresh briefing'}
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-5">
-        {/* Left Column: 3 Top Priorities */}
-        <div className="lg:col-span-2 space-y-4">
+      {/* Flattened two-column layout — hairline divider instead of nested cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4">
+        <div className="lg:col-span-2 space-y-5">
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                Top Priorities Today
-              </span>
-              <span className="text-xs text-primary font-medium">
-                {Object.values(completedPriorities).filter(Boolean).length} of{' '}
-                {topPriorities.length} checked
-              </span>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <h3 className="text-xs font-medium text-text-muted">Priorities</h3>
+              <span className="text-xs text-text-dim">Read-only summary</span>
             </div>
-
-            <div className="space-y-2">
-              {topPriorities.map((priority, idx) => {
-                const checked = !!completedPriorities[idx];
-                return (
-                  <label
-                    key={idx}
-                    className={`flex items-start gap-3 p-3 rounded-lg border transition-all cursor-pointer ${
-                      checked
-                        ? 'bg-surface-50 border-border text-text-muted line-through'
-                        : 'bg-surface-100 border-border hover:border-border-strong text-text shadow-xs'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => togglePriority(idx)}
-                      className="mt-0.5 h-4 w-4 rounded border-border text-primary focus:ring-accent"
-                    />
-                    <span className="text-sm font-medium leading-snug">{priority}</span>
-                  </label>
-                );
-              })}
-            </div>
+            {topPriorities.length === 0 ? (
+              <p className="text-xs text-text-muted">No priorities captured for today.</p>
+            ) : (
+              <ul className="divide-y divide-border-subtle border-y border-border-subtle">
+                {topPriorities.map((priority, idx) => (
+                  <li key={idx} className="flex items-start gap-2.5 py-2.5 text-sm text-text">
+                    <span className="font-mono text-xs text-text-dim tabular-nums mt-0.5 shrink-0">
+                      {String(idx + 1).padStart(2, '0')}
+                    </span>
+                    <span className="leading-snug">{priority}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
-          {/* Micro-Learning 30-Second Nudge */}
           {briefing.microLearning && (
-            <div className="rounded-xl border border-warning/30 bg-warning/10 p-4">
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-warning text-sm">💡</span>
-                  <span className="text-xs font-semibold uppercase tracking-wider text-warning">
-                    30-Second Micro-Learning Nudge
-                  </span>
-                </div>
-                <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-warning/20 text-warning">
+            <div className="border-l-2 border-domain-ops pl-3.5 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+                <span className="font-medium">Daily note</span>
+                <span className="tabular-nums text-text-dim">
                   {briefing.microLearning.estimatedReadSeconds}s read
                 </span>
               </div>
-              <h4 className="text-sm font-semibold text-text mb-1">
-                {briefing.microLearning.title}
-              </h4>
-              <p className="text-xs text-text-secondary mb-2 leading-relaxed">
+              <h3 className="text-sm font-medium text-text">{briefing.microLearning.title}</h3>
+              <p className="text-xs text-text-secondary leading-relaxed">
                 {briefing.microLearning.concept}
               </p>
-              <div className="text-xs font-medium text-warning bg-warning/15 p-2 rounded-lg border border-warning/30">
-                <span className="font-bold">Takeaway:</span>{' '}
-                {briefing.microLearning.actionableTakeaway}
-              </div>
+              {briefing.microLearning.actionableTakeaway && (
+                <p className="text-xs text-text pt-0.5">
+                  <span className="font-medium text-text-muted">Takeaway: </span>
+                  {briefing.microLearning.actionableTakeaway}
+                </p>
+              )}
             </div>
           )}
         </div>
 
-        {/* Right Column: Reality Gap Diagnostic & Friction */}
-        <div className="space-y-4">
-          {/* Reality Gap Score Meter */}
-          <div className="rounded-xl border border-border bg-surface-100 p-4 shadow-xs">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                Reality Gap (Intent vs Action)
-              </span>
+        <div className="space-y-4 lg:border-l lg:border-border-subtle lg:pl-6">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-medium text-text-muted">Follow-through</h3>
               <span
-                className={`text-2xs font-bold px-2 py-0.5 rounded-full uppercase ${
-                  isHealthy
-                    ? 'bg-success/20 text-success'
-                    : isModerate
-                      ? 'bg-warning/20 text-warning'
-                      : 'bg-red-700 text-white'
+                className={`text-xs font-medium px-2 py-0.5 rounded-md border ${
+                  statusTone === 'aligned'
+                    ? 'bg-success/10 text-success-fg border-success/25'
+                    : statusTone === 'moderate'
+                      ? 'bg-warning/10 text-warning-fg border-warning/25'
+                      : 'bg-error/10 text-error-fg border-error/25'
                 }`}
               >
-                {isHealthy ? 'Aligned' : isModerate ? 'Calibration Needed' : 'Drift Alert'}
+                {statusTone === 'aligned'
+                  ? 'On track'
+                  : statusTone === 'moderate'
+                    ? 'Needs review'
+                    : 'Needs attention'}
               </span>
             </div>
 
-            <div className="flex items-baseline gap-2 mb-2">
-              <span className="text-2xl font-display font-semibold text-text">{alignmentPct}%</span>
-              <span className="text-xs text-text-muted">Execution Follow-Through</span>
+            <div className="flex items-baseline gap-2">
+              <span className="text-2xl font-sans font-semibold text-text tabular-nums tracking-tight">
+                {alignmentPct}%
+              </span>
+              <span className="text-xs text-text-muted">commitments completed</span>
             </div>
 
-            {/* Progress Bar */}
-            <div className="w-full bg-surface-200 h-2 rounded-full overflow-hidden mb-3">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-200">
               <div
-                className={`h-full rounded-full transition-all duration-500 ${
-                  isHealthy ? 'bg-success' : isModerate ? 'bg-warning' : 'bg-error'
+                className={`h-full origin-left rounded-full transition-transform duration-300 ${
+                  statusTone === 'aligned'
+                    ? 'bg-success'
+                    : statusTone === 'moderate'
+                      ? 'bg-warning'
+                      : 'bg-error'
                 }`}
-                style={{ width: `${alignmentPct}%` }}
+                style={{ transform: `scaleX(${Math.max(0, Math.min(1, alignmentPct / 100))})` }}
               />
             </div>
 
-            <p className="text-xs text-text-secondary leading-relaxed mb-3">
-              {briefing.realityGap?.frictionRecommendation}
-            </p>
+            {briefing.realityGap?.frictionRecommendation && (
+              <p className="text-xs text-text-secondary leading-relaxed">
+                {briefing.realityGap.frictionRecommendation}
+              </p>
+            )}
 
             {(briefing.realityGap?.totalCommitments ?? 0) > 0 && (
-              <div className="text-xs text-text-muted border-t border-border pt-2">
-                Fulfilled {briefing.realityGap?.fulfilledCount ?? 0} of{' '}
-                {briefing.realityGap?.totalCommitments} stated commitments
-              </div>
+              <p className="text-xs text-text-dim tabular-nums">
+                Completed {briefing.realityGap?.fulfilledCount ?? 0} of{' '}
+                {briefing.realityGap?.totalCommitments} commitments
+              </p>
             )}
           </div>
 
-          {/* Friction & Bottlenecks */}
           {((briefing.openFriction?.length ?? 0) > 0 ||
             (briefing.resolvedFriction?.length ?? 0) > 0) && (
-            <div className="rounded-xl border border-border bg-surface-100 p-4 shadow-xs">
-              <span className="text-xs font-semibold uppercase tracking-wider text-text-muted block mb-2">
-                Friction Points & Conquered Blockers
-              </span>
-              <div className="space-y-1.5">
-                {briefing.resolvedFriction?.slice(0, 2).map((res, idx) => (
-                  <div key={idx} className="flex items-center gap-1.5 text-xs text-success">
-                    <span>✓</span>
-                    <span className="truncate">{res}</span>
-                  </div>
-                ))}
-                {briefing.openFriction?.slice(0, 2).map((fric, idx) => (
-                  <div key={idx} className="flex items-center gap-1.5 text-xs text-warning">
-                    <span>⚠</span>
-                    <span className="truncate">{fric}</span>
-                  </div>
-                ))}
-              </div>
+            <div className="pt-3 border-t border-border-subtle space-y-1.5">
+              <h3 className="text-xs font-medium text-text-muted">Blockers</h3>
+              {briefing.resolvedFriction?.slice(0, 2).map((res, idx) => (
+                <p key={`r-${idx}`} className="flex items-center gap-1.5 text-xs text-success-fg">
+                  <CheckIcon size={12} className="shrink-0" />
+                  <span className="truncate">{res}</span>
+                </p>
+              ))}
+              {briefing.openFriction?.slice(0, 2).map((fric, idx) => (
+                <p key={`o-${idx}`} className="flex items-center gap-1.5 text-xs text-warning-fg">
+                  <AlertTriangleIcon size={12} className="shrink-0" />
+                  <span className="truncate">{fric}</span>
+                </p>
+              ))}
             </div>
           )}
         </div>
       </div>
-    </div>
+    </section>
   );
 }

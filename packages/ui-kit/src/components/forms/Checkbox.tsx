@@ -64,7 +64,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
                   ? 'bg-action border-transparent text-action-fg'
                   : error
                     ? 'bg-surface border-error'
-                    : 'bg-surface border-border-subtle hover:border-border-strong'
+                    : 'bg-surface border-border-control hover:border-text-muted'
               }`}
             >
               {props.checked && !indeterminate && <CheckIcon size={12} strokeWidth={3} />}

@@ -140,7 +140,7 @@ export default function SkillsShowcase({
               <span>{cat}</span>
               <span
                 className={`text-2xs px-1.5 py-0.2 rounded-full ${
-                  selected ? 'bg-black/20 text-action-fg' : 'bg-surface-hover text-text-dim'
+                  selected ? 'bg-action-fg/15 text-action-fg' : 'bg-surface-hover text-text-dim'
                 }`}
               >
                 {count}

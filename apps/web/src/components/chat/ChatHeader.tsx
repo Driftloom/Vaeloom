@@ -98,7 +98,7 @@ export function ChatHeader({
           className={`inline-flex min-w-[4.25rem] max-w-[8rem] sm:max-w-[12rem] items-center gap-1.5 truncate rounded-full border px-2.5 py-0.5 text-xs font-medium transition-all ${
             isAuto
               ? 'border-border/60 bg-surface-100 text-text-dim'
-              : 'border-action/60 bg-action/15 text-action-fg'
+              : 'border-action/60 bg-action/15 text-text'
           }`}
           title={`Active Agent: ${isAuto ? 'Auto' : agentName}`}
         >

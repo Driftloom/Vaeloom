@@ -148,8 +148,8 @@ function SidebarNavLink({ link, current, collapsed }: SidebarNavLinkProps) {
         title={collapsed ? link.name : undefined}
         aria-label={collapsed ? link.name : undefined}
         aria-current={current ? 'page' : undefined}
-        className={`relative flex items-center rounded-md transition-colors text-[13px] leading-5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface ${
-          collapsed ? 'p-2 justify-center' : 'gap-2.5 px-2.5 py-1.5'
+        className={`relative flex items-center rounded-md transition-colors text-[13px] leading-[18px] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface ${
+          collapsed ? 'p-2 justify-center' : 'gap-2.5 px-2.5 py-1'
         } ${
           current
             ? 'bg-surface-hover text-text font-medium'
@@ -172,7 +172,10 @@ function SidebarNavLink({ link, current, collapsed }: SidebarNavLinkProps) {
           <>
             <span className="truncate">{link.name}</span>
             {link.dataMode === 'preview' && (
-              <span aria-hidden="true" className="ml-auto text-xs text-warning/90 shrink-0">
+              <span
+                aria-hidden="true"
+                className="ml-auto text-[11px] font-normal text-text-dim shrink-0"
+              >
                 Preview
               </span>
             )}
@@ -359,13 +362,13 @@ export function Sidebar({
 
         {/* Navigation Groups */}
         <nav
-          className="relative flex-1 min-h-0 overflow-y-auto overscroll-y-contain py-2.5 px-2 space-y-3.5"
+          className="relative flex-1 min-h-0 overflow-y-auto overscroll-y-contain py-2 px-2 space-y-2.5"
           aria-label="Workspace navigation"
         >
           {groups.map((group, gIdx) => (
             <div key={`group-${group.label || gIdx}`}>
               {!isCol ? (
-                <p className="px-2.5 pb-1 text-xs font-medium text-text-dim flex items-center gap-1.5">
+                <p className="px-2.5 pb-0.5 text-[11px] font-medium text-text-dim flex items-center gap-1.5">
                   <span>{group.label}</span>
                   {group.enterprise && (
                     <span className="text-xs font-normal text-text-dim">gated</span>

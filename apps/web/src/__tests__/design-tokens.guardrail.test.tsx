@@ -177,14 +177,14 @@ describe('apps/web repo-wide anti-slop ratchet', () => {
   const webFiles = walkAll(SRC);
 
   /**
-   * Monotonic debt ceilings measured on SP-00 baseline (`apps/web/src` non-test
-   * TS/TSX). Lower each number as SP-01..SP-21 clean pages; never raise them.
+   * Monotonic debt ceilings lowered as SP-01..SP-21 clean pages; never raise them.
+   * Updated on SP-06 Monochrome Studio + Dashboard pass.
    */
   const CEILINGS = {
     hex: 168,
-    transitionAll: 73,
-    rawPalette: 419,
-    emoji: 130,
+    transitionAll: 62,
+    rawPalette: 416,
+    emoji: 122,
   };
 
   it('scans the full non-test apps/web source tree', () => {
@@ -213,5 +213,24 @@ describe('apps/web repo-wide anti-slop ratchet', () => {
     expect(counts.transitionAll).toBeLessThanOrEqual(CEILINGS.transitionAll);
     expect(counts.rawPalette).toBeLessThanOrEqual(CEILINGS.rawPalette);
     expect(counts.emoji).toBeLessThanOrEqual(CEILINGS.emoji);
+  });
+
+  it('prevents contrast-breaking action token pairings under Monochrome Studio', () => {
+    const uiKitFiles = walkAll(join(REPO, 'packages', 'ui-kit', 'src'));
+    const allFiles = [...webFiles, ...uiKitFiles];
+    // Translucent bg-action/NN uses --surface underneath, so --action-fg (dark ink in dark/HC) is unreadable.
+    const translucentActionFg =
+      /(?<!hover:)bg-action\/\d+\b[^"'`\n]*(?<!hover:)text-action-fg\b|(?<!hover:)text-action-fg\b[^"'`\n]*(?<!hover:)bg-action\/\d+\b/g;
+    // Hardcoded black tint with --action-fg breaks contrast on light-ink --action backgrounds.
+    const blackTintWithActionFg =
+      /\bbg-black\/\d+\b[^"'`\n]*\btext-action-fg\b|\btext-action-fg\b[^"'`\n]*\bbg-black\/\d+\b/g;
+    // Hardcoded white text/border on black tint inside active bg-action pill (e.g. ConnectorsHeader regression).
+    const connectorsHeader = read(
+      join(SRC, 'components', 'capabilities', 'connectors', 'ConnectorsHeader.tsx'),
+    );
+
+    expect(findOffenders(allFiles, translucentActionFg)).toEqual([]);
+    expect(findOffenders(allFiles, blackTintWithActionFg)).toEqual([]);
+    expect(connectorsHeader).not.toMatch(/bg-black\/30\s+text-white|border-white\/20/);
   });
 });

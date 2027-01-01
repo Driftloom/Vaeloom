@@ -87,7 +87,7 @@ export function ConnectorsHeader({
                   <span
                     className={`px-1.5 py-0.2 rounded-full text-2xs font-mono border ${
                       activeSubTab === tab.id
-                        ? 'bg-black/30 text-white border-white/20'
+                        ? 'bg-action-fg/15 text-action-fg border-action-fg/20'
                         : tab.id === 'yours'
                           ? 'bg-success/15 text-success border-success/30'
                           : 'bg-surface-elevated text-text-secondary border-border'

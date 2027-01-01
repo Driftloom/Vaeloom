@@ -133,12 +133,13 @@ const config: Config = {
           DEFAULT: rgb('var(--border)'),
           subtle: rgb('var(--border-subtle)'),
           strong: rgb('var(--border-strong)'),
+          control: rgb('var(--border-control)'),
           focus: rgb('var(--accent)'),
           // Interactive edge hover (cards, inputs, list rows). Reuses
           // --border-strong so hover never invents an off-scale colour.
           hover: rgb('var(--border-strong)'),
         },
-        'focus-ring': 'var(--color-focus-ring, #818cf8)',
+        'focus-ring': 'var(--color-focus-ring, #e4e4ea)',
         // Semantic status — designed per theme for WCAG AA on real surfaces.
         success: {
           DEFAULT: rgb('var(--success)'),
