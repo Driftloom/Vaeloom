@@ -80,42 +80,42 @@
   --text: 242 242 245;          /* #F2F2F5 */
   --text-secondary: 184 186 199;/* #B8BAC7 */
   --text-muted: 146 149 164;    /* #9295A4 >= 5.5:1 on surfaces */
-  --text-dim: 130 133 148;      /* #828594 >= 4.7:1 on surface-100 */
+  --text-dim: 132 135 148;      /* #848794 >= 4.6:1 on surface-200 */
   --text-200: 228 230 238;
   --text-300: 204 206 218;
   --text-400: 184 186 199;
   --text-500: 158 161 176;
-  --text-600: 130 133 148;
+  --text-600: 132 135 148;
 
-  /* Borders */
+  /* Borders — decorative hairlines vs >= 3:1 interactive control border */
   --border: 42 42 50;           /* #2A2A32 */
   --border-subtle: 32 32 38;
   --border-strong: 64 64 76;
+  --border-control: 100 102 114;/* #646672 >= 3.16:1 on surface-100 */
 
-  /* Primary = link/brand text color (AA/AAA on carbon).
-     Action = solid button background (refined cobalt-indigo, white label). */
-  --primary: 155 170 245;       /* #9BAAF5 >= 8.0:1 on #0D0D10 */
-  --primary-fg: 13 13 16;       /* #0D0D10 >= 8.0:1 on #9BAAF5 */
-  --primary-300: 170 182 248;
-  --primary-400: 136 148 238;
-  --primary-700: 64 73 176;
-  --action: 76 86 201;          /* #4C56C9 >= 6.0:1 with white */
-  --action-hover: 64 73 176;    /* #4049B0 */
-  --action-active: 53 61 150;   /* #353D96 */
-  --action-fg: 255 255 255;
+  /* Monochrome Studio ink: crisp light primary buttons/links on dark carbon. */
+  --primary: 228 228 234;       /* #E4E4EA >= 15.3:1 on #0D0D10 */
+  --primary-fg: 13 13 16;       /* #0D0D10 */
+  --primary-300: 242 242 245;
+  --primary-400: 200 200 210;
+  --primary-700: 74 74 86;
+  --action: 242 242 245;        /* #F2F2F5 >= 17.3:1 with #0D0D10 ink */
+  --action-hover: 226 226 232;  /* #E2E2E8 */
+  --action-active: 208 208 216; /* #D0D0D8 */
+  --action-fg: 13 13 16;
   /* Resting fill for a Switch knob sitting on the unchecked --border-subtle
      track. Needs the opposite of the canvas, so it is light here and dark in
      light/high-contrast below. The checked knob uses --action-fg instead. */
   --switch-knob: 255 255 255;
 
-  /* Accent — deepened so white --accent-fg clears WCAG AA (>= 4.5:1) */
-  --accent: 84 94 204;          /* #545ECC >= 5.3:1 with white */
-  --accent-fg: 255 255 255;
-  --accent-300: 155 170 245;
-  --accent-400: 120 132 232;
-  --accent-hover: 100 112 218;
-  --accent-active: 68 78 184;
-  --color-focus-ring: #9baaf5;
+  /* Accent — calm platinum monochrome so UI never drifts into indigo spam */
+  --accent: 228 228 234;        /* #E4E4EA >= 15.3:1 with #0D0D10 */
+  --accent-fg: 13 13 16;
+  --accent-300: 242 242 245;
+  --accent-400: 200 200 210;
+  --accent-hover: 212 212 220;
+  --accent-active: 184 184 196;
+  --color-focus-ring: #e4e4ea;
   --color-focus-ring-offset: #141418;
 
   /* Semantic status (dark-tuned hues, AA on carbon and /10 tints).
@@ -153,15 +153,15 @@
   --ai-blocked-muted: 252 165 165;
   --ai-blocked-fg: 252 165 165;
 
-  /* ── Layer 2: Domain accent tokens (quiet identity per module) ──────────── */
-  --domain-ops: 229 169 60;          /* Dashboard, Approvals, Schedule */
-  --domain-chat: 136 148 238;        /* Chat */
-  --domain-agents: 167 139 250;      /* Agents & Autonomy */
-  --domain-tools: 94 202 218;        /* Tools, MCP, Connectors, Email */
-  --domain-memory: 94 196 154;       /* Memory & Knowledge Graph */
-  --domain-docs: 112 164 224;        /* Documents & Storage */
-  --domain-career: 224 142 106;      /* Resume, Jobs, Applications, Career */
-  --domain-system: 148 156 174;      /* Search, History, Settings, Enterprise */
+  /* ── Layer 2: Domain accent tokens (decoupled from success/warning/error) ─ */
+  --domain-ops: 141 162 214;         /* Dashboard, Approvals, Schedule (slate-indigo) */
+  --domain-chat: 122 184 232;        /* Chat (cerulean sky) */
+  --domain-agents: 183 156 232;      /* Agents & Autonomy (soft lavender) */
+  --domain-tools: 104 194 204;       /* Tools, MCP, Connectors, Email (muted teal) */
+  --domain-memory: 132 198 136;      /* Memory & Knowledge Graph (muted moss) */
+  --domain-docs: 142 169 201;        /* Documents & Storage (steel slate) */
+  --domain-career: 223 146 112;      /* Resume, Jobs, Applications, Career (terracotta) */
+  --domain-system: 159 164 178;      /* Search, History, Settings, Enterprise (pewter) */
 
   /* Scrim / overlay */
   --overlay: 0 0 0;
@@ -201,7 +201,7 @@
   --text: 24 24 27;             /* #18181B — carbon ink */
   --text-secondary: 72 74 82;   /* #484A52 */
   --text-muted: 94 97 108;      /* #5E616C >= 5.6:1 */
-  --text-dim: 102 106 118;      /* #666A76 >= 4.9:1 */
+  --text-dim: 100 104 116;      /* #646874 >= 4.68:1 on surface-200 */
   --text-200: 54 56 64;
   --text-300: 72 74 82;
   --text-400: 94 97 108;
@@ -211,25 +211,26 @@
   --border: 228 228 232;        /* #E4E4E8 */
   --border-subtle: 237 237 240;
   --border-strong: 196 196 204;
+  --border-control: 138 140 150;/* #8A8C96 >= 3.02:1 on surface-100 */
 
-  --primary: 55 62 152;         /* #373E98 >= 8.0:1 on white */
+  --primary: 24 24 27;          /* #18181B — carbon ink */
   --primary-fg: 255 255 255;
-  --primary-300: 76 86 201;
-  --primary-400: 67 76 178;
-  --primary-700: 45 51 128;
-  --action: 67 76 178;          /* #434CB2 >= 7.1:1 with white */
-  --action-hover: 55 62 152;
-  --action-active: 45 51 128;
+  --primary-300: 63 63 70;
+  --primary-400: 39 39 42;
+  --primary-700: 24 24 27;
+  --action: 24 24 27;           /* #18181B >= 17.7:1 with white */
+  --action-hover: 39 39 42;
+  --action-active: 63 63 70;
   --action-fg: 255 255 255;
   --switch-knob: 24 24 27;      /* #18181B — dark knob on light track */
 
-  --accent: 67 76 178;
+  --accent: 39 39 42;           /* #27272A >= 14.8:1 with white */
   --accent-fg: 255 255 255;
-  --accent-300: 76 86 201;
-  --accent-400: 67 76 178;
-  --accent-hover: 55 62 152;
-  --accent-active: 45 51 128;
-  --color-focus-ring: #434cb2;
+  --accent-300: 82 82 91;
+  --accent-400: 63 63 70;
+  --accent-hover: 24 24 27;
+  --accent-active: 9 9 11;
+  --color-focus-ring: #18181b;
   --color-focus-ring-offset: #ffffff;
 
   /* Semantic status (light-tuned deep hues, AA on white and /10 tints). */
@@ -265,15 +266,15 @@
   --ai-blocked-muted: 185 28 28;
   --ai-blocked-fg: 185 28 28;
 
-  /* Layer 2: Domain accent tokens (light-tuned AA) */
-  --domain-ops: 161 98 7;
-  --domain-chat: 67 76 178;
-  --domain-agents: 109 40 217;
-  --domain-tools: 14 116 144;
-  --domain-memory: 15 118 84;
-  --domain-docs: 29 78 142;
-  --domain-career: 168 68 38;
-  --domain-system: 71 85 105;
+  /* Layer 2: Domain accent tokens (light-tuned AA, decoupled from status) */
+  --domain-ops: 57 80 138;
+  --domain-chat: 29 95 138;
+  --domain-agents: 98 67 163;
+  --domain-tools: 21 99 110;
+  --domain-memory: 58 107 64;
+  --domain-docs: 58 84 117;
+  --domain-career: 154 66 36;
+  --domain-system: 75 82 96;
 
   --overlay: 24 24 27;
 
@@ -327,17 +328,18 @@ html.high-contrast,
   --border: 255 255 255;        /* #FFFFFF */
   --border-subtle: 180 180 195;
   --border-strong: 255 255 255;
+  --border-control: 255 255 255;
 
-  /* Primary & Action: high-luminance neon yellow / bright indigo */
+  /* Primary & Action: AAA monochrome white-on-black + neon yellow focus */
   --primary: 255 255 0;         /* #FFFF00 */
   --primary-fg: 0 0 0;          /* High contrast text on neon yellow */
   --primary-300: 255 255 100;
   --primary-400: 255 255 0;
   --primary-700: 200 200 0;
-  --action: 79 70 229;          /* #4F46E5 */
-  --action-hover: 99 102 241;
-  --action-active: 129 140 248;
-  --action-fg: 255 255 255;
+  --action: 255 255 255;        /* #FFFFFF (21:1 with #000000) */
+  --action-hover: 229 229 229;
+  --action-active: 204 204 204;
+  --action-fg: 0 0 0;
   /* High-contrast --border-subtle is a light grey (#B4B4C3), so a white knob
      would sit at 2.05:1 against it. Pure black reaches 10.3:1. */
   --switch-knob: 0 0 0;
@@ -357,10 +359,10 @@ html.high-contrast,
   --warning: 255 204 0;         /* #FFCC00 */
   --warning-muted: 255 204 0;
   --warning-fg: 255 204 0;
-  --error: 255 51 51;           /* #FF3333 */
-  --error-muted: 255 51 51;
-  --error-fg: 255 51 51;
-  --error-on-solid: 0 0 0;      /* #000000 >= 5.9:1 on #FF3333 */
+  --error: 255 112 112;         /* #FF7070 >= 7.4:1 on #0A0A0C */
+  --error-muted: 255 148 148;
+  --error-fg: 255 112 112;
+  --error-on-solid: 0 0 0;      /* #000000 >= 7.8:1 on #FF7070 */
   --error-active: 204 0 0;      /* #CC0000 */
   --info: 0 204 255;            /* #00CCFF */
   --info-muted: 0 204 255;
@@ -383,14 +385,14 @@ html.high-contrast,
   --ai-blocked-muted: 255 51 51;
   --ai-blocked-fg: 255 51 51;
 
-  /* Layer 2: Domain accent tokens (high-contrast AAA) */
-  --domain-ops: 255 204 0;
-  --domain-chat: 173 190 255;
-  --domain-agents: 255 255 0;
-  --domain-tools: 0 204 255;
-  --domain-memory: 0 255 102;
-  --domain-docs: 102 204 255;
-  --domain-career: 255 153 102;
+  /* Layer 2: Domain accent tokens (high-contrast AAA, decoupled from status) */
+  --domain-ops: 184 204 255;
+  --domain-chat: 112 214 255;
+  --domain-agents: 224 195 255;
+  --domain-tools: 92 225 230;
+  --domain-memory: 134 239 172;
+  --domain-docs: 153 209 255;
+  --domain-career: 255 176 136;
   --domain-system: 226 229 239;
 
   /* Agent indicator dot hues (high-contrast) */
@@ -429,34 +431,37 @@ html.high-contrast,
   .light {
     --border: 24 24 27;
     --border-strong: 0 0 0;
-    --primary: 29 36 122;
+    --border-control: 24 24 27;
+    --primary: 24 24 27;
     --primary-fg: 255 255 255;
-    --accent: 29 36 122;
+    --accent: 24 24 27;
     --accent-fg: 255 255 255;
-    --color-focus-ring: #1d247a;
+    --color-focus-ring: #000000;
     --color-focus-ring-offset: #ffffff;
   }
 }
 
 @layer base {
-  /* Tailwind 4 changed two Preflight defaults that v3 projects relied on:
-   * the default border colour is now `currentColor` (was gray-200) and
-   * placeholders now mix the text colour at 50% (was gray-400). Most surfaces
-   * here set explicit `border-*` / `placeholder:*` utilities, but some class
-   * strings are assembled dynamically, so pin the v3 values instead of letting
-   * those surfaces silently change appearance. Utilities win over these base
-   * rules, so explicit tokens are unaffected. */
+  /* Pin Preflight defaults onto semantic tokens so dark, light, and HC never
+   * leak light-mode grays into unclassed borders or placeholders. */
   *,
   ::before,
   ::after,
   ::backdrop,
   ::file-selector-button {
-    border-color: #e5e7eb; /* v3 gray-200 */
+    border-color: rgb(var(--border));
   }
 
   ::placeholder {
-    color: #9ca3af; /* v3 gray-400 */
+    color: rgb(var(--text-muted));
     opacity: 1;
+  }
+
+  /* Instant atomic theme switches (kills mixed dark/light fade flashes). */
+  html.theme-switching *,
+  html.theme-switching *::before,
+  html.theme-switching *::after {
+    transition-duration: 0ms !important;
   }
 
   body {
@@ -596,7 +601,7 @@ html.high-contrast,
            text-sm text-text shadow-xs transition-colors
            placeholder:text-text-muted
            focus:outline-hidden focus:ring-2 focus:ring-offset-0
-           border-border focus:border-accent focus:ring-accent/20
+           border-border-control focus:border-accent focus:ring-accent/20
            disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
@@ -837,11 +842,11 @@ html.high-contrast,
 
 :root,
 .dark {
-  --landing-grid: 165 180 252;          /* primary-300 grid lines */
-  --landing-glow-a: 99 102 241;         /* indigo core */
-  --landing-glow-b: 34 211 238;         /* cyan data streams */
-  --landing-glow-c: 217 70 239;         /* fuchsia memory links */
-  --landing-canvas-veil: 0 0 0;         /* pure black behind WebGL */
+  --landing-grid: 159 164 178;
+  --landing-glow-a: 141 162 214;
+  --landing-glow-b: 104 194 204;
+  --landing-glow-c: 183 156 232;
+  --landing-canvas-veil: 13 13 16;
   --landing-node-person: #ec4899;
   --landing-node-skill: #8b5cf6;
   --landing-node-document: #f59e0b;
@@ -853,11 +858,11 @@ html.high-contrast,
 }
 
 .light {
-  --landing-grid: 67 56 202;            /* indigo-700 lines, low alpha */
-  --landing-glow-a: 79 70 229;
-  --landing-glow-b: 8 145 178;
-  --landing-glow-c: 192 38 211;
-  --landing-canvas-veil: 247 248 252;
+  --landing-grid: 75 82 96;
+  --landing-glow-a: 57 80 138;
+  --landing-glow-b: 21 99 110;
+  --landing-glow-c: 98 67 163;
+  --landing-canvas-veil: 250 250 250;
   /* Node hues deepened for AA contrast on light surfaces.
      These MUST stay identical to LIGHT.nodes in
      components/landing/3d/scene-utils.ts — the memory-graph legend swatches
@@ -989,9 +994,9 @@ html.high-contrast,
     font-size: 0.8125rem;
     font-weight: 500;
     letter-spacing: -0.01em;
-    color: rgb(var(--accent-400));
+    color: rgb(var(--text-secondary));
   }
-  .light .landing-eyebrow { color: rgb(var(--primary-700)); }
+  .light .landing-eyebrow { color: rgb(var(--text-secondary)); }
 
   /* Flowing dashed connector line (SVG stroke uses currentColor). */
   .landing-flow-line {

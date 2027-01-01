@@ -41,11 +41,17 @@ function getInitialTheme(): Theme {
 function applyTheme(theme: Theme): void {
   if (typeof document !== 'undefined') {
     const root = document.documentElement;
+    root.classList.add('theme-switching');
     root.classList.remove('light', 'dark', 'high-contrast');
     root.classList.add(theme);
     root.setAttribute('data-theme', theme);
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (meta) meta.content = THEME_BG[theme];
+    // Flush styles atomically before restoring interactive transitions.
+    void root.offsetWidth;
+    window.setTimeout(() => {
+      root.classList.remove('theme-switching');
+    }, 0);
   }
 }
 

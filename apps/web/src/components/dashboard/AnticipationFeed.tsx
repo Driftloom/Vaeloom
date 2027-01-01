@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import useSWR from 'swr';
+import { RefreshCwIcon } from '@vaeloom/ui-kit';
 import { api } from '@/lib/api';
 
 export interface ProactiveProposal {
@@ -10,7 +11,7 @@ export interface ProactiveProposal {
   title: string;
   summary: string;
   proposedAction: string;
-  actionPayload: Record<string, any>;
+  actionPayload: Record<string, unknown>;
   urgency: string;
   status: string;
   relevanceScore: number;
@@ -23,34 +24,74 @@ interface AnticipationFeedProps {
   workspaceId: string;
 }
 
+function getUrgencyBadge(urgency: string) {
+  switch (urgency.toUpperCase()) {
+    case 'HIGH':
+      return (
+        <span className="text-xs font-medium px-2 py-0.5 rounded-md border bg-error/10 text-error-fg border-error/25">
+          High
+        </span>
+      );
+    case 'MEDIUM':
+      return (
+        <span className="text-xs font-medium px-2 py-0.5 rounded-md border bg-warning/10 text-warning-fg border-warning/25">
+          Medium
+        </span>
+      );
+    default:
+      return (
+        <span className="text-xs font-medium px-2 py-0.5 rounded-md border bg-info/10 text-info-fg border-info/25">
+          Low
+        </span>
+      );
+  }
+}
+
+function getTriggerLabel(type: string) {
+  switch (type) {
+    case 'UPCOMING_EVENT':
+      return 'Calendar';
+    case 'APPLICATION_DEADLINE':
+      return 'Application';
+    case 'COMMITMENT_GAP':
+      return 'Memory';
+    default:
+      return 'Suggestion';
+  }
+}
+
 export function AnticipationFeed({ workspaceId }: AnticipationFeedProps) {
   const [isScanning, setIsScanning] = useState(false);
   const [actionInProgress, setActionInProgress] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const endpoint = workspaceId
     ? `/anticipation/proposals?workspace_id=${workspaceId}&status=PENDING`
     : null;
 
-  const { data, mutate, isLoading } = useSWR<{ proposals: ProactiveProposal[]; total: number }>(
-    endpoint,
-    () => api.anticipation.listProposals(workspaceId, 'PENDING'),
-    { revalidateOnFocus: false, dedupingInterval: 30000 },
-  );
+  const { data, error, mutate, isLoading } = useSWR<{
+    proposals: ProactiveProposal[];
+    total: number;
+  }>(endpoint, () => api.anticipation.listProposals(workspaceId, 'PENDING'), {
+    revalidateOnFocus: false,
+    dedupingInterval: 30000,
+  });
 
-  const proposals = data?.proposals || [];
+  const proposals = data?.proposals ?? [];
 
   const handleScan = async () => {
     try {
       setIsScanning(true);
-      setStatusMessage(null);
+      setFeedback(null);
       const res = await api.anticipation.scan(workspaceId);
       await mutate();
-      setStatusMessage(`Trajectory scan completed: ${res.total} active proposal(s) available.`);
-      setTimeout(() => setStatusMessage(null), 4000);
-    } catch (err) {
-      console.error('Failed to trigger scan:', err);
-      setStatusMessage('Scan failed to complete. Please try again.');
+      setFeedback({
+        kind: 'ok',
+        text: `Checked calendar, applications, and notes (${res.total} pending).`,
+      });
+      window.setTimeout(() => setFeedback(null), 4000);
+    } catch {
+      setFeedback({ kind: 'error', text: 'Could not check for updates. Please try again.' });
     } finally {
       setIsScanning(false);
     }
@@ -59,12 +100,13 @@ export function AnticipationFeed({ workspaceId }: AnticipationFeedProps) {
   const handleAccept = async (proposalId: string) => {
     try {
       setActionInProgress(proposalId);
+      setFeedback(null);
       await api.anticipation.acceptProposal(workspaceId, proposalId);
       await mutate();
-      setStatusMessage('Proposal accepted and delegated to agent execution.');
-      setTimeout(() => setStatusMessage(null), 4000);
-    } catch (err) {
-      console.error('Failed to accept proposal:', err);
+      setFeedback({ kind: 'ok', text: 'Suggestion approved.' });
+      window.setTimeout(() => setFeedback(null), 4000);
+    } catch {
+      setFeedback({ kind: 'error', text: 'Could not approve suggestion. Please try again.' });
     } finally {
       setActionInProgress(null);
     }
@@ -73,175 +115,117 @@ export function AnticipationFeed({ workspaceId }: AnticipationFeedProps) {
   const handleDismiss = async (proposalId: string) => {
     try {
       setActionInProgress(proposalId);
+      setFeedback(null);
       await api.anticipation.dismissProposal(
         workspaceId,
         proposalId,
         'Dismissed by user from dashboard',
       );
       await mutate();
-    } catch (err) {
-      console.error('Failed to dismiss proposal:', err);
+    } catch {
+      setFeedback({ kind: 'error', text: 'Could not dismiss suggestion. Please try again.' });
     } finally {
       setActionInProgress(null);
     }
   };
 
-  const getUrgencyBadge = (urgency: string) => {
-    switch (urgency.toUpperCase()) {
-      case 'HIGH':
-        return (
-          <span className="text-2xs font-bold px-2 py-0.5 rounded-full bg-red-700 text-white">
-            HIGH URGENCY
-          </span>
-        );
-      case 'MEDIUM':
-        return (
-          <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-warning/20 text-warning border border-warning/30">
-            MEDIUM
-          </span>
-        );
-      default:
-        return (
-          <span className="text-2xs font-semibold px-2 py-0.5 rounded-full bg-info/20 text-info border border-info/30">
-            OPPORTUNITY
-          </span>
-        );
-    }
-  };
-
-  const getTriggerLabel = (type: string) => {
-    switch (type) {
-      case 'UPCOMING_EVENT':
-        return 'Calendar Trajectory';
-      case 'APPLICATION_DEADLINE':
-        return 'Career Follow-up';
-      case 'COMMITMENT_GAP':
-        return 'Memory Gap Nudge';
-      default:
-        return 'Proactive Anticipation';
-    }
-  };
-
   return (
-    <div
-      className="rounded-xl border border-border bg-surface p-6 shadow-card transition-all"
+    <section
+      aria-label="Suggested next steps"
+      className="rounded-xl border border-border bg-surface p-5 shadow-card"
       data-testid="anticipation-feed"
     >
-      {/* Header Section */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 pb-4 border-b border-border">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-action text-action-fg font-medium shadow-xs">
-            ⚡
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-base font-display font-medium text-text">
-                Proactive Anticipation Feed
-              </h3>
-              <span className="text-2xs font-mono font-medium px-2 py-0.5 rounded-md bg-primary/15 text-primary">
-                PIOS DAEMON
-              </span>
-            </div>
-            <p className="text-xs text-text-muted mt-0.5">
-              Autonomous horizon scanning, speculative brief preparation & trajectory guidance.
-            </p>
-          </div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-3 border-b border-border-subtle">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-text">Suggested next steps</h2>
+          <p className="text-xs text-text-muted mt-0.5">
+            Drafts from your calendar, applications, and notes. Nothing runs without your approval.
+          </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleScan}
-            disabled={isScanning}
-            className="btn-secondary text-xs flex items-center gap-1.5"
-          >
-            <span className={isScanning ? 'animate-spin' : ''}>🔄</span>
-            {isScanning ? 'Scanning Horizons...' : 'Scan Trajectories'}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleScan}
+          disabled={isScanning}
+          className="btn-secondary btn-sm shrink-0 gap-1.5 self-start sm:self-center"
+        >
+          <RefreshCwIcon size={14} className={isScanning ? 'animate-spin' : ''} />
+          {isScanning ? 'Checking…' : 'Check for updates'}
+        </button>
       </div>
 
-      {statusMessage && (
-        <div className="mb-4 text-xs font-medium px-3 py-2 rounded-lg bg-primary/10 text-primary border border-primary/20">
-          {statusMessage}
-        </div>
+      {feedback && (
+        <p
+          role={feedback.kind === 'error' ? 'alert' : 'status'}
+          className={`mt-3 text-xs ${
+            feedback.kind === 'error' ? 'text-error-fg' : 'text-text-secondary'
+          }`}
+        >
+          {feedback.text}
+        </p>
       )}
 
-      {/* Content Section */}
-      {isLoading ? (
-        <div className="space-y-3 animate-pulse">
-          <div className="h-20 bg-surface-200 rounded-xl" />
-          <div className="h-20 bg-surface-200 rounded-xl" />
-        </div>
-      ) : proposals.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border p-8 text-center bg-surface-100/50">
-          <div className="text-2xl mb-2">✨</div>
-          <h4 className="text-sm font-semibold text-text mb-1">All trajectories aligned</h4>
-          <p className="text-xs text-text-muted max-w-md mx-auto mb-4">
-            The anticipation daemon has scanned upcoming calendar events, job applications, and
-            memory commitments. No pending interventions require action right now.
+      <div className="pt-3">
+        {isLoading ? (
+          <div className="space-y-2.5">
+            <div className="h-12 rounded-lg bg-surface-200 animate-pulse" />
+            <div className="h-12 rounded-lg bg-surface-200 animate-pulse" />
+          </div>
+        ) : error ? (
+          <p role="alert" className="text-xs text-error-fg py-2">
+            Could not load suggested next steps.
           </p>
-          <button onClick={handleScan} disabled={isScanning} className="btn-primary text-xs">
-            Trigger Real-Time Trajectory Scan
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {proposals.map((prop) => {
-            const inAction = actionInProgress === prop.id;
-            return (
-              <div
-                key={prop.id}
-                className="group relative rounded-xl border border-border bg-surface-100 p-4 shadow-xs hover:border-border-strong transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div className="space-y-1.5 flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {getUrgencyBadge(prop.urgency)}
-                    <span className="text-xs font-semibold text-text-muted">
-                      {getTriggerLabel(prop.triggerType)}
-                    </span>
-                    <span className="text-2xs font-mono text-primary">
-                      Score: {Math.round(prop.relevanceScore * 100)}%
-                    </span>
+        ) : proposals.length === 0 ? (
+          <p className="text-xs text-text-muted py-1">No pending suggestions right now.</p>
+        ) : (
+          <ul className="divide-y divide-border-subtle">
+            {proposals.map((prop) => {
+              const inAction = actionInProgress === prop.id;
+              return (
+                <li
+                  key={prop.id}
+                  className="py-3 first:pt-1 last:pb-0 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {getUrgencyBadge(prop.urgency)}
+                      <span className="text-xs text-text-muted">
+                        {getTriggerLabel(prop.triggerType)}
+                      </span>
+                      <span className="text-xs text-text-dim tabular-nums">
+                        {Math.round(prop.relevanceScore * 100)}% match
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-medium text-text leading-snug">{prop.title}</h3>
+                    <p className="text-xs text-text-secondary leading-relaxed line-clamp-2">
+                      {prop.summary}
+                    </p>
                   </div>
 
-                  <h4 className="text-sm font-semibold text-text leading-tight">{prop.title}</h4>
-
-                  <p className="text-xs text-text-secondary leading-relaxed line-clamp-2">
-                    {prop.summary}
-                  </p>
-
-                  {prop.actionPayload && (
-                    <div className="text-xs text-text-muted flex items-center gap-2 pt-0.5">
-                      <span className="font-semibold text-text-secondary">Action:</span>
-                      <code className="bg-surface-200 px-1.5 py-0.5 rounded text-2xs text-primary font-mono">
-                        {prop.proposedAction}
-                      </code>
-                    </div>
-                  )}
-                </div>
-
-                {/* Actions */}
-                <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                  <button
-                    onClick={() => handleDismiss(prop.id)}
-                    disabled={inAction}
-                    className="btn-ghost text-xs px-3 py-1.5"
-                  >
-                    Dismiss
-                  </button>
-                  <button
-                    onClick={() => handleAccept(prop.id)}
-                    disabled={inAction}
-                    className="btn-primary text-xs px-4 py-1.5 flex items-center gap-1.5"
-                  >
-                    {inAction ? 'Activating...' : 'Accept & Dispatch'}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                    <button
+                      type="button"
+                      onClick={() => handleDismiss(prop.id)}
+                      disabled={inAction}
+                      className="btn-ghost btn-sm"
+                    >
+                      Dismiss
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAccept(prop.id)}
+                      disabled={inAction}
+                      className="btn-primary btn-sm"
+                    >
+                      {inAction ? 'Approving…' : 'Approve'}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }

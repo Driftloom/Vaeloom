@@ -58,12 +58,21 @@ describe('Switch knob fill is token-driven, not a raw literal', () => {
     expect(value(blockFor('.high-contrast,', '@media (prefers-contrast: more)'))).toBe('0 0 0');
   });
 
-  it('keeps the checked knob on --action-fg, which all three themes set to white', () => {
-    // --action is the same indigo in every theme, so a white knob is the only
-    // fill that clears 3:1 on it everywhere (6.29:1).
-    const actionFg = [...GLOBALS_CSS.matchAll(/--action-fg:\s*([^;]+);/g)].map((m) => m[1]?.trim());
-    expect(actionFg).toHaveLength(3);
-    expect(new Set(actionFg)).toEqual(new Set(['255 255 255']));
+  it('keeps the checked knob on --action-fg with crisp contrast against --action in every theme', () => {
+    const blockFor = (start: string, end: string) =>
+      GLOBALS_CSS.slice(GLOBALS_CSS.indexOf(start), GLOBALS_CSS.indexOf(end));
+    const value = (block: string, token: string) =>
+      (block.match(new RegExp(`${token}:\\s*([^;]+);`)) as RegExpMatchArray)[1]?.trim();
+
+    const dark = blockFor(':root,\n.dark {', '.light {');
+    const light = blockFor('.light {', '.high-contrast,');
+    const hc = blockFor('.high-contrast,', '@media (prefers-contrast: more)');
+
+    // Monochrome Studio ink pairing: dark knob on light track in dark/HC,
+    // white knob on carbon track in light.
+    expect(value(dark, '--action-fg')).toBe('13 13 16');
+    expect(value(light, '--action-fg')).toBe('255 255 255');
+    expect(value(hc, '--action-fg')).toBe('0 0 0');
   });
 });
 

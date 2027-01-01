@@ -177,14 +177,14 @@ describe('apps/web repo-wide anti-slop ratchet', () => {
   const webFiles = walkAll(SRC);
 
   /**
-   * Monotonic debt ceilings measured on SP-00 baseline (`apps/web/src` non-test
-   * TS/TSX). Lower each number as SP-01..SP-21 clean pages; never raise them.
+   * Monotonic debt ceilings lowered as SP-01..SP-21 clean pages; never raise them.
+   * Updated on SP-06 Monochrome Studio + Dashboard pass.
    */
   const CEILINGS = {
     hex: 168,
-    transitionAll: 73,
-    rawPalette: 419,
-    emoji: 130,
+    transitionAll: 62,
+    rawPalette: 416,
+    emoji: 122,
   };
 
   it('scans the full non-test apps/web source tree', () => {

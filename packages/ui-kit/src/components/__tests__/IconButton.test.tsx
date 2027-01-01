@@ -79,8 +79,10 @@ describe('--accent-fg exists and is contrast-bearing in every theme', () => {
   // Selectors verified against globals.css: `:root, .dark` share one block, and
   // `.high-contrast, html.high-contrast, [data-theme="high-contrast"]` is the
   // third.
-  it('the shared root/dark block declares a white foreground', () => {
-    expect(themeBlock(':root,\n.dark')).toContain('--accent-fg: 255 255 255');
+  it('the shared root/dark block pairs Monochrome Studio ink foreground with --accent', () => {
+    const dark = themeBlock(':root,\n.dark');
+    expect(dark).toContain('--accent: 228 228 234');
+    expect(dark).toContain('--accent-fg: 13 13 16');
   });
 
   it('the high-contrast foreground is black, because that accent is pure yellow', () => {

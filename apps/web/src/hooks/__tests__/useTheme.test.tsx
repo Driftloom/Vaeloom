@@ -83,12 +83,16 @@ describe('ThemeProvider (SP-00)', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Toggle' }));
+    expect(document.documentElement.classList.contains('theme-switching')).toBe(true);
     await waitFor(() => {
       expect(document.documentElement).toHaveAttribute('data-theme', 'light');
     });
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe(
       '#FAFAFA',
     );
+    await waitFor(() => {
+      expect(document.documentElement.classList.contains('theme-switching')).toBe(false);
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'HC' }));
     await waitFor(() => {

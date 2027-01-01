@@ -12,19 +12,23 @@
 
 ## 1. Visual World & Anti-Slop Principles
 
-Vaeloom uses a **Two-Layer System**:
+Vaeloom uses a **Two-Layer System — Monochrome Studio**:
 
 1. **Layer 1 — Shared Neutral Shell (Calm Carbon / Crisp Paper):**
    - One quiet surface ramp, hairline borders, 4px spacing grid, `Inter` type
-     system, consistent buttons, inputs, modals, drawers, and focus states
-     across all 72 pages.
+     system, crisp monochrome ink buttons (white on dark, carbon `#18181B` on
+     light, white-on-black `21:1` in high-contrast), and consistent modals,
+     drawers, and focus states across all 72 pages.
    - Dark default (`#0D0D10`) avoids harsh `#000000` OLED halation; light mode
      (`#FAFAFA`) uses pure white cards and carbon ink (`#18181B`); high-contrast
-     (`#000000`) preserves AAA 7:1+ contrast with `#FFFF00` focus rings.
+     (`#000000`) meets AAA `7:1+` contrast on text, buttons, error, and domain
+     accents with `#FFFF00` focus rings.
+   - Theme switching adds a 1-tick `theme-switching` class on `<html>` so
+     surfaces swap atomically without mixed dark/light transition flashes.
 2. **Layer 2 — Restrained Domain Accents (`--domain-*`):**
-   - Each module carries one muted, theme-aware accent used **sparingly**
-     (active tab/section indicators, small icon tints, chart/graph data, key
-     callout bars — never full-card neon washes or purple-to-cyan gradients).
+   - Each module carries one muted, theme-aware accent **decoupled from
+     `success` / `warning` / `error` status colors**, used sparingly (active
+     sidebar bar, small icon tint, chart/graph data — never full-card washes).
 
 ### Hard Floor (Every Subplan `SP-01` → `SP-22`)
 
@@ -45,8 +49,9 @@ Vaeloom uses a **Two-Layer System**:
 - **Transient dwell time** — toasts and timed notices stay visible at least
   `max(4000ms, wordCount * 400ms + 2000ms)` or require manual dismissal.
 - **Keyboard & contrast** — instant `:focus-visible` ring on every interactive
-  control; `prefers-reduced-motion: reduce` respected everywhere; all 3 themes
-  clear WCAG AA (`>= 4.5:1` body/button text, AAA `7:1+` in high-contrast).
+  control; `prefers-reduced-motion: reduce` respected everywhere; interactive
+  form borders clear `>= 3:1` (`--border-control`); all 3 themes clear WCAG AA
+  (`>= 4.5:1` body/button text, AAA `7:1+` in high-contrast).
 
 ---
 
@@ -77,7 +82,7 @@ Vaeloom uses a **Two-Layer System**:
 Values live as space-separated RGB triplets in `apps/web/src/styles/globals.css`
 and are exposed in `apps/web/tailwind.config.ts`.
 
-### 3.1 Layer 1 — Neutral Surfaces & Text
+### 3.1 Layer 1 — Neutral Surfaces, Monochrome Ink & Text
 
 | Token                | Dark (`:root`, `.dark`)   | Light (`.light`)          | High-Contrast (`data-theme="high-contrast"`) |
 | -------------------- | ------------------------- | ------------------------- | -------------------------------------------- |
@@ -89,30 +94,31 @@ and are exposed in `apps/web/tailwind.config.ts`.
 | `--surface-hover`    | `#1C1C22`                 | `#F4F4F6`                 | `#1E1E28`                                    |
 | `--border`           | `#2A2A32`                 | `#E4E4E8`                 | `#FFFFFF`                                    |
 | `--border-subtle`    | `#202026`                 | `#EDEDEF`                 | `#B4B4C3`                                    |
+| `--border-control`   | `#646672` (`>= 3.1:1`)    | `#8A8C96` (`>= 3.0:1`)    | `#FFFFFF` (`19.8:1`)                         |
 | `--text`             | `#F2F2F5`                 | `#18181B`                 | `#FFFFFF`                                    |
 | `--text-secondary`   | `#B8BAC7`                 | `#484A52`                 | `#F1F5F9`                                    |
 | `--text-muted`       | `#9295A4`                 | `#5E616C`                 | `#E2E5EF`                                    |
-| `--text-dim`         | `#828594`                 | `#666A76`                 | `#CBD5E1`                                    |
-| `--action`           | `#4C56C9`                 | `#434CB2`                 | `#4F46E5`                                    |
-| `--action-fg`        | `#FFFFFF`                 | `#FFFFFF`                 | `#FFFFFF`                                    |
-| `--accent`           | `#545ECC`                 | `#434CB2`                 | `#FFFF00`                                    |
-| `--accent-fg`        | `#FFFFFF`                 | `#FFFFFF`                 | `#000000`                                    |
-| `--error`            | `#F87171`                 | `#B91C1C`                 | `#FF3333`                                    |
-| `--error-fg`         | `#FCA5A5` (on `/10`)      | `#B91C1C` (on `/10`)      | `#FF3333` (on `/10`)                         |
-| `--error-on-solid`   | `#0D0D10` (on `bg-error`) | `#FFFFFF` (on `bg-error`) | `#000000` (on `bg-error`)                    |
+| `--text-dim`         | `#848794`                 | `#646874`                 | `#CBD5E1`                                    |
+| `--action`           | `#F2F2F5`                 | `#18181B`                 | `#FFFFFF` (`21:1`)                           |
+| `--action-fg`        | `#0D0D10`                 | `#FFFFFF`                 | `#000000`                                    |
+| `--accent`           | `#E4E4EA`                 | `#27272A`                 | `#FFFF00` (`19.6:1`)                         |
+| `--accent-fg`        | `#0D0D10`                 | `#FFFFFF`                 | `#000000`                                    |
+| `--error`            | `#F87171`                 | `#B91C1C`                 | `#FF7070` (`>= 7.4:1`)                       |
+| `--error-fg`         | `#FCA5A5` (on `/10`)      | `#B91C1C` (on `/10`)      | `#FF7070` (on `/10`)                         |
+| `--error-on-solid`   | `#0D0D10` (on `bg-error`) | `#FFFFFF` (on `bg-error`) | `#000000` (on `bg-error`, `7.8:1`)           |
 
-### 3.2 Layer 2 — Domain Accent Tokens
+### 3.2 Layer 2 — Domain Accent Tokens (Decoupled from Status Colors)
 
-| Class (`text-*`, `bg-*`, `border-*`) | CSS Var           | Dark      | Light     | HC        | Modules                                           |
-| ------------------------------------ | ----------------- | --------- | --------- | --------- | ------------------------------------------------- |
-| `domain-ops`                         | `--domain-ops`    | `#E5A93C` | `#A16207` | `#FFCC00` | Dashboard, Approvals, Schedule                    |
-| `domain-chat`                        | `--domain-chat`   | `#8894EE` | `#434CB2` | `#ADBEFF` | Chat                                              |
-| `domain-agents`                      | `--domain-agents` | `#A78BFA` | `#6D28D9` | `#FFFF00` | Agents & Autonomy (aligns with `--ai-proposed`)   |
-| `domain-tools`                       | `--domain-tools`  | `#5ECADA` | `#0E7490` | `#00CCFF` | Tools, MCP, Connectors, Email (`--ai-processing`) |
-| `domain-memory`                      | `--domain-memory` | `#5EC49A` | `#0F7654` | `#00FF66` | Memory, Knowledge Graph, Rollups, Vault Sync      |
-| `domain-docs`                        | `--domain-docs`   | `#70A4E0` | `#1D4E8E` | `#66CCFF` | Documents & Storage                               |
-| `domain-career`                      | `--domain-career` | `#E08E6A` | `#A84426` | `#FF9966` | Resume Studio, Jobs, Applications, Career         |
-| `domain-system`                      | `--domain-system` | `#949CAE` | `#475569` | `#E2E5EF` | Search, History, Settings, Security, Enterprise   |
+| Class (`text-*`, `bg-*`, `border-*`) | CSS Var           | Dark      | Light     | HC        | Modules                                 |
+| ------------------------------------ | ----------------- | --------- | --------- | --------- | --------------------------------------- |
+| `domain-ops`                         | `--domain-ops`    | `#8DA2D6` | `#39508A` | `#B8CCFF` | Dashboard, Approvals, Schedule          |
+| `domain-chat`                        | `--domain-chat`   | `#7AB8E8` | `#1D5F8A` | `#70D6FF` | Chat                                    |
+| `domain-agents`                      | `--domain-agents` | `#B79CE8` | `#6243A3` | `#E0C3FF` | Agents & Autonomy                       |
+| `domain-tools`                       | `--domain-tools`  | `#68C2CC` | `#15636E` | `#5CE1E6` | Tools, MCP, Connectors, Email           |
+| `domain-memory`                      | `--domain-memory` | `#84C688` | `#3A6B40` | `#86EFAC` | Memory, Knowledge Graph, Rollups, Vault |
+| `domain-docs`                        | `--domain-docs`   | `#8EA9C9` | `#3A5475` | `#99D1FF` | Documents & Storage                     |
+| `domain-career`                      | `--domain-career` | `#DF9270` | `#9A4224` | `#FFB088` | Resume Studio, Jobs, Applications       |
+| `domain-system`                      | `--domain-system` | `#9FA4B2` | `#4B5260` | `#E2E5EF` | Search, History, Settings, Enterprise   |
 
 ### 3.3 AI Semantic States
 
@@ -135,7 +141,7 @@ in `globals.css` must stay byte-aligned with it (enforced by
 - **Danger Button**:
   `bg-error text-error-on-solid hover:bg-error/90 active:bg-error-active focus-visible:ring-error rounded-lg px-4 py-2 text-sm transition-colors`
 - **Input / Select**:
-  `bg-surface-100 border border-border rounded-lg px-3 py-2 text-sm text-text placeholder:text-text-muted focus:border-accent focus:ring-2 focus:ring-accent/20 focus:outline-hidden transition-colors`
+  `bg-surface-100 border border-border-control rounded-lg px-3 py-2 text-sm text-text placeholder:text-text-muted focus:border-accent focus:ring-2 focus:ring-accent/20 focus:outline-hidden transition-colors`
   (uses `React.useId()` for unique labels)
 - **Card**: `bg-surface rounded-xl border border-border p-4 sm:p-5 shadow-card`
 - **Modal / Drawer**:

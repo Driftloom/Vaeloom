@@ -44,14 +44,14 @@ export default function GlobalError({
             <button
               type="button"
               onClick={reset}
-              className="inline-flex items-center justify-center rounded-lg bg-[#4c56c9] px-4 py-2 text-sm font-medium text-white hover:bg-[#4049b0] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#9baaf5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#141418]"
+              className="inline-flex items-center justify-center rounded-lg bg-[#f2f2f5] px-4 py-2 text-sm font-medium text-[#0d0d10] hover:bg-[#e2e2e8] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#e4e4ea] focus-visible:ring-offset-2 focus-visible:ring-offset-[#141418]"
             >
               Try again
             </button>
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- RootLayout crashed; hard navigation avoids a broken client router context. */}
             <a
               href="/"
-              className="inline-flex items-center justify-center rounded-lg border border-[#2a2a32] bg-transparent px-4 py-2 text-sm font-medium text-[#f2f2f5] hover:bg-[#1c1c22] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#9baaf5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#141418]"
+              className="inline-flex items-center justify-center rounded-lg border border-[#2a2a32] bg-transparent px-4 py-2 text-sm font-medium text-[#f2f2f5] hover:bg-[#1c1c22] focus:outline-hidden focus-visible:ring-2 focus-visible:ring-[#e4e4ea] focus-visible:ring-offset-2 focus-visible:ring-offset-[#141418]"
             >
               Go home
             </a>

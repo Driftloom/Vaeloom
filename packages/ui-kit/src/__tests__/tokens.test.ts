@@ -284,11 +284,14 @@ describe('generated token JSON is in sync with globals.css', () => {
     //   123  + --error-on-solid (1) + 8 --domain-* semantic accent tokens
     //         (--domain-ops, chat, agents, tools, memory, docs, career, system),
     //         declared in dark, light, and high-contrast (SP-00 reset).
+    //   124  + --border-control (>= 3:1 interactive input/checkbox/select border
+    //         in dark, light, and high-contrast, Monochrome Studio pass).
     //
     // Bump deliberately, and note the delta in the commit.
-    expect(runtimeNames).toHaveLength(123);
+    expect(runtimeNames).toHaveLength(124);
     expect(runtimeNames).toContain('--accent-fg');
     expect(runtimeNames).toContain('--error-on-solid');
+    expect(runtimeNames).toContain('--border-control');
     expect(runtimeNames).toContain('--primary-fg');
     expect(runtimeNames).toContain('--primary-700');
     expect(runtimeNames).toContain('--error-active');
@@ -407,18 +410,31 @@ describe('SP-00 contrast & prefers-contrast regression guards', () => {
     },
   ];
 
-  it('keeps solid buttons and all 8 domain accents at WCAG AA (>= 4.5:1) in all 3 themes', () => {
-    for (const { body } of blocks) {
+  it('keeps solid buttons and all 8 domain accents at WCAG AA (>= 4.5:1) on surface and hover in all 3 themes', () => {
+    for (const { name, body } of blocks) {
       const surface = readToken(body, '--surface');
+      const surfaceHover = readToken(body, '--surface-hover');
+      const surface100 = readToken(body, '--surface-100');
+      const minText = name === 'high-contrast' ? 7 : 4.5;
+
       expect(
         ratio(readToken(body, '--error'), readToken(body, '--error-on-solid')),
-      ).toBeGreaterThanOrEqual(4.5);
+      ).toBeGreaterThanOrEqual(minText);
+      expect(ratio(surface, readToken(body, '--error'))).toBeGreaterThanOrEqual(minText);
       expect(
         ratio(readToken(body, '--action'), readToken(body, '--action-fg')),
-      ).toBeGreaterThanOrEqual(4.5);
+      ).toBeGreaterThanOrEqual(minText);
       expect(
         ratio(readToken(body, '--accent'), readToken(body, '--accent-fg')),
-      ).toBeGreaterThanOrEqual(4.5);
+      ).toBeGreaterThanOrEqual(minText);
+      expect(ratio(surface, readToken(body, '--border-control'))).toBeGreaterThanOrEqual(3);
+      expect(ratio(surface100, readToken(body, '--border-control'))).toBeGreaterThanOrEqual(3);
+
+      const statusValues = new Set([
+        readToken(body, '--success'),
+        readToken(body, '--warning'),
+        readToken(body, '--error'),
+      ]);
       for (const domain of [
         'ops',
         'chat',
@@ -429,7 +445,10 @@ describe('SP-00 contrast & prefers-contrast regression guards', () => {
         'career',
         'system',
       ]) {
-        expect(ratio(surface, readToken(body, `--domain-${domain}`))).toBeGreaterThanOrEqual(4.5);
+        const val = readToken(body, `--domain-${domain}`);
+        expect(ratio(surface, val)).toBeGreaterThanOrEqual(minText);
+        expect(ratio(surfaceHover, val)).toBeGreaterThanOrEqual(4.5);
+        expect(statusValues.has(val)).toBe(false);
       }
     }
   });
