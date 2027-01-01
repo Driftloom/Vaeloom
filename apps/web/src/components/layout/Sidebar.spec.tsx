@@ -144,4 +144,12 @@ describe('Sidebar', () => {
     expect(link).toBeInTheDocument();
     expect(link).toHaveAttribute('title', 'Memory');
   });
+
+  it('uses fixed overlay positioning on mobile when open without a conflicting relative class', () => {
+    render(<Sidebar workspaceId="ws-1" open={true} onClose={jest.fn()} />);
+    const aside = screen.getByRole('complementary', { name: 'Sidebar navigation' });
+    expect(aside.className).toContain('fixed');
+    expect(aside.className).not.toMatch(/(?:^|\s)relative(?:\s|$)/);
+    expect(aside.className).toContain('md:relative');
+  });
 });
