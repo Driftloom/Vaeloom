@@ -10719,15 +10719,15 @@ export interface components {
             workspace_id: string;
             /**
              * Top Priorities
-             * @description 3-5 high-leverage focus items for today
+             * @description Up to 5 grounded focus items for today (empty when no workspace activity exists)
              */
-            top_priorities: string[];
+            top_priorities?: string[];
             reality_gap: components["schemas"]["RealityGapAnalysis"];
             /** Resolved Friction */
             resolved_friction?: string[];
             /** Open Friction */
             open_friction?: string[];
-            micro_learning: components["schemas"]["MicroLearningNudge"];
+            micro_learning?: components["schemas"]["MicroLearningNudge"] | null;
             /** Daily Log Id */
             daily_log_id?: string | null;
             /**
