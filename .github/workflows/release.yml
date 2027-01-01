@@ -116,47 +116,29 @@ jobs:
           files: sbom.spdx.json
 
   deploy-vercel:
-    name: Deploy web to Vercel (GA tags only)
+    name: Trigger Vercel deploy (GA tags only)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     needs: [github-release]
     # Prerelease tags (e.g. v0.2.0-rc.1) publish artifacts without touching live prod.
     if: ${{ !contains(github.ref_name, '-') }}
     permissions:
       contents: read
     steps:
-      - name: Check Vercel credentials
-        id: check
+      - name: Trigger Vercel deploy hook
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        run: |
-          if [ -z "${VERCEL_TOKEN}" ] || [ -z "${VERCEL_ORG_ID}" ] || [ -z "${VERCEL_PROJECT_ID}" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::VERCEL_TOKEN/VERCEL_ORG_ID/VERCEL_PROJECT_ID not all configured; skipping Vercel deploy."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v7
-        if: steps.check.outputs.configured == 'true'
-
-      - uses: actions/setup-node@v7
-        if: steps.check.outputs.configured == 'true'
-        with:
-          node-version: '22'
-
-      - name: Deploy production web app via Vercel CLI
-        if: steps.check.outputs.configured == 'true'
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
         run: |
           set -euo pipefail
-          npx --yes vercel deploy --prod --yes --token="${VERCEL_TOKEN}"
-          echo "Triggered Vercel production deploy for ${GITHUB_REF_NAME}."
+          if [ -z "${VERCEL_DEPLOY_HOOK_URL}" ]; then
+            echo "::notice::VERCEL_DEPLOY_HOOK_URL is not configured; skipping Vercel deploy."
+            exit 0
+          fi
+          if ! curl -fsS --max-time 30 -X POST -o /dev/null "${VERCEL_DEPLOY_HOOK_URL}" 2>/dev/null; then
+            echo "::error::Vercel deploy hook request failed."
+            exit 1
+          fi
+          echo "Triggered Vercel deploy hook for ${GITHUB_REF_NAME}."
 
   deploy-render:
     name: Trigger Render deploy (GA tags only)

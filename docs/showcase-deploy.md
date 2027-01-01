@@ -136,14 +136,14 @@ flowchart LR
 
 To keep PR merges to `master` safe while batching multi-PR UI/feature work:
 
-- **Vercel (unconnected Hobby org repo + `apps/web/vercel.json`):** Vercel
-  Hobby projects cannot connect directly to a GitHub organization repo, so
-  `vaeloom.vercel.app` does **not** auto-deploy on `master` merges. Instead,
-  `.github/workflows/release.yml` (`deploy-vercel`) runs `vercel deploy --prod`
-  via CLI on GA tags using `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and
-  `VERCEL_PROJECT_ID` (synced from Infisical `prod /github` → GitHub Actions
-  secrets). `apps/web/vercel.json` also sets `git.deploymentEnabled.master =
-  false` as a safeguard if Git integration is ever connected later.
+- **Vercel (`apps/web/vercel.json` + Deploy Hook):** sets
+  `git.deploymentEnabled.master = false` so merges to `master` do **not**
+  auto-deploy production while feature-branch Preview URLs and Deploy Hooks stay
+  active. Leave Vercel's **Ignored Build Step** on its path filter (do **not**
+  set "Don't build anything", which can cancel Deploy Hooks). Create a Deploy
+  Hook targeting `master` in **Vercel → Project Settings → Git → Deploy Hooks**
+  and store it in Infisical `prod /github` as `VERCEL_DEPLOY_HOOK_URL` (synced
+  to GitHub Actions secrets).
 - **Render:** set **Settings → Build & Deploy → Auto-Deploy** to **Off** (keep
   `apps/api/**` build filters if ever re-enabled), copy the **Deploy Hook** URL,
   and store it in Infisical `prod /github` as `RENDER_DEPLOY_HOOK_URL` (synced
