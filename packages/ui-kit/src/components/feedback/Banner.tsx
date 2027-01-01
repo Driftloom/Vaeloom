@@ -32,8 +32,9 @@ export const Banner: React.FC<BannerProps> = ({
   const vStyle = variantStyles[variant] || variantStyles.info;
 
   return (
-    <aside
-      role="banner"
+    <div
+      role="region"
+      aria-label={title}
       className={`w-full border-b py-2.5 px-4 flex items-center justify-between gap-4 text-sm ${vStyle} ${className}`.trim()}
     >
       <div className="flex items-center gap-2.5 min-w-0">
@@ -66,7 +67,7 @@ export const Banner: React.FC<BannerProps> = ({
           </button>
         )}
       </div>
-    </aside>
+    </div>
   );
 };
 

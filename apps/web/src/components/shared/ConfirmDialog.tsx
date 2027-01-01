@@ -13,6 +13,9 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   variant?: 'danger' | 'warning' | 'default';
   loading?: boolean;
+  requireText?: string;
+  requireTextLabel?: string;
+  requireTextPlaceholder?: string;
 }
 
 export function ConfirmDialog(props: ConfirmDialogProps) {

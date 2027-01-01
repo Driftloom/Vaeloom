@@ -32,7 +32,7 @@ const variantSignature: Record<Variant, string[]> = {
   secondary: ['bg-surface-hover', 'border', 'focus-visible:ring-border'],
   outline: ['bg-transparent', 'border', 'hover:bg-surface-hover'],
   ghost: ['bg-transparent', 'hover:bg-surface-hover'],
-  danger: ['bg-error', 'text-error-fg', 'focus-visible:ring-error'],
+  danger: ['bg-error', 'text-error-on-solid', 'focus-visible:ring-error'],
 };
 
 describe('Button', () => {
@@ -678,7 +678,9 @@ describe('Feedback and layout primitives', () => {
         onClose={onClose}
       />,
     );
-    expect(screen.getByRole('banner').textContent).toContain('Maintenance');
+    expect(screen.getByRole('region', { name: 'Maintenance' }).textContent).toContain(
+      'Maintenance',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Read more' }));
     expect(onAction).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Close banner' }));

@@ -44,12 +44,14 @@ function applyTheme(theme: Theme): void {
     root.classList.remove('light', 'dark', 'high-contrast');
     root.classList.add(theme);
     root.setAttribute('data-theme', theme);
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) meta.content = THEME_BG[theme];
   }
 }
 
 const THEME_BG: Record<Theme, string> = {
-  dark: '#000000',
-  light: '#F7F8FC',
+  dark: '#0D0D10',
+  light: '#FAFAFA',
   'high-contrast': '#000000',
 };
 
@@ -71,15 +73,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       setThemeState(clientTheme);
     }
     applyTheme(clientTheme);
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) meta.content = THEME_BG[clientTheme];
   }, []);
-
-  useEffect(() => {
-    applyTheme(theme);
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) meta.content = THEME_BG[theme];
-  }, [theme]);
 
   // Follow OS changes only while the user has not made an explicit choice.
   useEffect(() => {
@@ -94,11 +88,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     if (stored === 'light' || stored === 'dark' || stored === 'high-contrast') return;
 
     const onChange = (): void => {
-      if (mqContrast.matches) {
-        setThemeState('high-contrast');
-      } else {
-        setThemeState(mqLight.matches ? 'light' : 'dark');
-      }
+      const next: Theme = mqContrast.matches ? 'high-contrast' : mqLight.matches ? 'light' : 'dark';
+      setThemeState(next);
+      applyTheme(next);
     };
     mqLight.addEventListener('change', onChange);
     mqContrast.addEventListener('change', onChange);

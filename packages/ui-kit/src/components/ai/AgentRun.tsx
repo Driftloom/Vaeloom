@@ -44,7 +44,7 @@ export const AgentRun: React.FC<AgentRunProps> = ({
         <div className="flex items-center gap-2">
           <span className="text-text-secondary tabular-nums">{totalDuration}</span>
           <span
-            className={`px-1.5 py-0.5 rounded text-2xs uppercase font-semibold ${
+            className={`px-1.5 py-0.5 rounded text-xs font-medium ${
               status === 'success'
                 ? 'bg-success/15 text-success'
                 : status === 'failed'

@@ -23,7 +23,7 @@ const variantStyles = {
   secondary:
     'bg-surface text-text border border-border-subtle hover:border-border-strong hover:bg-surface-200',
   ghost: 'bg-transparent text-text-secondary hover:text-text hover:bg-surface-200',
-  danger: 'bg-error text-error-fg hover:opacity-90',
+  danger: 'bg-error text-error-on-solid hover:opacity-90',
   ai: 'bg-accent text-accent-fg hover:opacity-90',
 };
 

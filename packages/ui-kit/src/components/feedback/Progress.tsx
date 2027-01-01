@@ -52,8 +52,8 @@ export const Progress: React.FC<ProgressProps> = ({
         className={`w-full bg-surface-200 rounded-full overflow-hidden border border-border-subtle ${hClass}`}
       >
         <div
-          className={`${vClass} h-full transition-all duration-300 ease-out rounded-full`}
-          style={{ width: `${percentage}%` }}
+          className={`${vClass} h-full w-full origin-left transition-transform duration-300 ease-out rounded-full`}
+          style={{ transform: `scaleX(${percentage / 100})` }}
         />
       </div>
     </div>

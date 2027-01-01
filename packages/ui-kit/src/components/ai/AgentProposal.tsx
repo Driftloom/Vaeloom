@@ -54,7 +54,7 @@ export const AgentProposal: React.FC<AgentProposalProps> = ({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className={`text-2xs uppercase font-semibold px-2 py-0.5 rounded border ${iStyle}`}>
+          <span className={`text-xs font-medium px-2 py-0.5 rounded border ${iStyle}`}>
             {impactLevel} impact
           </span>
           {!isReversible && (
@@ -79,7 +79,7 @@ export const AgentProposal: React.FC<AgentProposalProps> = ({
             <button
               type="button"
               onClick={() => onInspect(id)}
-              className={`inline-flex items-center text-xs text-text-muted hover:text-text underline ${MIN_TOUCH_TARGET}`}
+              className={`inline-flex items-center text-xs text-text-muted hover:text-text underline rounded focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${MIN_TOUCH_TARGET}`}
             >
               Inspect Telemetry
             </button>

@@ -57,9 +57,9 @@ describe('IconButton foregrounds are token-driven', () => {
     expect(BUTTON_SOURCE).toContain('text-action-fg');
   });
 
-  it('uses --error-fg for the danger variant, matching Button', () => {
-    expect(classesFor('danger')).toContain('text-error-fg');
-    expect(BUTTON_SOURCE).toContain('text-error-fg');
+  it('uses --error-on-solid for the danger variant, matching Button', () => {
+    expect(classesFor('danger')).toContain('text-error-on-solid');
+    expect(BUTTON_SOURCE).toContain('text-error-on-solid');
   });
 
   it('uses --accent-fg for the ai variant', () => {
@@ -70,7 +70,7 @@ describe('IconButton foregrounds are token-driven', () => {
     // The actual defect: two components, one variant name, two foregrounds.
     const iconClasses = classesFor('danger');
     expect(iconClasses.some((c) => c.startsWith('text-'))).toBe(true);
-    expect(iconClasses).toContain('text-error-fg');
+    expect(iconClasses).toContain('text-error-on-solid');
     expect(iconClasses).not.toContain('text-white');
   });
 });
@@ -94,5 +94,10 @@ describe('--accent-fg exists and is contrast-bearing in every theme', () => {
   it('is declared in all three theme blocks, never missing', () => {
     const declarations = GLOBALS_CSS.match(/--accent-fg:/g) ?? [];
     expect(declarations.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('declares --error-on-solid in all three theme blocks', () => {
+    const declarations = GLOBALS_CSS.match(/--error-on-solid:/g) ?? [];
+    expect(declarations.length).toBe(3);
   });
 });

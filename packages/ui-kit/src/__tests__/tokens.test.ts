@@ -47,11 +47,10 @@ describe('Vaeloom Design Token Engine (DS-GATE-03)', () => {
     expect(css).toContain('.dark');
     expect(css).toContain('.light');
     expect(css).toContain('.high-contrast');
-    // Canvas values are now taken verbatim from globals.css. The dark canvas is
-    // the brand pure black (#000000) and the light canvas #f7f8fc; the previous
-    // #08080a / #f8f9fc came from a hand-authored JSON that had drifted.
-    expect(css).toContain('--color-bg-canvas: #000000');
-    expect(css).toContain('--color-bg-canvas: #f7f8fc');
+    // Canvas values are now taken verbatim from globals.css (SP-00 Calm Carbon /
+    // Crisp Paper reset): #0d0d10 dark canvas and #fafafa light canvas.
+    expect(css).toContain('--color-bg-canvas: #0d0d10');
+    expect(css).toContain('--color-bg-canvas: #fafafa');
     expect(css).toContain('--radius-md: 6px');
     expect(css).toContain('--radius-control: var(--radius-md)');
     expect(css).toContain('--radius-card: var(--radius-lg)');
@@ -282,13 +281,20 @@ describe('generated token JSON is in sync with globals.css', () => {
     //         foreground, which is ~1.07:1 on the high-contrast accent (pure
     //         #FFFF00). Declared in all three theme blocks; the per-theme values
     //         are asserted in IconButton.test.tsx.
+    //   123  + --error-on-solid (1) + 8 --domain-* semantic accent tokens
+    //         (--domain-ops, chat, agents, tools, memory, docs, career, system),
+    //         declared in dark, light, and high-contrast (SP-00 reset).
     //
     // Bump deliberately, and note the delta in the commit.
-    expect(runtimeNames).toHaveLength(114);
+    expect(runtimeNames).toHaveLength(123);
     expect(runtimeNames).toContain('--accent-fg');
+    expect(runtimeNames).toContain('--error-on-solid');
     expect(runtimeNames).toContain('--primary-fg');
     expect(runtimeNames).toContain('--primary-700');
     expect(runtimeNames).toContain('--error-active');
+    for (const domain of ['ops', 'chat', 'agents', 'tools', 'memory', 'docs', 'career', 'system']) {
+      expect(runtimeNames).toContain(`--domain-${domain}`);
+    }
     // All 15 AI semantic states must exist, or the token JSON would go back to
     // claiming coverage the runtime does not have.
     for (const state of ['proposed', 'processing', 'verified', 'needs-review', 'blocked']) {
@@ -356,5 +362,86 @@ describe('generateCssVariables() is internally self-consistent', () => {
         `--font-size-${key}: ${primitives.typography.fontSize[key].size};`,
       );
     }
+  });
+});
+
+describe('SP-00 contrast & prefers-contrast regression guards', () => {
+  const globalsCss = readFileSync(GLOBALS_CSS, 'utf8');
+
+  const lum = (triplet: string): number => {
+    const parts = triplet.trim().split(/\s+/).map(Number);
+    const ch = (v: number) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * ch(parts[0]!) + 0.7152 * ch(parts[1]!) + 0.0722 * ch(parts[2]!);
+  };
+
+  const ratio = (a: string, b: string): number => {
+    const la = lum(a);
+    const lb = lum(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+
+  const readToken = (block: string, name: string): string => {
+    const m = block.match(new RegExp(`${name}:\\s*([^;]+);`));
+    if (!m?.[1]) throw new Error(`Missing ${name}`);
+    return m[1].trim();
+  };
+
+  const blocks = [
+    {
+      name: 'dark',
+      body: globalsCss.slice(globalsCss.indexOf(':root,\n.dark {'), globalsCss.indexOf('.light {')),
+    },
+    {
+      name: 'light',
+      body: globalsCss.slice(globalsCss.indexOf('.light {'), globalsCss.indexOf('.high-contrast,')),
+    },
+    {
+      name: 'high-contrast',
+      body: globalsCss.slice(
+        globalsCss.indexOf('.high-contrast,'),
+        globalsCss.indexOf('@media (prefers-contrast'),
+      ),
+    },
+  ];
+
+  it('keeps solid buttons and all 8 domain accents at WCAG AA (>= 4.5:1) in all 3 themes', () => {
+    for (const { body } of blocks) {
+      const surface = readToken(body, '--surface');
+      expect(
+        ratio(readToken(body, '--error'), readToken(body, '--error-on-solid')),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        ratio(readToken(body, '--action'), readToken(body, '--action-fg')),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        ratio(readToken(body, '--accent'), readToken(body, '--accent-fg')),
+      ).toBeGreaterThanOrEqual(4.5);
+      for (const domain of [
+        'ops',
+        'chat',
+        'agents',
+        'tools',
+        'memory',
+        'docs',
+        'career',
+        'system',
+      ]) {
+        expect(ratio(surface, readToken(body, `--domain-${domain}`))).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('scopes @media (prefers-contrast: more) so .light never inherits yellow-on-white', () => {
+    const media = globalsCss.slice(globalsCss.indexOf('@media (prefers-contrast: more)'));
+    const nextLayer = media.slice(0, media.indexOf('@layer base'));
+    expect(nextLayer).toContain(':root:not(.light)');
+    expect(nextLayer).toContain('.light {');
+  });
+
+  it('declares no :root:not(.dark) landing overrides that break high-contrast', () => {
+    expect(globalsCss).not.toContain(':root:not(.dark)');
   });
 });

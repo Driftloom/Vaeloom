@@ -44,8 +44,8 @@ describe('Input, Select, Textarea, FormField validation wiring', () => {
   it('Input links its label, error and description', () => {
     render(<Input label="Work Email" error="Required" />);
     const input = screen.getByRole('textbox') as HTMLInputElement;
-    expect(screen.getByText('Work Email').getAttribute('for')).toBe('work-email');
-    expect(input.id).toBe('work-email');
+    expect(input.id).toBeTruthy();
+    expect(screen.getByText('Work Email').getAttribute('for')).toBe(input.id);
     expect(input.getAttribute('aria-invalid')).toBe('true');
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toBe('Required');
@@ -543,7 +543,7 @@ describe('AI and memory surfaces', () => {
       />,
     );
     expect(container.textContent).toContain('connector.mcp.execute');
-    expect(container.textContent).toContain('[execute]');
+    expect(container.textContent).toContain(' execute');
     expect(container.firstElementChild?.getAttribute('title')).toBe('Runs MCP tools');
   });
 

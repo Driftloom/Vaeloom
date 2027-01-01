@@ -28,16 +28,14 @@ export function AIInsight({
 }: AIInsightProps) {
   return (
     <Card
-      className={`p-4 border-l-4 border-l-primary bg-linear-to-r from-primary/5 via-surface to-surface transition-all ${className}`}
+      className={`p-4 border-l-2 border-l-domain-agents bg-surface transition-[color,background-color,border-color,box-shadow] ${className}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <div className="w-6 h-6 rounded bg-ai-proposed/10 text-ai-proposed-fg flex items-center justify-center shrink-0">
             <BrainIcon size={14} />
           </div>
-          <span className="text-xs font-semibold text-text uppercase tracking-wider">
-            {sourceAgent} Insight
-          </span>
+          <span className="text-xs font-medium text-text-secondary">{sourceAgent}</span>
         </div>
         {confidence !== undefined && (
           <Badge variant="primary" size="sm">

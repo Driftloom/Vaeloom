@@ -38,7 +38,7 @@ export const MemoryTimeline: React.FC<MemoryTimelineProps> = ({ items, className
             <div className="text-xs">
               <div className="flex items-center gap-2 mb-0.5">
                 <span className="font-semibold text-text">{item.title}</span>
-                <span className="text-2xs uppercase font-mono px-1.5 py-0.2 rounded bg-surface-200 text-text-muted">
+                <span className="text-xs px-1.5 py-0.5 rounded bg-surface-200 text-text-muted">
                   {item.action}
                 </span>
               </div>

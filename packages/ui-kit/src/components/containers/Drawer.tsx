@@ -64,22 +64,22 @@ export const Drawer: React.FC<DrawerProps> = ({
     >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-overlay/60 transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Drawer Body */}
       <div
-        className={`relative z-10 w-full ${sStyle} bg-surface border-l border-border-subtle shadow-2xl flex flex-col h-full animate-slide-in-from-right duration-200`}
+        className={`relative z-10 w-full ${sStyle} bg-surface-elevated border-l border-border shadow-elevated flex flex-col h-full animate-slide-in-from-right`}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border-subtle">
           <div>
             {title && (
-              <h3 id={titleId} className="text-base font-semibold text-text">
+              <h2 id={titleId} className="text-base font-semibold text-text">
                 {title}
-              </h3>
+              </h2>
             )}
             {description && <p className="text-xs text-text-secondary mt-0.5">{description}</p>}
           </div>

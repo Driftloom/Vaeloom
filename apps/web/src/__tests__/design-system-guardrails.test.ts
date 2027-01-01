@@ -177,7 +177,7 @@ describe('Tailwind class definitions', () => {
       'bg-action',
       'text-action-fg',
       'bg-surface-hover',
-      'text-error-fg',
+      'text-error-on-solid',
       'focus-visible:ring-accent',
       'focus-visible:ring-border',
       'focus-visible:ring-error',

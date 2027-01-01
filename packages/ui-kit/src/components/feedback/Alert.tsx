@@ -69,7 +69,7 @@ export const Alert: React.FC<AlertProps> = ({
         <IconComponent size={18} />
       </div>
       <div className="flex-1 min-w-0">
-        {title && <h5 className="font-semibold text-sm mb-0.5 leading-5">{title}</h5>}
+        {title && <p className="font-semibold text-sm mb-0.5 leading-5">{title}</p>}
         {description && <div className="text-xs leading-relaxed opacity-90">{description}</div>}
         {children}
       </div>

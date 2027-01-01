@@ -61,18 +61,19 @@ export function PageHeader({
   const headingId = titleId ?? fallbackId;
 
   return (
-    <header className={`space-y-3 ${className}`}>
+    <header className={`space-y-2 ${className}`}>
       {breadcrumb}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 flex-1">
-          {eyebrow && <p className="eyebrow mb-1.5 text-text-muted">{eyebrow}</p>}
-          <h1 id={headingId} className="text-3xl font-display font-medium text-text tracking-tight">
+          {eyebrow && <p className="mb-1 text-xs font-medium text-text-muted">{eyebrow}</p>}
+          <h1
+            id={headingId}
+            className="text-2xl font-sans font-semibold text-text tracking-tight text-balance"
+          >
             {title}
           </h1>
           {description && (
-            <p className="mt-1.5 text-sm leading-relaxed text-text-muted max-w-2xl">
-              {description}
-            </p>
+            <p className="mt-1 text-sm leading-relaxed text-text-muted max-w-2xl">{description}</p>
           )}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}

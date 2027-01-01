@@ -37,12 +37,13 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
     },
     ref,
   ) => {
-    const selectId = id || label?.toLowerCase().replace(/\s+/g, '-');
+    const generatedId = React.useId();
+    const selectId = id || generatedId;
 
     const baseClasses =
-      'block w-full whitespace-nowrap appearance-none rounded-md border bg-background px-3 py-2 pr-9 text-sm text-text shadow-xs transition-colors focus:outline-hidden focus:ring-2 focus:ring-offset-0 disabled:opacity-50 disabled:cursor-not-allowed';
-    const normalClasses = 'border-border focus:border-primary focus:ring-primary';
-    const errorClasses = 'border-error focus:border-error focus:ring-error';
+      'block w-full whitespace-nowrap appearance-none rounded-lg border bg-surface-100 px-3 py-2 pr-9 text-sm text-text shadow-xs transition-colors focus:outline-hidden focus:ring-2 focus:ring-offset-0 disabled:opacity-50 disabled:cursor-not-allowed';
+    const normalClasses = 'border-border focus:border-accent focus:ring-accent/20';
+    const errorClasses = 'border-error focus:border-error focus:ring-error/20';
 
     return (
       <div className="space-y-1 w-full">
@@ -86,7 +87,13 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
             ))}
           </select>
           <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5 text-text-muted">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg
+              className="w-4 h-4"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              aria-hidden="true"
+            >
               <path
                 strokeLinecap="round"
                 strokeLinejoin="round"

@@ -144,14 +144,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       suppressHydrationWarning
     >
       <head>
+        <meta name="theme-color" content="#0d0d10" />
         {/* Pre-paint theme resolution — prevents flash of wrong theme. The
             brand default is dark; stored user choice or OS light preference
-            is applied before first paint. */}
+            is applied before first paint. Must follow the theme-color meta tag
+            so querySelector finds and updates it before hydration. */}
         <script
           nonce={nonce}
           suppressHydrationWarning
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='dark'&&t!=='high-contrast'){if(window.matchMedia('(prefers-contrast: more)').matches){t='high-contrast';}else{t=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}}var r=document.documentElement;r.classList.remove('light','dark','high-contrast');r.classList.add(t);r.setAttribute('data-theme',t);}catch(e){}})();`,
+            __html: `(function(){try{var t=localStorage.getItem('theme');if(t!=='light'&&t!=='dark'&&t!=='high-contrast'){if(window.matchMedia('(prefers-contrast: more)').matches){t='high-contrast';}else{t=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}}var r=document.documentElement;r.classList.remove('light','dark','high-contrast');r.classList.add(t);r.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute('content',t==='light'?'#fafafa':t==='high-contrast'?'#000000':'#0d0d10');}}catch(e){}})();`,
           }}
         />
         <meta name="application-name" content="Vaeloom" />
@@ -160,7 +162,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <meta name="apple-mobile-web-app-title" content="Vaeloom" />
         <meta name="format-detection" content="telephone=no" />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta name="theme-color" content="#000000" />
       </head>
       <body className="antialiased h-full min-h-screen bg-background text-text">
         <ErrorTrackingBoundary>
