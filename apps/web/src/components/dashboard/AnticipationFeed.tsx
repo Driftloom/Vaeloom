@@ -105,9 +105,9 @@ export function AnticipationFeed({ workspaceId }: AnticipationFeedProps) {
       await mutate();
       setFeedback({
         kind: 'ok',
-        text: 'Marked approved. Check Schedule or Approvals to follow up.',
+        text: 'Approval recorded. Follow up manually — no automatic action runs yet.',
       });
-      window.setTimeout(() => setFeedback(null), 5500);
+      window.setTimeout(() => setFeedback(null), 6000);
     } catch {
       setFeedback({ kind: 'error', text: 'Could not approve suggestion. Please try again.' });
     } finally {

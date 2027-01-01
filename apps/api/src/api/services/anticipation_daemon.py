@@ -208,13 +208,18 @@ class AnticipationDaemonService:
             if latest_scale and latest_scale.action_commitments:
                 unresolved = latest_scale.action_commitments[:2]
                 first_item = str(unresolved[0]).strip().rstrip(".")
-                dup_stmt = select(ProactiveProposal.id).where(
+                normalized_item = first_item.casefold()
+                existing_stmt = select(ProactiveProposal.action_payload).where(
                     ProactiveProposal.workspace_id == workspace_id,
+                    ProactiveProposal.user_id == user_id,
                     ProactiveProposal.trigger_type == "COMMITMENT_GAP",
-                    ProactiveProposal.summary.like(f"%{first_item}%"),
                 )
-                dup_res = await db.execute(dup_stmt)
-                if dup_res.scalar_one_or_none() is None:
+                existing_res = await db.execute(existing_stmt)
+                already_proposed = {
+                    str((payload or {}).get("commitment", "")).strip().rstrip(".").casefold()
+                    for payload in existing_res.scalars().all()
+                }
+                if normalized_item and normalized_item not in already_proposed:
                     prop = ProactiveProposal(
                         id=uuid.uuid4(),
                         user_id=user_id,

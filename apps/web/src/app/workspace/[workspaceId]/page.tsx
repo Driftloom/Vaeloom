@@ -107,10 +107,14 @@ export default function DashboardPage() {
   const activityEvents = events.slice(0, 10);
   const nowMs = Date.now();
   const allDeadlineEvents = events.filter(isDeadlineEvent);
-  const upcomingDeadlineEvents = allDeadlineEvents.filter(
-    (e) => new Date(e.payload.deadline as string).getTime() >= nowMs,
-  );
-  const overdueDeadlineCount = allDeadlineEvents.length - upcomingDeadlineEvents.length;
+  const upcomingDeadlineEvents: DeadlineEvent[] = [];
+  let overdueDeadlineCount = 0;
+  for (const evt of allDeadlineEvents) {
+    const ts = new Date(evt.payload.deadline as string).getTime();
+    if (!Number.isFinite(ts)) continue;
+    if (ts >= nowMs) upcomingDeadlineEvents.push(evt);
+    else overdueDeadlineCount += 1;
+  }
   const deadlineEvents = upcomingDeadlineEvents.slice(0, 5);
   const agentCount = agents?.length ?? 0;
   const memoryCount = memories?.length ?? 0;

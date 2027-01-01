@@ -157,8 +157,7 @@ class TestPhase4:
         assert scan_c2.status_code == 200
         gap_props = [p for p in scan_c2.json()["proposals"] if p["trigger_type"] == "COMMITMENT_GAP"]
         assert len(gap_props) == 1
-        assert ".." not in gap_props[0]["summary"]
-        assert "'.'." not in gap_props[0]["summary"]
+        assert gap_props[0]["summary"] == "Open commitment from recent daily log: 'Ship dashboard honesty patch'."
 
     async def test_agent_federation_p2p_handshake(self, client: AsyncClient):
         """Verify cross-workspace agent delegation guarded by W3C capability credentials."""

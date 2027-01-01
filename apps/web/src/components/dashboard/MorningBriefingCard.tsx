@@ -153,15 +153,14 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
             <span className="text-xs text-text-dim tabular-nums">{briefing.briefingDate}</span>
           </div>
           <p className="text-xs text-text-muted mt-1">
-            No workspace activity or commitments recorded yet. Add a document, start a chat, or log
-            priorities in{' '}
+            No workspace activity or commitments recorded yet. Add a document, start a chat, or view{' '}
             <Link
               href={`/workspace/${workspaceId}/memory/scale`}
               className="text-text underline underline-offset-2 hover:opacity-80"
             >
               Memory Rollups
             </Link>{' '}
-            to generate your daily briefing.
+            for daily logs and summaries.
           </p>
           {feedback && (
             <p

@@ -171,8 +171,8 @@ class OvernightCognitionService:
             )
             daily_log_id = daily_node.id
 
-        # 3. Weekly Rollup Trigger Check (if Sunday)
-        if combined_traces and yesterday.weekday() == 6:  # Sunday
+        # 3. Weekly Rollup Trigger Check (if Sunday — inspects the full week's DAILY nodes)
+        if yesterday.weekday() == 6:  # Sunday
             week_start = start_of_yesterday - timedelta(days=6)
             try:
                 await scale_memory_service.rollup_daily_to_weekly(

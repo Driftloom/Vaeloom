@@ -153,7 +153,7 @@ class RealityGapService:
                     for act in activity_summaries[:3]
                 ],
                 behavioral_insights=["No commitments recorded for this window yet."],
-                friction_recommendation="Add 1-3 daily commitments in Memory Rollups to start tracking follow-through.",
+                friction_recommendation="View Memory Rollups to inspect daily logs and synthesize weekly summaries.",
             )
 
         # Synthesize matching via LLM or keyword heuristic
