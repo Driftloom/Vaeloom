@@ -40,10 +40,14 @@ test.describe('negative paths', () => {
   test('an unknown public route renders the full 404 page', async ({ page }) => {
     await page.goto('/definitely-not-a-real-public-route', { waitUntil: 'domcontentloaded' });
 
-    await expect(page.getByRole('heading', { level: 1, name: '404' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'Page not found' })).toBeVisible();
-    await expect(page.getByText(/does not exist or has been moved/i)).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Go Home' })).toHaveAttribute('href', '/');
+    await expect(page.getByText('404', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible();
+    await expect(page.getByText(/does not exist or has moved/i)).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open workspace' })).toHaveAttribute(
+      'href',
+      '/workspace',
+    );
+    await expect(page.getByRole('link', { name: 'Go home' })).toHaveAttribute('href', '/');
     // The public 404 must not leak the authenticated workspace shell.
     await expect(page.getByRole('navigation', { name: 'Workspace navigation' })).toHaveCount(0);
   });
