@@ -21,8 +21,13 @@ import {
   TerminalIcon,
   PlugIcon,
   CalendarIcon,
+  CheckIcon,
   CheckSquareIcon,
+  EditIcon,
   LockIcon,
+  MessageIcon,
+  SparklesIcon,
+  UserIcon,
   UsersIcon,
   MailIcon,
   HelpCircleIcon,
@@ -34,6 +39,7 @@ import {
   DownloadIcon,
   LogOutIcon,
   BellIcon,
+  ZapIcon,
   Spinner,
 } from '@vaeloom/ui-kit';
 
@@ -63,17 +69,17 @@ const RECENT_KEY = 'vaeloom.commandCenter.recent';
 const ROUTE_ICONS: Record<string, React.ReactNode> = {
   dashboard: <CpuIcon size={16} />,
   capabilities: <TerminalIcon size={16} />,
-  chat: <BrainIcon size={16} />,
+  chat: <MessageIcon size={16} />,
   agents: <UsersIcon size={16} />,
-  cognition: <CpuIcon size={16} />,
+  cognition: <ZapIcon size={16} />,
   council: <UsersIcon size={16} />,
   memory: <BrainIcon size={16} />,
   search: <SearchIcon size={16} />,
   files: <FileTextIcon size={16} />,
-  career: <BriefcaseIcon size={16} />,
-  resume: <FileTextIcon size={16} />,
+  career: <SparklesIcon size={16} />,
+  resume: <EditIcon size={16} />,
   jobs: <BriefcaseIcon size={16} />,
-  applications: <FileTextIcon size={16} />,
+  applications: <CheckIcon size={16} />,
   tasks: <CheckSquareIcon size={16} />,
   history: <ClockIcon size={16} />,
   schedule: <CalendarIcon size={16} />,
@@ -81,9 +87,9 @@ const ROUTE_ICONS: Record<string, React.ReactNode> = {
   connectors: <PlugIcon size={16} />,
   email: <MailIcon size={16} />,
   notifications: <BellIcon size={16} />,
-  profile: <UsersIcon size={16} />,
+  profile: <UserIcon size={16} />,
   settings: <SettingsIcon size={16} />,
-  security: <ShieldIcon size={16} />,
+  security: <LockIcon size={16} />,
   vault: <LockIcon size={16} />,
   help: <HelpCircleIcon size={16} />,
   billing: <DatabaseIcon size={16} />,
@@ -113,8 +119,8 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 const THEME_LABELS = {
-  dark: 'Calm Carbon',
-  light: 'Crisp Paper',
+  dark: 'Dark',
+  light: 'Light',
   'high-contrast': 'High Contrast',
 } as const;
 
@@ -198,7 +204,11 @@ export function CommandCenter({
   }, [ws, router, onClose, isEnterprise]);
 
   const nextThemeLabel =
-    theme === 'dark' ? 'Crisp Paper' : theme === 'light' ? 'High Contrast' : 'Calm Carbon';
+    theme === 'dark'
+      ? THEME_LABELS.light
+      : theme === 'light'
+        ? THEME_LABELS['high-contrast']
+        : THEME_LABELS.dark;
 
   const actionCommands = useMemo<CommandItem[]>(() => {
     return [

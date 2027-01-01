@@ -32,7 +32,7 @@ export const Button: React.FC<ButtonProps> = ({
     primary:
       'bg-action text-action-fg hover:bg-action-hover active:bg-action-active focus-visible:ring-accent',
     secondary:
-      'bg-surface-hover text-text hover:bg-surface-active focus-visible:ring-border border border-border',
+      'bg-surface-hover text-text hover:bg-surface-active focus-visible:ring-border border border-border-strong',
     outline:
       'bg-transparent text-text hover:bg-surface-hover focus-visible:ring-border border border-border',
     ghost: 'bg-transparent text-text hover:bg-surface-hover focus-visible:ring-border',

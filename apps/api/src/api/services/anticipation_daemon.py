@@ -207,24 +207,32 @@ class AnticipationDaemonService:
             latest_scale = scale_res.scalar_one_or_none()
             if latest_scale and latest_scale.action_commitments:
                 unresolved = latest_scale.action_commitments[:2]
-                prop = ProactiveProposal(
-                    id=uuid.uuid4(),
-                    user_id=user_id,
-                    workspace_id=workspace_id,
-                    trigger_type="COMMITMENT_GAP",
-                    title="Active Strategic Commitment Nudge",
-                    summary=f"Unfinished priority commitment from recent daily log: '{unresolved[0]}'.",
-                    proposed_action="SCHEDULE_FOCUS_BLOCK",
-                    action_payload={
-                        "commitment": unresolved[0],
-                        "scale_node_id": str(latest_scale.id),
-                    },
-                    urgency="LOW",
-                    status="PENDING",
-                    relevance_score=0.78,
+                first_item = str(unresolved[0]).strip().rstrip(".")
+                dup_stmt = select(ProactiveProposal.id).where(
+                    ProactiveProposal.workspace_id == workspace_id,
+                    ProactiveProposal.trigger_type == "COMMITMENT_GAP",
+                    ProactiveProposal.summary.like(f"%{first_item}%"),
                 )
-                db.add(prop)
-                new_proposals.append(prop)
+                dup_res = await db.execute(dup_stmt)
+                if dup_res.scalar_one_or_none() is None:
+                    prop = ProactiveProposal(
+                        id=uuid.uuid4(),
+                        user_id=user_id,
+                        workspace_id=workspace_id,
+                        trigger_type="COMMITMENT_GAP",
+                        title=f"Follow up on: {first_item[:60]}",
+                        summary=f"Open commitment from recent daily log: '{first_item}'.",
+                        proposed_action="SCHEDULE_FOCUS_BLOCK",
+                        action_payload={
+                            "commitment": first_item,
+                            "scale_node_id": str(latest_scale.id),
+                        },
+                        urgency="LOW",
+                        status="PENDING",
+                        relevance_score=0.78,
+                    )
+                    db.add(prop)
+                    new_proposals.append(prop)
 
         await db.commit()
         for p in new_proposals:
@@ -258,7 +266,7 @@ class AnticipationDaemonService:
         workspace_id: uuid.UUID,
         proposal_id: uuid.UUID,
     ) -> ProactiveProposal | None:
-        """Marks proposal as ACCEPTED and ready for agent execution."""
+        """Marks a proposal as ACCEPTED (does not execute external actions automatically)."""
         stmt = select(ProactiveProposal).where(
             ProactiveProposal.id == proposal_id,
             ProactiveProposal.workspace_id == workspace_id,

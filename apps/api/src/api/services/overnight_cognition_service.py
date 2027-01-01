@@ -37,11 +37,15 @@ class MorningBriefing(BaseModel):
     briefing_date: str  # YYYY-MM-DD
     user_id: uuid.UUID
     workspace_id: uuid.UUID
-    top_priorities: list[str] = Field(..., max_length=5, description="3-5 high-leverage focus items for today")
+    top_priorities: list[str] = Field(
+        default_factory=list,
+        max_length=5,
+        description="Up to 5 grounded focus items for today (empty when no workspace activity exists)",
+    )
     reality_gap: RealityGapAnalysis
     resolved_friction: list[str] = Field(default_factory=list)
     open_friction: list[str] = Field(default_factory=list)
-    micro_learning: MicroLearningNudge
+    micro_learning: MicroLearningNudge | None = None
     daily_log_id: uuid.UUID | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
@@ -109,31 +113,30 @@ class OvernightCognitionService:
         action_texts = [f"Action: {a.action_type} - {a.tool_name or ''}" for a in actions]
         combined_traces = "\n".join((memory_texts + action_texts)[:40])
 
-        daily_summary = f"Daily log for {yesterday.date()}: Normal activity cycle."
-        key_insights = ["Consistent workspace progression maintained."]
-        friction_points = []
-        unresolved = []
-        action_commitments = [
-            "Review core deliverables and align priority queue.",
-            "Consolidate outstanding documentation.",
-            "Execute scheduled agent tasks.",
-        ]
+        daily_summary = ""
+        key_insights: list[str] = []
+        friction_points: list[str] = []
+        unresolved: list[str] = []
+        action_commitments: list[str] = []
+        daily_log_id: uuid.UUID | None = None
 
         if combined_traces:
+            daily_summary = f"Daily log for {yesterday.date()}: Processed {len(raw_memories)} memories and {len(actions)} agent actions."
+            key_insights = [m.title for m in raw_memories[:3]]
             try:
                 prompt = (
-                    f"You are the PIOS Overnight Cognition Engine. Synthesize the following daily event traces into a structured Daily Log.\n"
+                    f"Synthesize the following daily event traces into a structured Daily Log.\n"
                     f"Traces:\n{combined_traces}\n\n"
                     f"Output valid JSON with keys:\n"
                     f"- 'summary': 2-3 sentence overview\n"
                     f"- 'key_insights': list of 2-3 key takeaways\n"
                     f"- 'friction_points': list of friction points or blockers encountered\n"
                     f"- 'unresolved_questions': list of open questions\n"
-                    f"- 'commitments_for_tomorrow': list of 3 top priorities for tomorrow"
+                    f"- 'commitments_for_tomorrow': list of up to 3 top priorities for tomorrow"
                 )
                 llm_res = await llm_service.generate_completion(
                     [
-                        {"role": "system", "content": "You are the PIOS Overnight Cognition Engine."},
+                        {"role": "system", "content": "You summarize daily workspace activity in plain, direct language."},
                         {"role": "user", "content": prompt},
                     ],
                     temperature=0.2,
@@ -148,30 +151,28 @@ class OvernightCognitionService:
                 action_commitments = data.get("commitments_for_tomorrow", action_commitments)
             except Exception as e:
                 logger.warning("LLM daily consolidation fallback used: %s", e)
-                if raw_memories:
-                    daily_summary = f"Daily Log ({yesterday.date()}): Processed {len(raw_memories)} memories and {len(actions)} agent operations."
-                    key_insights = [m.title for m in raw_memories[:3]]
 
-        # Persist Daily ScaleMemoryNode
-        daily_node = await scale_memory_service.create_node(
-            db,
-            user_id=user_id,
-            workspace_id=workspace_id,
-            data=ScaleMemoryCreate(
-                tier=ScaleTier.DAILY,
-                period_start=start_of_yesterday,
-                period_end=end_of_yesterday,
-                summary=daily_summary,
-                key_insights=key_insights,
-                friction_points=friction_points,
-                unresolved_questions=unresolved,
-                action_commitments=action_commitments,
-                metadata={"source_memories": len(raw_memories), "source_actions": len(actions)},
-            ),
-        )
+            # Persist Daily ScaleMemoryNode only when real traces exist
+            daily_node = await scale_memory_service.create_node(
+                db,
+                user_id=user_id,
+                workspace_id=workspace_id,
+                data=ScaleMemoryCreate(
+                    tier=ScaleTier.DAILY,
+                    period_start=start_of_yesterday,
+                    period_end=end_of_yesterday,
+                    summary=daily_summary,
+                    key_insights=key_insights,
+                    friction_points=friction_points,
+                    unresolved_questions=unresolved,
+                    action_commitments=action_commitments,
+                    metadata={"source_memories": len(raw_memories), "source_actions": len(actions)},
+                ),
+            )
+            daily_log_id = daily_node.id
 
         # 3. Weekly Rollup Trigger Check (if Sunday)
-        if yesterday.weekday() == 6:  # Sunday
+        if combined_traces and yesterday.weekday() == 6:  # Sunday
             week_start = start_of_yesterday - timedelta(days=6)
             try:
                 await scale_memory_service.rollup_daily_to_weekly(
@@ -180,24 +181,27 @@ class OvernightCognitionService:
             except Exception as e:
                 logger.error("Failed auto weekly rollup: %s", e)
 
-        # 4. Run Reality Gap Analysis
+        # 4. Run follow-through check against recorded commitments only
         gap_analysis = await reality_gap_service.analyze_gap(
             db, user_id, workspace_id, start_of_yesterday, end_of_yesterday
         )
 
-        # 5. Synthesize 30-Second Micro-Learning Nudge
-        nudge = MicroLearningNudge(
-            title="Cognitive Momentum & Single-Tasking",
-            concept="Context switching between ad-hoc agent requests fragments attention and creates latent reality gaps.",
-            actionable_takeaway="Anchor the first 90 minutes of your morning to your #1 priority before triaging inbound queues.",
-            estimated_read_seconds=30,
-        )
+        # 5. Omit canned advice when the workspace has no recent activity yet
+        nudge: MicroLearningNudge | None = None
+        if combined_traces:
+            nudge = MicroLearningNudge(
+                title="Protect focus time",
+                concept="Jumping between ad-hoc requests breaks focus and leaves planned work unfinished.",
+                actionable_takeaway="Start with your top priority before checking incoming messages.",
+                estimated_read_seconds=30,
+            )
 
-        top_priorities = action_commitments[:3] if action_commitments else [
-            "Deep focus on primary project deliverable",
-            "Clear open blockers identified in overnight review",
-            "Calibrate agent execution constraints",
-        ]
+        top_priorities = action_commitments[:3]
+        resolved_friction = (
+            [f"Indexed {len(raw_memories)} memories and {len(actions)} actions"]
+            if combined_traces
+            else []
+        )
 
         # 6. Package and cache Morning Briefing
         today_str = now.strftime("%Y-%m-%d")
@@ -207,10 +211,10 @@ class OvernightCognitionService:
             workspace_id=workspace_id,
             top_priorities=top_priorities,
             reality_gap=gap_analysis,
-            resolved_friction=[f"Overnight synthesis indexed {len(raw_memories)} events"],
+            resolved_friction=resolved_friction,
             open_friction=friction_points[:3],
             micro_learning=nudge,
-            daily_log_id=daily_node.id,
+            daily_log_id=daily_log_id,
             created_at=now,
         )
 

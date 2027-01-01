@@ -149,17 +149,18 @@ export default function WorkspaceLayout({
             workspaceId={workspaceId}
             open={sidebarOpen}
             onClose={() => setSidebarOpen(false)}
-            collapsed={sidebarCollapsed}
+            collapsed={sidebarOpen ? false : sidebarCollapsed}
             onToggleCollapse={toggleSidebar}
             onOpenCommandCenter={() => setCommandCenterOpen(true)}
           />
           {sidebarOpen ? (
-            <div
+            <button
               key="workspace-sidebar-backdrop"
-              className="md:hidden fixed inset-0 z-30 bg-overlay/60"
+              type="button"
+              aria-label="Close navigation"
+              className="md:hidden fixed inset-0 z-30 bg-overlay/60 cursor-default"
               onClick={() => setSidebarOpen(false)}
               onTouchMove={(e) => e.preventDefault()}
-              aria-hidden="true"
             />
           ) : null}
           <div

@@ -153,15 +153,15 @@
   --ai-blocked-muted: 252 165 165;
   --ai-blocked-fg: 252 165 165;
 
-  /* ── Layer 2: Domain accent tokens (decoupled from success/warning/error) ─ */
-  --domain-ops: 141 162 214;         /* Dashboard, Approvals, Schedule (slate-indigo) */
-  --domain-chat: 122 184 232;        /* Chat (cerulean sky) */
-  --domain-agents: 183 156 232;      /* Agents & Autonomy (soft lavender) */
-  --domain-tools: 104 194 204;       /* Tools, MCP, Connectors, Email (muted teal) */
-  --domain-memory: 132 198 136;      /* Memory & Knowledge Graph (muted moss) */
-  --domain-docs: 142 169 201;        /* Documents & Storage (steel slate) */
-  --domain-career: 223 146 112;      /* Resume, Jobs, Applications, Career (terracotta) */
-  --domain-system: 159 164 178;      /* Search, History, Settings, Enterprise (pewter) */
+  /* ── Layer 2: Domain accent tokens (8 separated hues, decoupled from status) ─ */
+  --domain-ops: 146 152 240;         /* #9298F0 Dashboard, Approvals, Schedule */
+  --domain-chat: 86 216 248;         /* #56D8F8 Chat */
+  --domain-agents: 204 142 238;      /* #CC8EEE Agents & Autonomy */
+  --domain-tools: 66 206 196;        /* #42CEC4 Tools, MCP, Connectors, Email */
+  --domain-memory: 172 212 108;      /* #ACD46C Memory & Knowledge Graph */
+  --domain-docs: 212 190 148;        /* #D4BE94 Documents & Storage */
+  --domain-career: 236 136 166;      /* #EC88A6 Resume, Jobs, Applications, Career */
+  --domain-system: 162 166 178;      /* #A2A6B2 Search, History, Settings, Enterprise */
 
   /* Scrim / overlay */
   --overlay: 0 0 0;
@@ -184,7 +184,7 @@
 }
 
 .light {
-  --bg: 250 250 250;            /* #FAFAFA — crisp paper canvas */
+  --bg: 244 244 246;            /* #F4F4F6 — subtle paper canvas lift */
   --surface: 255 255 255;       /* #FFFFFF */
   --surface-elevated: 255 255 255;
   --surface-50: 246 246 247;
@@ -266,15 +266,15 @@
   --ai-blocked-muted: 185 28 28;
   --ai-blocked-fg: 185 28 28;
 
-  /* Layer 2: Domain accent tokens (light-tuned AA, decoupled from status) */
-  --domain-ops: 57 80 138;
-  --domain-chat: 29 95 138;
-  --domain-agents: 98 67 163;
-  --domain-tools: 21 99 110;
-  --domain-memory: 58 107 64;
-  --domain-docs: 58 84 117;
-  --domain-career: 154 66 36;
-  --domain-system: 75 82 96;
+  /* Layer 2: Domain accent tokens (light-tuned AA, 8 separated hues) */
+  --domain-ops: 66 64 174;           /* #4240AE */
+  --domain-chat: 10 96 158;          /* #0A609E */
+  --domain-agents: 124 48 168;       /* #7C30A8 */
+  --domain-tools: 14 104 108;        /* #0E686C */
+  --domain-memory: 76 110 32;        /* #4C6E20 */
+  --domain-docs: 126 92 48;          /* #7E5C30 */
+  --domain-career: 164 42 100;       /* #A42A64 */
+  --domain-system: 78 82 94;         /* #4E525E */
 
   --overlay: 24 24 27;
 
@@ -359,10 +359,10 @@ html.high-contrast,
   --warning: 255 204 0;         /* #FFCC00 */
   --warning-muted: 255 204 0;
   --warning-fg: 255 204 0;
-  --error: 255 112 112;         /* #FF7070 >= 7.4:1 on #0A0A0C */
-  --error-muted: 255 148 148;
-  --error-fg: 255 112 112;
-  --error-on-solid: 0 0 0;      /* #000000 >= 7.8:1 on #FF7070 */
+  --error: 255 138 138;         /* #FF8A8A >= 7.28:1 on hover & 7.68:1 on /10 */
+  --error-muted: 255 166 166;
+  --error-fg: 255 138 138;
+  --error-on-solid: 0 0 0;      /* #000000 >= 9.25:1 on #FF8A8A */
   --error-active: 204 0 0;      /* #CC0000 */
   --info: 0 204 255;            /* #00CCFF */
   --info-muted: 0 204 255;
@@ -381,19 +381,19 @@ html.high-contrast,
   --ai-needs-review: 255 204 0;
   --ai-needs-review-muted: 255 204 0;
   --ai-needs-review-fg: 255 204 0;
-  --ai-blocked: 255 51 51;
-  --ai-blocked-muted: 255 51 51;
-  --ai-blocked-fg: 255 51 51;
+  --ai-blocked: 255 138 138;
+  --ai-blocked-muted: 255 166 166;
+  --ai-blocked-fg: 255 138 138;
 
-  /* Layer 2: Domain accent tokens (high-contrast AAA, decoupled from status) */
-  --domain-ops: 184 204 255;
-  --domain-chat: 112 214 255;
-  --domain-agents: 224 195 255;
-  --domain-tools: 92 225 230;
-  --domain-memory: 134 239 172;
-  --domain-docs: 153 209 255;
-  --domain-career: 255 176 136;
-  --domain-system: 226 229 239;
+  /* Layer 2: Domain accent tokens (high-contrast AAA, 8 separated hues) */
+  --domain-ops: 168 184 255;         /* #A8B8FF */
+  --domain-chat: 112 220 255;        /* #70DCFF */
+  --domain-agents: 224 176 255;      /* #E0B0FF */
+  --domain-tools: 92 240 220;        /* #5CF0DC */
+  --domain-memory: 196 248 112;      /* #C4F870 */
+  --domain-docs: 242 218 168;        /* #F2DAA8 */
+  --domain-career: 255 164 200;      /* #FFA4C8 */
+  --domain-system: 220 224 236;      /* #DCE0EC */
 
   /* Agent indicator dot hues (high-contrast) */
   --agent-hue-orchestrator: #adbeff;
@@ -545,7 +545,7 @@ html.high-contrast,
   .btn-secondary {
     @apply btn-base bg-surface-hover text-text
            hover:bg-surface-active focus-visible:ring-border
-           border border-border
+           border border-border-strong
            px-4 py-2 text-sm;
   }
 
@@ -678,7 +678,7 @@ html.high-contrast,
            focus:outline-hidden;
   }
   .skip-link:focus {
-    box-shadow: 0 0 0 2px var(--color-focus-ring, #818cf8);
+    box-shadow: 0 0 0 2px var(--color-focus-ring, #e4e4ea);
   }
 
   .toast-enter {

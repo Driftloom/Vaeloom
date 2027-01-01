@@ -89,7 +89,7 @@ export function AnticipationFeed({ workspaceId }: AnticipationFeedProps) {
         kind: 'ok',
         text: `Checked calendar, applications, and notes (${res.total} pending).`,
       });
-      window.setTimeout(() => setFeedback(null), 4000);
+      window.setTimeout(() => setFeedback(null), 5000);
     } catch {
       setFeedback({ kind: 'error', text: 'Could not check for updates. Please try again.' });
     } finally {
@@ -103,8 +103,11 @@ export function AnticipationFeed({ workspaceId }: AnticipationFeedProps) {
       setFeedback(null);
       await api.anticipation.acceptProposal(workspaceId, proposalId);
       await mutate();
-      setFeedback({ kind: 'ok', text: 'Suggestion approved.' });
-      window.setTimeout(() => setFeedback(null), 4000);
+      setFeedback({
+        kind: 'ok',
+        text: 'Marked approved. Check Schedule or Approvals to follow up.',
+      });
+      window.setTimeout(() => setFeedback(null), 5500);
     } catch {
       setFeedback({ kind: 'error', text: 'Could not approve suggestion. Please try again.' });
     } finally {
@@ -172,9 +175,16 @@ export function AnticipationFeed({ workspaceId }: AnticipationFeedProps) {
             <div className="h-12 rounded-lg bg-surface-200 animate-pulse" />
           </div>
         ) : error ? (
-          <p role="alert" className="text-xs text-error-fg py-2">
-            Could not load suggested next steps.
-          </p>
+          <div role="alert" className="flex items-center gap-3 py-2">
+            <p className="text-xs text-error-fg">Could not load suggested next steps.</p>
+            <button
+              type="button"
+              onClick={() => void mutate()}
+              className="text-xs text-text underline underline-offset-2 hover:opacity-80"
+            >
+              Retry
+            </button>
+          </div>
         ) : proposals.length === 0 ? (
           <p className="text-xs text-text-muted py-1">No pending suggestions right now.</p>
         ) : (
@@ -207,7 +217,7 @@ export function AnticipationFeed({ workspaceId }: AnticipationFeedProps) {
                       type="button"
                       onClick={() => handleDismiss(prop.id)}
                       disabled={inAction}
-                      className="btn-ghost btn-sm"
+                      className="btn-ghost btn-sm min-h-[36px] sm:min-h-0"
                     >
                       Dismiss
                     </button>
@@ -215,7 +225,7 @@ export function AnticipationFeed({ workspaceId }: AnticipationFeedProps) {
                       type="button"
                       onClick={() => handleAccept(prop.id)}
                       disabled={inAction}
-                      className="btn-primary btn-sm"
+                      className="btn-primary btn-sm min-h-[36px] sm:min-h-0"
                     >
                       {inAction ? 'Approving…' : 'Approve'}
                     </button>

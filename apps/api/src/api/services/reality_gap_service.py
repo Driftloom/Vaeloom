@@ -132,14 +132,14 @@ class RealityGapService:
                 activity_summaries.append(doc_str)
 
         # 3. Match commitments against actual activities
-        # If no commitments were stated, establish neutral baseline
+        # If no commitments were stated, return an honest empty baseline (no fake 100%)
         if not commitments_list:
             return RealityGapAnalysis(
                 user_id=user_id,
                 workspace_id=workspace_id,
                 period_start=p_start,
                 period_end=p_end,
-                alignment_score=1.0,
+                alignment_score=0.0,
                 discrepancy_score=0.0,
                 total_commitments=0,
                 fulfilled_count=0,
@@ -152,8 +152,8 @@ class RealityGapService:
                     )
                     for act in activity_summaries[:3]
                 ],
-                behavioral_insights=["No explicit action commitments recorded for this window. Alignment baseline assumed."],
-                friction_recommendation="Define 1-3 key action commitments in your daily log to enable active reality gap tracking.",
+                behavioral_insights=["No commitments recorded for this window yet."],
+                friction_recommendation="Add 1-3 daily commitments in Memory Rollups to start tracking follow-through.",
             )
 
         # Synthesize matching via LLM or keyword heuristic

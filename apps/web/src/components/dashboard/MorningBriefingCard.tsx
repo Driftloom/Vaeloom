@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import useSWR from 'swr';
 import { AlertTriangleIcon, CheckIcon, RefreshCwIcon } from '@vaeloom/ui-kit';
 import { request } from '@/lib/api';
@@ -34,7 +35,7 @@ export interface MorningBriefing {
   realityGap: RealityGapAnalysis;
   resolvedFriction: string[];
   openFriction: string[];
-  microLearning: MicroLearningNudge;
+  microLearning: MicroLearningNudge | null;
   createdAt: string;
 }
 
@@ -128,8 +129,74 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
   }
 
   const topPriorities = Array.isArray(briefing.topPriorities) ? briefing.topPriorities : [];
-  const alignmentPct = Math.round((briefing.realityGap?.alignmentScore ?? 1.0) * 100);
-  const statusTone = alignmentPct >= 75 ? 'aligned' : alignmentPct >= 50 ? 'moderate' : 'attention';
+  const openFriction = Array.isArray(briefing.openFriction) ? briefing.openFriction : [];
+  const resolvedFriction = Array.isArray(briefing.resolvedFriction)
+    ? briefing.resolvedFriction
+    : [];
+  const totalCommitments = briefing.realityGap?.totalCommitments ?? 0;
+  const isEmptyBriefing =
+    topPriorities.length === 0 &&
+    totalCommitments === 0 &&
+    !briefing.microLearning &&
+    openFriction.length === 0 &&
+    resolvedFriction.length === 0;
+
+  if (isEmptyBriefing) {
+    return (
+      <section
+        aria-label="Today's briefing"
+        className="rounded-xl border border-border bg-surface px-5 py-4 shadow-card flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-text">Today&apos;s briefing</h2>
+            <span className="text-xs text-text-dim tabular-nums">{briefing.briefingDate}</span>
+          </div>
+          <p className="text-xs text-text-muted mt-1">
+            No workspace activity or commitments recorded yet. Add a document, start a chat, or log
+            priorities in{' '}
+            <Link
+              href={`/workspace/${workspaceId}/memory/scale`}
+              className="text-text underline underline-offset-2 hover:opacity-80"
+            >
+              Memory Rollups
+            </Link>{' '}
+            to generate your daily briefing.
+          </p>
+          {feedback && (
+            <p
+              role={feedback.kind === 'error' ? 'alert' : 'status'}
+              className={`text-xs mt-1 ${
+                feedback.kind === 'error' ? 'text-error-fg' : 'text-success-fg'
+              }`}
+            >
+              {feedback.text}
+            </p>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={handleRunCycle}
+          disabled={isRunningCycle}
+          className="btn-secondary btn-sm shrink-0 gap-1.5 self-start sm:self-center"
+        >
+          <RefreshCwIcon size={14} className={isRunningCycle ? 'animate-spin' : ''} />
+          {isRunningCycle ? 'Refreshing…' : 'Refresh briefing'}
+        </button>
+      </section>
+    );
+  }
+
+  const alignmentPct =
+    totalCommitments > 0 ? Math.round((briefing.realityGap?.alignmentScore ?? 0) * 100) : null;
+  const statusTone =
+    alignmentPct === null
+      ? 'none'
+      : alignmentPct >= 75
+        ? 'aligned'
+        : alignmentPct >= 50
+          ? 'moderate'
+          : 'attention';
 
   return (
     <section
@@ -223,40 +290,54 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
               <h3 className="text-xs font-medium text-text-muted">Follow-through</h3>
               <span
                 className={`text-xs font-medium px-2 py-0.5 rounded-md border ${
-                  statusTone === 'aligned'
-                    ? 'bg-success/10 text-success-fg border-success/25'
-                    : statusTone === 'moderate'
-                      ? 'bg-warning/10 text-warning-fg border-warning/25'
-                      : 'bg-error/10 text-error-fg border-error/25'
+                  statusTone === 'none'
+                    ? 'bg-surface-200 text-text-secondary border-border'
+                    : statusTone === 'aligned'
+                      ? 'bg-success/10 text-success-fg border-success/25'
+                      : statusTone === 'moderate'
+                        ? 'bg-warning/10 text-warning-fg border-warning/25'
+                        : 'bg-error/10 text-error-fg border-error/25'
                 }`}
               >
-                {statusTone === 'aligned'
-                  ? 'On track'
-                  : statusTone === 'moderate'
-                    ? 'Needs review'
-                    : 'Needs attention'}
-              </span>
-            </div>
-
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-sans font-semibold text-text tabular-nums tracking-tight">
-                {alignmentPct}%
-              </span>
-              <span className="text-xs text-text-muted">commitments completed</span>
-            </div>
-
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-200">
-              <div
-                className={`h-full origin-left rounded-full transition-transform duration-300 ${
-                  statusTone === 'aligned'
-                    ? 'bg-success'
+                {statusTone === 'none'
+                  ? 'No commitments'
+                  : statusTone === 'aligned'
+                    ? 'On track'
                     : statusTone === 'moderate'
-                      ? 'bg-warning'
-                      : 'bg-error'
-                }`}
-                style={{ transform: `scaleX(${Math.max(0, Math.min(1, alignmentPct / 100))})` }}
-              />
+                      ? 'Needs review'
+                      : 'Needs attention'}
+              </span>
             </div>
+
+            {alignmentPct === null ? (
+              <p className="text-xs text-text-muted">
+                No commitments recorded for this window yet.
+              </p>
+            ) : (
+              <>
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl font-sans font-semibold text-text tabular-nums tracking-tight">
+                    {alignmentPct}%
+                  </span>
+                  <span className="text-xs text-text-muted">commitments completed</span>
+                </div>
+
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-200">
+                  <div
+                    className={`h-full origin-left rounded-full transition-transform duration-300 ${
+                      statusTone === 'aligned'
+                        ? 'bg-success'
+                        : statusTone === 'moderate'
+                          ? 'bg-warning'
+                          : 'bg-error'
+                    }`}
+                    style={{
+                      transform: `scaleX(${Math.max(0, Math.min(1, alignmentPct / 100))})`,
+                    }}
+                  />
+                </div>
+              </>
+            )}
 
             {briefing.realityGap?.frictionRecommendation && (
               <p className="text-xs text-text-secondary leading-relaxed">
@@ -264,25 +345,30 @@ export function MorningBriefingCard({ workspaceId }: MorningBriefingCardProps) {
               </p>
             )}
 
-            {(briefing.realityGap?.totalCommitments ?? 0) > 0 && (
+            {totalCommitments > 0 && (
               <p className="text-xs text-text-dim tabular-nums">
-                Completed {briefing.realityGap?.fulfilledCount ?? 0} of{' '}
-                {briefing.realityGap?.totalCommitments} commitments
+                Completed {briefing.realityGap?.fulfilledCount ?? 0} of {totalCommitments}{' '}
+                commitments
               </p>
             )}
           </div>
 
-          {((briefing.openFriction?.length ?? 0) > 0 ||
-            (briefing.resolvedFriction?.length ?? 0) > 0) && (
+          {resolvedFriction.length > 0 && (
             <div className="pt-3 border-t border-border-subtle space-y-1.5">
-              <h3 className="text-xs font-medium text-text-muted">Blockers</h3>
-              {briefing.resolvedFriction?.slice(0, 2).map((res, idx) => (
+              <h3 className="text-xs font-medium text-text-muted">Activity indexed</h3>
+              {resolvedFriction.slice(0, 2).map((res, idx) => (
                 <p key={`r-${idx}`} className="flex items-center gap-1.5 text-xs text-success-fg">
                   <CheckIcon size={12} className="shrink-0" />
                   <span className="truncate">{res}</span>
                 </p>
               ))}
-              {briefing.openFriction?.slice(0, 2).map((fric, idx) => (
+            </div>
+          )}
+
+          {openFriction.length > 0 && (
+            <div className="pt-3 border-t border-border-subtle space-y-1.5">
+              <h3 className="text-xs font-medium text-text-muted">Blockers</h3>
+              {openFriction.slice(0, 2).map((fric, idx) => (
                 <p key={`o-${idx}`} className="flex items-center gap-1.5 text-xs text-warning-fg">
                   <AlertTriangleIcon size={12} className="shrink-0" />
                   <span className="truncate">{fric}</span>
