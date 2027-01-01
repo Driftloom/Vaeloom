@@ -20,10 +20,17 @@ import {
   ChevronLeftIcon,
   MailIcon,
   HelpCircleIcon,
+  CheckIcon,
   CheckSquareIcon,
+  EditIcon,
   LockIcon,
+  MessageIcon,
+  SparklesIcon,
+  UserIcon,
   UsersIcon,
   BellIcon,
+  XIcon,
+  ZapIcon,
   Modal,
 } from '@vaeloom/ui-kit';
 import {
@@ -101,18 +108,18 @@ function groupLinks(
 const ROUTE_ICONS: Record<string, React.ReactNode> = {
   dashboard: <CpuIcon size={16} />,
   capabilities: <TerminalIcon size={16} />,
-  chat: <BrainIcon size={16} />,
+  chat: <MessageIcon size={16} />,
   agents: <UsersIcon size={16} />,
-  cognition: <CpuIcon size={16} />,
+  cognition: <ZapIcon size={16} />,
   council: <UsersIcon size={16} />,
   memory: <BrainIcon size={16} />,
   'vault-sync': <DatabaseIcon size={16} />,
   search: <SearchIcon size={16} />,
   files: <FileTextIcon size={16} />,
-  career: <BriefcaseIcon size={16} />,
-  resume: <FileTextIcon size={16} />,
+  career: <SparklesIcon size={16} />,
+  resume: <EditIcon size={16} />,
   jobs: <BriefcaseIcon size={16} />,
-  applications: <FileTextIcon size={16} />,
+  applications: <CheckIcon size={16} />,
   tasks: <CheckSquareIcon size={16} />,
   history: <ClockIcon size={16} />,
   schedule: <CalendarIcon size={16} />,
@@ -120,9 +127,9 @@ const ROUTE_ICONS: Record<string, React.ReactNode> = {
   connectors: <PlugIcon size={16} />,
   email: <MailIcon size={16} />,
   notifications: <BellIcon size={16} />,
-  profile: <UsersIcon size={16} />,
+  profile: <UserIcon size={16} />,
   settings: <SettingsIcon size={16} />,
-  security: <ShieldIcon size={16} />,
+  security: <LockIcon size={16} />,
   vault: <LockIcon size={16} />,
   help: <HelpCircleIcon size={16} />,
   billing: <DatabaseIcon size={16} />,
@@ -205,6 +212,7 @@ export function Sidebar({
   collapsed,
   open = false,
   portalMode,
+  onClose,
   onToggleCollapse,
   onOpenCommandCenter,
 }: SidebarProps) {
@@ -215,7 +223,7 @@ export function Sidebar({
   const { mode: contextMode, setMode, cycleMode, currentModeMeta } = useAppMode();
   const effectiveMode = portalMode ?? contextMode;
 
-  const isCol = collapsed !== undefined ? collapsed : isCollapsed;
+  const isCol = open ? false : collapsed !== undefined ? collapsed : isCollapsed;
   const groups = groupLinks(workspaceId, effectiveMode, enterpriseEnabled);
 
   const handleModeChange = (targetMode: AppPortalMode) => {
@@ -277,12 +285,22 @@ export function Sidebar({
               )}
             </div>
           )}
+          {open && onClose && (
+            <button
+              type="button"
+              aria-label="Close navigation"
+              onClick={onClose}
+              className="md:hidden h-10 w-10 flex items-center justify-center rounded-md text-text-muted hover:text-text hover:bg-surface-hover transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <XIcon size={18} />
+            </button>
+          )}
           {onToggleCollapse && !isCol && (
             <button
               type="button"
               aria-label="Collapse sidebar"
               onClick={onToggleCollapse}
-              className="p-1.5 rounded-md text-text-dim hover:text-text hover:bg-surface-hover transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+              className="hidden md:flex p-1.5 rounded-md text-text-dim hover:text-text hover:bg-surface-hover transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ChevronLeftIcon size={15} />
             </button>

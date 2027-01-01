@@ -139,6 +139,26 @@ class TestPhase4:
             assert dis_res.status_code == 200
             assert dis_res.json()["status"] == "DISMISSED"
 
+        # 6. Deduplicate COMMITMENT_GAP nudges across repeated scans (and strip double period)
+        await client.post(
+            f"/api/v1/cognition/scale/nodes?workspace_id={workspace_id}",
+            json={
+                "tier": "DAILY",
+                "period_start": (now - timedelta(hours=4)).isoformat(),
+                "period_end": now.isoformat(),
+                "summary": "Daily planning note",
+                "action_commitments": ["Ship dashboard honesty patch."],
+            },
+            headers=headers,
+        )
+        scan_c1 = await client.post("/api/v1/anticipation/scan", json={"workspace_id": workspace_id}, headers=headers)
+        assert scan_c1.status_code == 200
+        scan_c2 = await client.post("/api/v1/anticipation/scan", json={"workspace_id": workspace_id}, headers=headers)
+        assert scan_c2.status_code == 200
+        gap_props = [p for p in scan_c2.json()["proposals"] if p["trigger_type"] == "COMMITMENT_GAP"]
+        assert len(gap_props) == 1
+        assert gap_props[0]["summary"] == "Open commitment from recent daily log: 'Ship dashboard honesty patch'."
+
     async def test_agent_federation_p2p_handshake(self, client: AsyncClient):
         """Verify cross-workspace agent delegation guarded by W3C capability credentials."""
         headers_a, workspace_a, _ = await self._setup_user_and_workspace(client, "feda")

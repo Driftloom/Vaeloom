@@ -115,7 +115,7 @@ export function TopNav({
           onClick={onMenuClick}
           aria-label="Toggle navigation"
           title={sidebarCollapsed ? 'Expand sidebar (Ctrl+B)' : 'Collapse sidebar (Ctrl+B)'}
-          className="p-1.5 -ml-1 rounded-md text-text-muted hover:text-text hover:bg-surface-200 transition-colors focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent shrink-0"
+          className="min-h-[40px] min-w-[40px] flex items-center justify-center -ml-1 rounded-md text-text-muted hover:text-text hover:bg-surface-200 transition-colors focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent shrink-0"
         >
           <MenuIcon size={18} />
         </button>
@@ -207,7 +207,11 @@ export function TopNav({
                 onClick={() => setNotifOpen(false)}
                 aria-label="Close notifications menu"
               />
-              <div className="absolute right-0 top-full mt-1.5 z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-surface-elevated shadow-elevated overflow-hidden">
+              <div
+                role="dialog"
+                aria-label="Notifications"
+                className="absolute right-0 top-full mt-1.5 z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-surface-elevated shadow-elevated overflow-hidden"
+              >
                 <div className="flex items-center justify-between px-4 py-3 border-b border-border-subtle">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium text-text">Notifications</span>
@@ -311,7 +315,11 @@ export function TopNav({
                 onClick={() => setDropdownOpen(false)}
                 aria-label="Close user menu"
               />
-              <div className="absolute right-0 top-full mt-1.5 z-50 w-64 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-elevated shadow-elevated py-2">
+              <div
+                role="menu"
+                aria-label="User account menu"
+                className="absolute right-0 top-full mt-1.5 z-50 w-64 max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-elevated shadow-elevated py-2"
+              >
                 <div className="px-3.5 pb-3 pt-1 border-b border-border-subtle">
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-full bg-surface-100 border border-border flex items-center justify-center text-text font-mono text-xs font-medium shrink-0">

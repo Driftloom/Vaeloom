@@ -66,7 +66,7 @@
     "designRecordOnly": ["--color-bg-scrim", "--color-text-inverse"]
   },
   "values": {
-    "--color-bg-canvas": "#fafafa",
+    "--color-bg-canvas": "#f4f4f6",
     "--color-bg-surface": "#ffffff",
     "--color-bg-elevated": "#ffffff",
     "--color-bg-subtle": "#f3f3f5",

@@ -42,12 +42,12 @@ describe('CommandCenter', () => {
     localStorage.clear();
   });
 
-  it('shows Calm Carbon/Crisp Paper theme labels and navigates with keyboard', () => {
+  it('shows Dark/Light theme labels matching ThemeToggle and navigates with keyboard', () => {
     const onClose = jest.fn();
     render(<CommandCenter open={true} onClose={onClose} />);
 
-    expect(screen.getByText('Switch theme to Crisp Paper')).toBeInTheDocument();
-    expect(screen.getByText('Current: Calm Carbon')).toBeInTheDocument();
+    expect(screen.getByText('Switch theme to Light')).toBeInTheDocument();
+    expect(screen.getByText('Current: Dark')).toBeInTheDocument();
 
     const input = screen.getByRole('textbox', { name: 'Command search' });
     fireEvent.change(input, { target: { value: 'documents' } });

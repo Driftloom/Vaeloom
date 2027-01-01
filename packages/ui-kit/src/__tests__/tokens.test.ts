@@ -48,9 +48,9 @@ describe('Vaeloom Design Token Engine (DS-GATE-03)', () => {
     expect(css).toContain('.light');
     expect(css).toContain('.high-contrast');
     // Canvas values are now taken verbatim from globals.css (SP-00 Calm Carbon /
-    // Crisp Paper reset): #0d0d10 dark canvas and #fafafa light canvas.
+    // Crisp Paper reset): #0d0d10 dark canvas and #f4f4f6 light canvas.
     expect(css).toContain('--color-bg-canvas: #0d0d10');
-    expect(css).toContain('--color-bg-canvas: #fafafa');
+    expect(css).toContain('--color-bg-canvas: #f4f4f6');
     expect(css).toContain('--radius-md: 6px');
     expect(css).toContain('--radius-control: var(--radius-md)');
     expect(css).toContain('--radius-card: var(--radius-lg)');
@@ -380,6 +380,18 @@ describe('SP-00 contrast & prefers-contrast regression guards', () => {
     return 0.2126 * ch(parts[0]!) + 0.7152 * ch(parts[1]!) + 0.0722 * ch(parts[2]!);
   };
 
+  const blend = (fg: string, bg: string, alpha: number): string => {
+    const f = fg.trim().split(/\s+/).map(Number);
+    const b = bg.trim().split(/\s+/).map(Number);
+    return [0, 1, 2].map((i) => Math.round(f[i]! * alpha + b[i]! * (1 - alpha))).join(' ');
+  };
+
+  const dist = (a: string, b: string): number => {
+    const p = a.trim().split(/\s+/).map(Number);
+    const q = b.trim().split(/\s+/).map(Number);
+    return Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!, p[2]! - q[2]!);
+  };
+
   const ratio = (a: string, b: string): number => {
     const la = lum(a);
     const lb = lum(b);
@@ -421,6 +433,14 @@ describe('SP-00 contrast & prefers-contrast regression guards', () => {
         ratio(readToken(body, '--error'), readToken(body, '--error-on-solid')),
       ).toBeGreaterThanOrEqual(minText);
       expect(ratio(surface, readToken(body, '--error'))).toBeGreaterThanOrEqual(minText);
+      expect(ratio(surfaceHover, readToken(body, '--error'))).toBeGreaterThanOrEqual(minText);
+      expect(
+        ratio(blend(readToken(body, '--error'), surface, 0.1), readToken(body, '--error-fg')),
+      ).toBeGreaterThanOrEqual(minText);
+      expect(ratio(surface, readToken(body, '--ai-blocked-fg'))).toBeGreaterThanOrEqual(minText);
+      expect(ratio(surfaceHover, readToken(body, '--ai-blocked-fg'))).toBeGreaterThanOrEqual(
+        minText,
+      );
       expect(
         ratio(readToken(body, '--action'), readToken(body, '--action-fg')),
       ).toBeGreaterThanOrEqual(minText);
@@ -435,7 +455,7 @@ describe('SP-00 contrast & prefers-contrast regression guards', () => {
         readToken(body, '--warning'),
         readToken(body, '--error'),
       ]);
-      for (const domain of [
+      const domainKeys = [
         'ops',
         'chat',
         'agents',
@@ -444,11 +464,20 @@ describe('SP-00 contrast & prefers-contrast regression guards', () => {
         'docs',
         'career',
         'system',
-      ]) {
+      ] as const;
+      for (const domain of domainKeys) {
         const val = readToken(body, `--domain-${domain}`);
         expect(ratio(surface, val)).toBeGreaterThanOrEqual(minText);
-        expect(ratio(surfaceHover, val)).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(surfaceHover, val)).toBeGreaterThanOrEqual(name === 'high-contrast' ? 7 : 4.5);
         expect(statusValues.has(val)).toBe(false);
+      }
+      // Keep every pair of domain accents visually distinct (dRGB >= 45, float-safe).
+      for (let i = 0; i < domainKeys.length; i += 1) {
+        for (let j = i + 1; j < domainKeys.length; j += 1) {
+          const a = readToken(body, `--domain-${domainKeys[i]}`);
+          const b = readToken(body, `--domain-${domainKeys[j]}`);
+          expect(dist(a, b)).toBeGreaterThanOrEqual(45 - 1e-6);
+        }
       }
     }
   });

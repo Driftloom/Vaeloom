@@ -45,6 +45,18 @@ function formatDeadlineDate(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
+function formatEventLabel(type: string): string {
+  const clean = type.replace(/_/g, ' ').trim();
+  if (!clean) return 'Event';
+  return clean.charAt(0).toUpperCase() + clean.slice(1);
+}
+
+function getEventCategoryMeta(category?: string): { glyph: string; label: string } {
+  if (category === 'agent') return { glyph: 'A', label: 'Agent event' };
+  if (category === 'memory') return { glyph: 'M', label: 'Memory event' };
+  return { glyph: 'E', label: 'Workspace event' };
+}
+
 type DeadlineEvent = Event & {
   payload: { deadline?: string; title?: string; description?: string };
 };
@@ -59,13 +71,19 @@ export default function DashboardPage() {
   const workspaceId = params?.['workspaceId'] as string | undefined;
 
   const { workspace, isLoading: wsLoading } = useWorkspace(workspaceId);
-  const { data: agents, error: agentsError } = useSWR<Agent[]>(
-    workspaceId ? `/workspaces/${workspaceId}/agents` : null,
-    () => api.request<Agent[]>(`/workspaces/${workspaceId}/agents`),
+  const {
+    data: agents,
+    error: agentsError,
+    mutate: mutateAgents,
+  } = useSWR<Agent[]>(workspaceId ? `/workspaces/${workspaceId}/agents` : null, () =>
+    api.request<Agent[]>(`/workspaces/${workspaceId}/agents`),
   );
-  const { data: memories, error: memoriesError } = useSWR<Memory[]>(
-    workspaceId ? `/workspaces/${workspaceId}/memories` : null,
-    () => api.request<Memory[]>(`/workspaces/${workspaceId}/memories`),
+  const {
+    data: memories,
+    error: memoriesError,
+    mutate: mutateMemories,
+  } = useSWR<Memory[]>(workspaceId ? `/workspaces/${workspaceId}/memories` : null, () =>
+    api.request<Memory[]>(`/workspaces/${workspaceId}/memories`),
   );
   const {
     data: eventsRes,
@@ -87,7 +105,17 @@ export default function DashboardPage() {
     ? eventsRes
     : ((eventsRes as PaginatedResponse<Event>)?.data ?? []);
   const activityEvents = events.slice(0, 10);
-  const deadlineEvents = events.filter(isDeadlineEvent).slice(0, 5);
+  const nowMs = Date.now();
+  const allDeadlineEvents = events.filter(isDeadlineEvent);
+  const upcomingDeadlineEvents: DeadlineEvent[] = [];
+  let overdueDeadlineCount = 0;
+  for (const evt of allDeadlineEvents) {
+    const ts = new Date(evt.payload.deadline as string).getTime();
+    if (!Number.isFinite(ts)) continue;
+    if (ts >= nowMs) upcomingDeadlineEvents.push(evt);
+    else overdueDeadlineCount += 1;
+  }
+  const deadlineEvents = upcomingDeadlineEvents.slice(0, 5);
   const agentCount = agents?.length ?? 0;
   const memoryCount = memories?.length ?? 0;
   const agentsFailed = Boolean(agentsError);
@@ -156,49 +184,109 @@ export default function DashboardPage() {
         </Link>
       )}
 
-      {/* Compact 3-column stat strip — fits cleanly on both 375px and 1440px */}
+      {/* Compact 3-column stat strip — clickable links to source views */}
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-        <div className="rounded-xl border border-border bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 shadow-card">
-          <div className="flex items-center justify-between gap-1 mb-1.5">
-            <h2 className="text-xs font-medium text-text-muted truncate">Agents</h2>
-            <UsersIcon size={14} className="text-domain-agents shrink-0 hidden sm:block" />
-          </div>
+        <div className="rounded-xl border border-border bg-surface shadow-card transition-colors hover:bg-surface-hover hover:border-border-strong">
           {agentsFailed ? (
-            <p className="text-xs text-error-fg">Unavailable</p>
+            <div className="px-3.5 py-3 sm:px-4 sm:py-3.5">
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <h2 className="text-xs font-medium text-text-muted truncate">Agents</h2>
+                <UsersIcon size={14} className="text-domain-agents shrink-0 hidden sm:block" />
+              </div>
+              <div className="flex items-center gap-2">
+                <p className="text-xs text-error-fg">Unavailable</p>
+                <button
+                  type="button"
+                  onClick={() => void mutateAgents()}
+                  className="text-xs text-text underline underline-offset-2 hover:opacity-80"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
           ) : (
-            <p className="metric-number">{agentCount}</p>
+            <Link
+              href={workspaceId ? `/workspace/${workspaceId}/agents` : '/workspace'}
+              className="block px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-xl focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <h2 className="text-xs font-medium text-text-muted truncate">Agents</h2>
+                <UsersIcon size={14} className="text-domain-agents shrink-0 hidden sm:block" />
+              </div>
+              <p className="metric-number">{agentCount}</p>
+            </Link>
           )}
         </div>
 
-        <div className="rounded-xl border border-border bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 shadow-card">
-          <div className="flex items-center justify-between gap-1 mb-1.5">
-            <h2 className="text-xs font-medium text-text-muted truncate">Memories</h2>
-            <BrainIcon size={14} className="text-domain-memory shrink-0 hidden sm:block" />
-          </div>
+        <div className="rounded-xl border border-border bg-surface shadow-card transition-colors hover:bg-surface-hover hover:border-border-strong">
           {memoriesFailed ? (
-            <p className="text-xs text-error-fg">Unavailable</p>
+            <div className="px-3.5 py-3 sm:px-4 sm:py-3.5">
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <h2 className="text-xs font-medium text-text-muted truncate">Memories</h2>
+                <BrainIcon size={14} className="text-domain-memory shrink-0 hidden sm:block" />
+              </div>
+              <div className="flex items-center gap-2">
+                <p className="text-xs text-error-fg">Unavailable</p>
+                <button
+                  type="button"
+                  onClick={() => void mutateMemories()}
+                  className="text-xs text-text underline underline-offset-2 hover:opacity-80"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
           ) : (
-            <p className="metric-number">{memoryCount}</p>
+            <Link
+              href={workspaceId ? `/workspace/${workspaceId}/memory` : '/workspace'}
+              className="block px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-xl focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <h2 className="text-xs font-medium text-text-muted truncate">Memories</h2>
+                <BrainIcon size={14} className="text-domain-memory shrink-0 hidden sm:block" />
+              </div>
+              <p className="metric-number">{memoryCount}</p>
+            </Link>
           )}
         </div>
 
-        <div className="rounded-xl border border-border bg-surface px-3.5 py-3 sm:px-4 sm:py-3.5 shadow-card">
-          <div className="flex items-center justify-between gap-1 mb-1.5">
-            <h2 className="text-xs font-medium text-text-muted truncate">Deadlines</h2>
-            <CalendarIcon size={14} className="text-domain-ops shrink-0 hidden sm:block" />
-          </div>
+        <div className="rounded-xl border border-border bg-surface shadow-card transition-colors hover:bg-surface-hover hover:border-border-strong">
           {eventsError ? (
-            <p className="text-xs text-error-fg">Unavailable</p>
+            <div className="px-3.5 py-3 sm:px-4 sm:py-3.5">
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <h2 className="text-xs font-medium text-text-muted truncate">Deadlines</h2>
+                <CalendarIcon size={14} className="text-domain-ops shrink-0 hidden sm:block" />
+              </div>
+              <div className="flex items-center gap-2">
+                <p className="text-xs text-error-fg">Unavailable</p>
+                <button
+                  type="button"
+                  onClick={() => void mutateEvents()}
+                  className="text-xs text-text underline underline-offset-2 hover:opacity-80"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
           ) : (
-            <p className="metric-number">{deadlineEvents.length}</p>
+            <Link
+              href={workspaceId ? `/workspace/${workspaceId}/schedule` : '/workspace'}
+              className="block px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-xl focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <div className="flex items-center justify-between gap-1 mb-1.5">
+                <h2 className="text-xs font-medium text-text-muted truncate">Deadlines</h2>
+                <CalendarIcon size={14} className="text-domain-ops shrink-0 hidden sm:block" />
+              </div>
+              <p className="metric-number">{upcomingDeadlineEvents.length}</p>
+            </Link>
           )}
         </div>
       </div>
 
       {/* Primary above-the-fold workbench: Activity & Deadlines */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-card flex flex-col min-h-48 max-h-80">
-          <div className="flex items-center justify-between pb-3 mb-3 border-b border-border-subtle">
+        <section className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-card flex flex-col max-h-80">
+          <div className="flex items-center justify-between pb-3 mb-2 border-b border-border-subtle">
             <h2 className="text-sm font-semibold text-text flex items-center gap-2">
               <ClockIcon size={14} className="text-text-dim" />
               Recent activity
@@ -213,13 +301,12 @@ export default function DashboardPage() {
             )}
           </div>
           <div
-            tabIndex={0}
             role="region"
             aria-label="Recent activity feed"
             className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent rounded"
           >
             {eventsLoading && (
-              <div className="space-y-3">
+              <div className="space-y-3 py-2">
                 {[1, 2, 3].map((i) => (
                   <div key={i} className="flex gap-3 items-center animate-pulse">
                     <div className="h-5 w-5 rounded bg-surface-200" />
@@ -229,7 +316,7 @@ export default function DashboardPage() {
               </div>
             )}
             {!eventsLoading && eventsError && (
-              <div className="flex flex-col items-center justify-center py-8 text-text-muted gap-2">
+              <div className="flex flex-col items-center justify-center py-4 text-text-muted gap-2">
                 <AlertCircleIcon size={18} className="text-error-fg" />
                 <p className="text-xs">Could not load activity feed.</p>
                 <button
@@ -242,40 +329,60 @@ export default function DashboardPage() {
               </div>
             )}
             {!eventsLoading && !eventsError && activityEvents.length === 0 && (
-              <div className="flex items-center justify-center py-8 text-xs text-text-muted">
-                No recent activity yet.
+              <div className="flex items-center justify-between gap-3 py-2 text-xs text-text-muted">
+                <span>No recent activity yet.</span>
+                {workspaceId && (
+                  <Link
+                    href={`/workspace/${workspaceId}/chat`}
+                    className="text-text font-medium underline underline-offset-2 hover:opacity-80 shrink-0"
+                  >
+                    Start a chat
+                  </Link>
+                )}
               </div>
             )}
             {!eventsLoading && !eventsError && activityEvents.length > 0 && (
               <ul className="divide-y divide-border-subtle">
-                {activityEvents.map((evt) => (
-                  <li
-                    key={evt.id}
-                    className="flex items-start justify-between gap-3 py-2.5 text-xs"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-200 font-mono text-2xs text-text-secondary">
-                        {evt.category === 'agent' ? 'A' : evt.category === 'memory' ? 'M' : 'E'}
+                {activityEvents.map((evt) => {
+                  const meta = getEventCategoryMeta(evt.category);
+                  return (
+                    <li
+                      key={evt.id}
+                      className="flex items-start justify-between gap-3 py-2.5 text-xs"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span
+                          title={meta.label}
+                          aria-label={meta.label}
+                          className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded bg-surface-200 font-mono text-2xs text-text-secondary"
+                        >
+                          {meta.glyph}
+                        </span>
+                        <span className="text-text font-medium truncate">
+                          {formatEventLabel(evt.type)}
+                        </span>
+                      </div>
+                      <span className="text-text-dim tabular-nums shrink-0">
+                        {formatRelativeTime(evt.createdAt)}
                       </span>
-                      <span className="text-text font-medium truncate">
-                        {evt.type.replace(/_/g, ' ')}
-                      </span>
-                    </div>
-                    <span className="text-text-dim tabular-nums shrink-0">
-                      {formatRelativeTime(evt.createdAt)}
-                    </span>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
         </section>
 
-        <section className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-card flex flex-col min-h-48 max-h-80">
-          <div className="flex items-center justify-between pb-3 mb-3 border-b border-border-subtle">
+        <section className="rounded-xl border border-border bg-surface p-4 sm:p-5 shadow-card flex flex-col max-h-80">
+          <div className="flex items-center justify-between pb-3 mb-2 border-b border-border-subtle">
             <h2 className="text-sm font-semibold text-text flex items-center gap-2">
               <CalendarIcon size={14} className="text-text-dim" />
               Upcoming deadlines
+              {overdueDeadlineCount > 0 && (
+                <span className="text-xs font-normal text-error-fg tabular-nums">
+                  {overdueDeadlineCount} overdue
+                </span>
+              )}
             </h2>
             {workspaceId && (
               <Link
@@ -287,20 +394,19 @@ export default function DashboardPage() {
             )}
           </div>
           <div
-            tabIndex={0}
             role="region"
             aria-label="Upcoming deadlines feed"
             className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent rounded"
           >
             {eventsLoading && (
-              <div className="space-y-3">
+              <div className="space-y-3 py-2">
                 {[1, 2].map((i) => (
                   <div key={i} className="h-12 rounded-lg bg-surface-200 animate-pulse" />
                 ))}
               </div>
             )}
             {!eventsLoading && eventsError && (
-              <div className="flex flex-col items-center justify-center py-8 text-text-muted gap-2">
+              <div className="flex flex-col items-center justify-center py-4 text-text-muted gap-2">
                 <AlertCircleIcon size={18} className="text-error-fg" />
                 <p className="text-xs">Could not load deadlines.</p>
                 <button
@@ -313,8 +419,20 @@ export default function DashboardPage() {
               </div>
             )}
             {!eventsLoading && !eventsError && deadlineEvents.length === 0 && (
-              <div className="flex items-center justify-center py-8 text-xs text-text-muted">
-                No upcoming deadlines.
+              <div className="flex items-center justify-between gap-3 py-2 text-xs text-text-muted">
+                <span>
+                  {overdueDeadlineCount > 0
+                    ? `No upcoming deadlines (${overdueDeadlineCount} overdue).`
+                    : 'No upcoming deadlines.'}
+                </span>
+                {workspaceId && (
+                  <Link
+                    href={`/workspace/${workspaceId}/schedule`}
+                    className="text-text font-medium underline underline-offset-2 hover:opacity-80 shrink-0"
+                  >
+                    Add deadline
+                  </Link>
+                )}
               </div>
             )}
             {!eventsLoading && !eventsError && deadlineEvents.length > 0 && (
@@ -322,7 +440,7 @@ export default function DashboardPage() {
                 {deadlineEvents.map((evt) => {
                   const payload = evt.payload as Record<string, unknown>;
                   const deadline = payload?.['deadline'] as string;
-                  const title = (payload?.['title'] as string) ?? evt.type.replace(/_/g, ' ');
+                  const title = (payload?.['title'] as string) ?? formatEventLabel(evt.type);
                   const description = (payload?.['description'] as string) ?? '';
                   return (
                     <li

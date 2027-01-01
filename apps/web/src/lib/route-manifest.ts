@@ -650,7 +650,7 @@ export function getNavigationGroups(
       },
       {
         label: 'Operations',
-        links: buildLinks(['tasks', 'history', 'email', 'notifications'], workspaceId),
+        links: buildLinks(['tasks', 'history', 'schedule', 'email', 'notifications'], workspaceId),
       },
       {
         label: 'Trust & Rights',

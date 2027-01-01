@@ -28911,7 +28911,8 @@ components:
           type: array
           maxItems: 5
           title: Top Priorities
-          description: 3-5 high-leverage focus items for today
+          description: Up to 5 grounded focus items for today (empty when no workspace
+            activity exists)
         reality_gap:
           $ref: '#/components/schemas/RealityGapAnalysis'
         resolved_friction:
@@ -28925,7 +28926,9 @@ components:
           type: array
           title: Open Friction
         micro_learning:
-          $ref: '#/components/schemas/MicroLearningNudge'
+          anyOf:
+          - $ref: '#/components/schemas/MicroLearningNudge'
+          - type: 'null'
         daily_log_id:
           anyOf:
           - type: string
@@ -28941,9 +28944,7 @@ components:
       - briefing_date
       - user_id
       - workspace_id
-      - top_priorities
       - reality_gap
-      - micro_learning
       title: MorningBriefing
     NodeResponse:
       properties:

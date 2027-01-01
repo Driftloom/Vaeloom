@@ -232,10 +232,15 @@ class TestOvernightCognitionAndBriefing:
         )
         assert cycle_res.status_code == 200, cycle_res.text
         briefing = cycle_res.json()
-        assert len(briefing["top_priorities"]) >= 1
+        # Empty workspaces return honest empty briefing state (no fabricated commitments/notes)
+        assert briefing["top_priorities"] == []
+        assert briefing["resolved_friction"] == []
+        assert briefing["micro_learning"] is None
+        assert briefing["daily_log_id"] is None
         assert "reality_gap" in briefing
-        assert "micro_learning" in briefing
-        assert briefing["micro_learning"]["estimated_read_seconds"] == 30
+        assert briefing["reality_gap"]["total_commitments"] == 0
+        assert briefing["reality_gap"]["alignment_score"] == 0.0
+        assert briefing["reality_gap"]["discrepancy_score"] == 0.0
 
         # Retrieve today's briefing via GET
         get_res = await client.get(

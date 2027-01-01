@@ -20,9 +20,10 @@ Vaeloom uses a **Two-Layer System — Monochrome Studio**:
      light, white-on-black `21:1` in high-contrast), and consistent modals,
      drawers, and focus states across all 72 pages.
    - Dark default (`#0D0D10`) avoids harsh `#000000` OLED halation; light mode
-     (`#FAFAFA`) uses pure white cards and carbon ink (`#18181B`); high-contrast
-     (`#000000`) meets AAA `7:1+` contrast on text, buttons, error, and domain
-     accents with `#FFFF00` focus rings.
+     (`#F4F4F6`) uses pure white cards and carbon ink (`#18181B`) for clean
+     figure/ground separation; high-contrast (`#000000`) meets AAA `7:1+`
+     contrast on text, buttons, error, and domain accents with `#FFFF00` focus
+     rings.
    - Theme switching adds a 1-tick `theme-switching` class on `<html>` so
      surfaces swap atomically without mixed dark/light transition flashes.
 2. **Layer 2 — Restrained Domain Accents (`--domain-*`):**
@@ -86,7 +87,7 @@ and are exposed in `apps/web/tailwind.config.ts`.
 
 | Token                | Dark (`:root`, `.dark`)   | Light (`.light`)          | High-Contrast (`data-theme="high-contrast"`) |
 | -------------------- | ------------------------- | ------------------------- | -------------------------------------------- |
-| `--bg`               | `#0D0D10`                 | `#FAFAFA`                 | `#000000`                                    |
+| `--bg`               | `#0D0D10`                 | `#F4F4F6`                 | `#000000`                                    |
 | `--surface`          | `#141418`                 | `#FFFFFF`                 | `#0A0A0C`                                    |
 | `--surface-elevated` | `#1A1A1F`                 | `#FFFFFF`                 | `#121216`                                    |
 | `--surface-100`      | `#16161B`                 | `#F3F3F5`                 | `#121216`                                    |
@@ -103,22 +104,22 @@ and are exposed in `apps/web/tailwind.config.ts`.
 | `--action-fg`        | `#0D0D10`                 | `#FFFFFF`                 | `#000000`                                    |
 | `--accent`           | `#E4E4EA`                 | `#27272A`                 | `#FFFF00` (`19.6:1`)                         |
 | `--accent-fg`        | `#0D0D10`                 | `#FFFFFF`                 | `#000000`                                    |
-| `--error`            | `#F87171`                 | `#B91C1C`                 | `#FF7070` (`>= 7.4:1`)                       |
-| `--error-fg`         | `#FCA5A5` (on `/10`)      | `#B91C1C` (on `/10`)      | `#FF7070` (on `/10`)                         |
-| `--error-on-solid`   | `#0D0D10` (on `bg-error`) | `#FFFFFF` (on `bg-error`) | `#000000` (on `bg-error`, `7.8:1`)           |
+| `--error`            | `#F87171`                 | `#B91C1C`                 | `#FF8A8A` (`>= 7.28:1` on hover)             |
+| `--error-fg`         | `#FCA5A5` (on `/10`)      | `#B91C1C` (on `/10`)      | `#FF8A8A` (on `/10`, `7.68:1`)               |
+| `--error-on-solid`   | `#0D0D10` (on `bg-error`) | `#FFFFFF` (on `bg-error`) | `#000000` (on `bg-error`, `9.25:1`)          |
 
-### 3.2 Layer 2 — Domain Accent Tokens (Decoupled from Status Colors)
+### 3.2 Layer 2 — Domain Accent Tokens (8 Separated Hues, Decoupled from Status)
 
 | Class (`text-*`, `bg-*`, `border-*`) | CSS Var           | Dark      | Light     | HC        | Modules                                 |
 | ------------------------------------ | ----------------- | --------- | --------- | --------- | --------------------------------------- |
-| `domain-ops`                         | `--domain-ops`    | `#8DA2D6` | `#39508A` | `#B8CCFF` | Dashboard, Approvals, Schedule          |
-| `domain-chat`                        | `--domain-chat`   | `#7AB8E8` | `#1D5F8A` | `#70D6FF` | Chat                                    |
-| `domain-agents`                      | `--domain-agents` | `#B79CE8` | `#6243A3` | `#E0C3FF` | Agents & Autonomy                       |
-| `domain-tools`                       | `--domain-tools`  | `#68C2CC` | `#15636E` | `#5CE1E6` | Tools, MCP, Connectors, Email           |
-| `domain-memory`                      | `--domain-memory` | `#84C688` | `#3A6B40` | `#86EFAC` | Memory, Knowledge Graph, Rollups, Vault |
-| `domain-docs`                        | `--domain-docs`   | `#8EA9C9` | `#3A5475` | `#99D1FF` | Documents & Storage                     |
-| `domain-career`                      | `--domain-career` | `#DF9270` | `#9A4224` | `#FFB088` | Resume Studio, Jobs, Applications       |
-| `domain-system`                      | `--domain-system` | `#9FA4B2` | `#4B5260` | `#E2E5EF` | Search, History, Settings, Enterprise   |
+| `domain-ops`                         | `--domain-ops`    | `#9298F0` | `#4240AE` | `#A8B8FF` | Dashboard, Approvals, Schedule          |
+| `domain-chat`                        | `--domain-chat`   | `#56D8F8` | `#0A609E` | `#70DCFF` | Chat                                    |
+| `domain-agents`                      | `--domain-agents` | `#CC8EEE` | `#7C30A8` | `#E0B0FF` | Agents & Autonomy                       |
+| `domain-tools`                       | `--domain-tools`  | `#42CEC4` | `#0E686C` | `#5CF0DC` | Tools, MCP, Connectors, Email           |
+| `domain-memory`                      | `--domain-memory` | `#ACD46C` | `#4C6E20` | `#C4F870` | Memory, Knowledge Graph, Rollups, Vault |
+| `domain-docs`                        | `--domain-docs`   | `#D4BE94` | `#7E5C30` | `#F2DAA8` | Documents & Storage                     |
+| `domain-career`                      | `--domain-career` | `#EC88A6` | `#A42A64` | `#FFA4C8` | Resume Studio, Jobs, Applications       |
+| `domain-system`                      | `--domain-system` | `#A2A6B2` | `#4E525E` | `#DCE0EC` | Search, History, Settings, Enterprise   |
 
 ### 3.3 AI Semantic States
 
@@ -137,7 +138,7 @@ in `globals.css` must stay byte-aligned with it (enforced by
 - **Primary Button**:
   `bg-action text-action-fg hover:bg-action-hover active:bg-action-active focus-visible:ring-accent rounded-lg px-4 py-2 text-sm transition-colors`
 - **Secondary Button**:
-  `bg-surface-hover text-text hover:bg-surface-active focus-visible:ring-border border border-border rounded-lg px-4 py-2 text-sm transition-colors`
+  `bg-surface-hover text-text hover:bg-surface-active focus-visible:ring-border border border-border-strong rounded-lg px-4 py-2 text-sm transition-colors`
 - **Danger Button**:
   `bg-error text-error-on-solid hover:bg-error/90 active:bg-error-active focus-visible:ring-error rounded-lg px-4 py-2 text-sm transition-colors`
 - **Input / Select**:
