@@ -92,7 +92,7 @@ describe('TopNav Layout & Overflow Prevention', () => {
     expect(wsLink.className).toContain('truncate');
     expect(wsLink.className).toContain('min-w-0');
 
-    const pageTitle = screen.getAllByText('Chat Assistant')[0];
+    const pageTitle = screen.getAllByText('Chat')[0];
     expect(pageTitle).toBeInTheDocument();
     expect(pageTitle.className).toContain('truncate');
     expect(pageTitle.className).toContain('min-w-0');

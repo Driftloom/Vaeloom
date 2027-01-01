@@ -156,7 +156,7 @@ export default function WorkspaceLayout({
           {sidebarOpen ? (
             <div
               key="workspace-sidebar-backdrop"
-              className="md:hidden fixed inset-0 z-30 bg-black/40 backdrop-blur-[1px]"
+              className="md:hidden fixed inset-0 z-30 bg-overlay/60"
               onClick={() => setSidebarOpen(false)}
               onTouchMove={(e) => e.preventDefault()}
               aria-hidden="true"

@@ -26,6 +26,15 @@ import {
   UsersIcon,
   MailIcon,
   HelpCircleIcon,
+  PlusIcon,
+  UploadIcon,
+  SunIcon,
+  MoonIcon,
+  MenuIcon,
+  DownloadIcon,
+  LogOutIcon,
+  BellIcon,
+  Spinner,
 } from '@vaeloom/ui-kit';
 
 export type CommandCategory = 'all' | 'navigation' | 'actions' | 'search';
@@ -71,6 +80,7 @@ const ROUTE_ICONS: Record<string, React.ReactNode> = {
   approvals: <ShieldIcon size={16} />,
   connectors: <PlugIcon size={16} />,
   email: <MailIcon size={16} />,
+  notifications: <BellIcon size={16} />,
   profile: <UsersIcon size={16} />,
   settings: <SettingsIcon size={16} />,
   security: <ShieldIcon size={16} />,
@@ -92,6 +102,22 @@ const ROUTE_SHORTCUTS: Record<string, string> = {
   settings: 'G S',
 };
 
+const SOURCE_LABELS: Record<string, string> = {
+  vault_note: 'Vault note',
+  memory: 'Memory',
+  document: 'Document',
+  agent: 'Agent',
+  resume: 'Resume',
+  job: 'Job',
+  task: 'Task',
+};
+
+const THEME_LABELS = {
+  dark: 'Calm Carbon',
+  light: 'Crisp Paper',
+  'high-contrast': 'High Contrast',
+} as const;
+
 export function CommandCenter({
   open,
   onClose,
@@ -103,7 +129,7 @@ export function CommandCenter({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, logout, me } = useAuth();
+  const { logout, me } = useAuth();
   const { toggleTheme, theme } = useTheme();
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<CommandCategory>('all');
@@ -112,7 +138,7 @@ export function CommandCenter({
   const [isSearching, setIsSearching] = useState(false);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const workspaceId = useMemo(() => {
     const match = pathname?.match(/\/workspace\/([^/]+)/);
@@ -124,12 +150,12 @@ export function CommandCenter({
     [workspaceId],
   );
 
-  // Load recent IDs from localStorage on mount
   useEffect(() => {
     try {
       const stored = localStorage.getItem(RECENT_KEY);
       if (stored) {
-        setRecentIds(JSON.parse(stored));
+        const parsed: unknown = JSON.parse(stored);
+        if (Array.isArray(parsed)) setRecentIds(parsed.filter((v) => typeof v === 'string'));
       }
     } catch {
       // ignore
@@ -148,9 +174,6 @@ export function CommandCenter({
     }
   }, []);
 
-  // Workspace navigation commands generated from canonical WORKSPACE_ROUTES manifest.
-  // E6: enterprise commands are filtered by the server-attested capability from
-  // /auth/me (fail-closed), not a client-side NEXT_PUBLIC_* flag.
   const isEnterprise = me?.capabilities?.enterprise === true;
 
   const navigationCommands = useMemo<CommandItem[]>(() => {
@@ -174,31 +197,19 @@ export function CommandCenter({
     });
   }, [ws, router, onClose, isEnterprise]);
 
-  // Quick action commands
+  const nextThemeLabel =
+    theme === 'dark' ? 'Crisp Paper' : theme === 'light' ? 'High Contrast' : 'Calm Carbon';
+
   const actionCommands = useMemo<CommandItem[]>(() => {
     return [
       {
         id: 'act-new-agent',
-        title: 'Create New AI Agent',
-        subtitle: 'Configure a new autonomous reasoning agent',
+        title: 'Create agent',
+        subtitle: 'Open Capabilities to configure a new agent',
         category: 'actions',
         shortcut: 'N',
         badge: 'Action',
-        icon: (
-          <svg
-            className="w-4 h-4 text-primary"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 4.5v15m7.5-7.5h-15"
-            />
-          </svg>
-        ),
+        icon: <PlusIcon size={16} className="text-domain-agents" />,
         perform: () => {
           router.push(ws('/capabilities?category=agents&action=new'));
           onClose();
@@ -206,25 +217,11 @@ export function CommandCenter({
       },
       {
         id: 'act-new-chat',
-        title: 'Start Fresh Chat',
-        subtitle: 'Open a clean conversational session with AI agents',
+        title: 'New chat',
+        subtitle: 'Start a fresh conversation',
         category: 'actions',
         badge: 'Action',
-        icon: (
-          <svg
-            className="w-4 h-4 text-primary"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M12 4.5v15m7.5-7.5h-15"
-            />
-          </svg>
-        ),
+        icon: <PlusIcon size={16} className="text-domain-chat" />,
         perform: () => {
           router.push(ws('/chat?new=true'));
           onClose();
@@ -232,52 +229,29 @@ export function CommandCenter({
       },
       {
         id: 'act-upload-resume',
-        title: 'Upload Resume / Document',
-        subtitle: 'Extract skills and ingest into semantic memory',
+        title: 'Upload document or resume',
+        subtitle: 'Add files to your workspace',
         category: 'actions',
         badge: 'Action',
-        icon: (
-          <svg
-            className="w-4 h-4 text-primary"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"
-            />
-          </svg>
-        ),
+        icon: <UploadIcon size={16} className="text-domain-docs" />,
         perform: () => {
-          router.push(ws('/resume'));
+          router.push(ws('/documents'));
           onClose();
         },
       },
       {
         id: 'act-toggle-theme',
-        title: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`,
-        subtitle: `Current: ${theme === 'dark' ? 'Pure Black' : 'Enterprise Light'}`,
+        title: `Switch theme to ${nextThemeLabel}`,
+        subtitle: `Current: ${THEME_LABELS[theme]}`,
         category: 'actions',
         shortcut: 'T',
         badge: 'Theme',
-        icon: (
-          <svg
-            className="w-4 h-4 text-primary"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-              d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"
-            />
-          </svg>
-        ),
+        icon:
+          theme === 'light' ? (
+            <MoonIcon size={16} className="text-domain-system" />
+          ) : (
+            <SunIcon size={16} className="text-domain-ops" />
+          ),
         perform: () => {
           toggleTheme();
           onClose();
@@ -285,95 +259,48 @@ export function CommandCenter({
       },
       {
         id: 'act-toggle-sidebar',
-        title: 'Toggle Sidebar Collapse',
-        subtitle: 'Expand or minimize the left workspace navigation',
+        title: 'Toggle sidebar',
+        subtitle: 'Expand or collapse workspace navigation',
         category: 'actions',
         shortcut: 'Ctrl+B',
         badge: 'Layout',
-        icon: (
-          <svg
-            className="w-4 h-4 text-primary"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <rect width="18" height="18" x="3" y="3" rx="2" strokeWidth={1.5} />
-            <path d="M9 3v18" strokeWidth={1.5} />
-          </svg>
-        ),
+        icon: <MenuIcon size={16} className="text-domain-system" />,
         perform: () => {
-          if (onToggleSidebar) onToggleSidebar();
+          onToggleSidebar?.();
           onClose();
         },
       },
       {
         id: 'act-security-sessions',
-        title: 'Manage Active Sessions',
-        subtitle: 'Audit remote devices and revoke other active sessions',
+        title: 'Manage active sessions',
+        subtitle: 'Review devices and revoke access',
         category: 'actions',
         badge: 'Security',
-        icon: (
-          <svg
-            className="w-4 h-4 text-primary"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-              d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"
-            />
-          </svg>
-        ),
+        icon: <ShieldIcon size={16} className="text-domain-system" />,
         perform: () => {
-          router.push(ws('/profile'));
+          router.push(ws('/settings/security'));
           onClose();
         },
       },
       {
         id: 'act-export-data',
-        title: 'Export Personal Data (GDPR)',
-        subtitle: 'Download complete profile archive in JSON format',
+        title: 'Export personal data',
+        subtitle: 'Download your data from settings',
         category: 'actions',
         badge: 'Privacy',
-        icon: (
-          <svg
-            className="w-4 h-4 text-primary"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-              d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"
-            />
-          </svg>
-        ),
+        icon: <DownloadIcon size={16} className="text-domain-system" />,
         perform: () => {
-          router.push(ws('/profile'));
+          router.push(ws('/settings'));
           onClose();
         },
       },
       {
         id: 'act-logout',
-        title: 'Log Out',
-        subtitle: 'End session and clear auth tokens',
+        title: 'Log out',
+        subtitle: 'Sign out of this device',
         category: 'actions',
         badge: 'Auth',
-        icon: (
-          <svg className="w-4 h-4 text-error" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-              d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"
-            />
-          </svg>
-        ),
+        icon: <LogOutIcon size={16} className="text-error" />,
         perform: () => {
           logout();
           router.replace('/login');
@@ -381,9 +308,8 @@ export function CommandCenter({
         },
       },
     ];
-  }, [router, ws, onClose, theme, toggleTheme, onToggleSidebar, logout]);
+  }, [router, ws, onClose, theme, nextThemeLabel, toggleTheme, onToggleSidebar, logout]);
 
-  // Debounced live search across searchApi.all()
   useEffect(() => {
     if (!open || !query.trim() || query.length < 2) {
       setSearchResults([]);
@@ -406,7 +332,6 @@ export function CommandCenter({
     return () => clearTimeout(timer);
   }, [query, open]);
 
-  // Transform live search results into CommandItem
   const searchCommands = useMemo<CommandItem[]>(() => {
     return searchResults.map((r) => {
       const matchScore = Math.round(r.score * 100);
@@ -415,36 +340,25 @@ export function CommandCenter({
         r.metadata?.['category'] === 'vault_note' ||
         r.metadata?.['source_type'] === 'vault_note';
 
-      const sourceLabel = isVault ? 'VAULT NOTE' : r.source.toUpperCase();
-      const badgeLabel = isVault ? 'Vault Synced' : `${matchScore}%`;
+      const sourceLabel = isVault ? 'Vault note' : (SOURCE_LABELS[r.source] ?? r.source);
+      const badgeLabel = isVault ? 'Vault' : `${matchScore}%`;
 
       return {
         id: `search-${r.source}-${r.id}`,
         title: r.text,
-        subtitle: `${sourceLabel} · Match ${matchScore}%`,
+        subtitle: `${sourceLabel} · ${matchScore}% match`,
         category: 'search',
         badge: badgeLabel,
         icon: isVault ? (
-          <svg className="w-4 h-4 text-purple-400" viewBox="0 0 24 24" fill="currentColor">
-            <polygon
-              points="12,2 20,9 17,21 7,21 4,9"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <DatabaseIcon size={16} className="text-domain-memory" />
         ) : (
-          <SearchIcon size={16} className="text-accent" />
+          <SearchIcon size={16} className="text-domain-system" />
         ),
         perform: () => {
-          if (isVault) {
-            if (r.source === 'document') router.push(ws(`/documents/${r.id}`));
-            else router.push(ws(`/memory?query=${encodeURIComponent(r.text)}`));
-          } else if (r.source === 'memory') {
+          if (r.source === 'document') {
+            router.push(ws(`/documents/${r.id}`));
+          } else if (isVault || r.source === 'memory') {
             router.push(ws(`/memory?query=${encodeURIComponent(r.text)}`));
-          } else if (r.source === 'document') {
-            router.push(ws('/documents'));
           } else if (r.source === 'agent') {
             router.push(ws('/capabilities?category=agents'));
           } else {
@@ -456,7 +370,6 @@ export function CommandCenter({
     });
   }, [searchResults, router, ws, onClose]);
 
-  // Filtered command items according to query and category tab
   const filteredCommands = useMemo(() => {
     let pool: CommandItem[] = [];
     if (activeCategory === 'navigation') pool = navigationCommands;
@@ -465,24 +378,47 @@ export function CommandCenter({
     else pool = [...actionCommands, ...navigationCommands, ...searchCommands];
 
     if (!query.trim()) {
+      if (activeCategory === 'all' && recentIds.length > 0) {
+        const recentSet = new Set(recentIds);
+        const recent = recentIds
+          .map((id) => pool.find((cmd) => cmd.id === id))
+          .filter((c): c is CommandItem => Boolean(c));
+        const rest = pool.filter((cmd) => !recentSet.has(cmd.id));
+        return [...recent, ...rest];
+      }
       return pool;
     }
 
     const q = query.toLowerCase().trim();
-    return pool.filter(
+    const matches = pool.filter(
       (cmd) =>
         cmd.title.toLowerCase().includes(q) ||
         (cmd.subtitle && cmd.subtitle.toLowerCase().includes(q)) ||
         (cmd.badge && cmd.badge.toLowerCase().includes(q)),
     );
-  }, [activeCategory, navigationCommands, actionCommands, searchCommands, query]);
+    return matches.sort((a, b) => {
+      const rank = (cmd: CommandItem) => {
+        const title = cmd.title.toLowerCase();
+        if (title === q) return 0;
+        if (title.startsWith(q)) return 1;
+        if (title.includes(q)) return 2;
+        return 3;
+      };
+      return rank(a) - rank(b);
+    });
+  }, [activeCategory, navigationCommands, actionCommands, searchCommands, query, recentIds]);
 
-  // Reset focus on query/filter changes
   useEffect(() => {
     setFocusedIndex(0);
   }, [query, activeCategory]);
 
-  // Focus input when opened
+  useEffect(() => {
+    const el = itemRefs.current[focusedIndex];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [focusedIndex]);
+
   useEffect(() => {
     if (open) {
       setFocusedIndex(0);
@@ -492,9 +428,6 @@ export function CommandCenter({
     }
   }, [open]);
 
-  // Keyboard navigation inside modal. Escape is deliberately absent: the ui-kit
-  // Modal binds it on `document`, so handling it here as well would call onClose
-  // twice for a single keypress.
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -525,157 +458,150 @@ export function CommandCenter({
   return (
     <Modal isOpen={open} onClose={onClose} title="Command Center" size="xl">
       <div className="-mx-6 -my-4 flex flex-col max-h-[70dvh]" onKeyDown={handleKeyDown}>
-        {/* Search header bar */}
-        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-border bg-surface">
-          <SearchIcon size={20} className="text-primary shrink-0" />
+        {/* Search bar */}
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-surface-elevated">
+          <SearchIcon size={18} className="text-text-dim shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Type a command, search memories, or jump to a page…"
-            className="flex-1 bg-transparent text-sm sm:text-base text-text placeholder:text-text-dim outline-hidden"
+            placeholder="Jump to a page, run an action, or search…"
+            className="flex-1 bg-transparent text-sm text-text placeholder:text-text-muted outline-hidden"
             autoComplete="off"
             spellCheck="false"
+            aria-label="Command search"
           />
           {query && (
             <button
+              type="button"
               onClick={() => setQuery('')}
-              className="text-xs text-text-dim hover:text-text px-1.5 py-0.5 rounded bg-surface-hover"
+              className="text-xs text-text-muted hover:text-text px-2 py-0.5 rounded bg-surface-hover transition-colors"
             >
               Clear
             </button>
           )}
-          <kbd className="hidden sm:inline-flex items-center gap-1 font-mono text-2xs text-text-dim border border-border rounded px-1.5 py-0.5 bg-background">
-            ESC
+          <kbd className="hidden sm:inline-flex items-center font-mono text-xs text-text-dim border border-border rounded px-1.5 py-0.5 bg-surface">
+            Esc
           </kbd>
         </div>
 
         {/* Category filter tabs */}
-        <div className="flex items-center gap-1 px-4 py-2 border-b border-border/50 bg-surface-50/50 overflow-x-auto overscroll-x-contain scrollbar-none text-xs">
+        <div className="flex items-center gap-1 px-4 py-2 border-b border-border-subtle bg-surface overflow-x-auto overscroll-x-contain scrollbar-none text-xs">
           {(
             [
               { id: 'all', label: 'All' },
-              { id: 'navigation', label: 'Navigation' },
-              { id: 'actions', label: 'Quick Actions' },
-              { id: 'search', label: 'Search Results' },
+              { id: 'navigation', label: 'Pages' },
+              { id: 'actions', label: 'Actions' },
+              { id: 'search', label: 'Results' },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
+              type="button"
+              aria-pressed={activeCategory === tab.id}
               onClick={() => setActiveCategory(tab.id)}
               className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
                 activeCategory === tab.id
-                  ? 'bg-primary/10 text-primary border border-primary/20'
-                  : 'text-text-muted hover:text-text hover:bg-surface-hover'
+                  ? 'bg-surface-hover text-text border border-border'
+                  : 'text-text-muted hover:text-text border border-transparent'
               }`}
             >
               {tab.label}
             </button>
           ))}
           {isSearching && (
-            <span className="ml-auto text-xs text-text-dim animate-pulse flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+            <span className="ml-auto text-xs text-text-muted flex items-center gap-1.5">
+              <Spinner size="sm" />
               Searching…
             </span>
           )}
         </div>
 
         {/* Results List */}
-        <div
-          ref={listRef}
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 space-y-1 divide-y divide-border/20"
-        >
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 space-y-0.5">
           {filteredCommands.length === 0 ? (
             <div className="p-8 text-center">
-              <p className="text-sm font-medium text-text">No matching commands or records</p>
-              <p className="text-xs text-text-dim mt-1">
-                Try typing keywords like &ldquo;agent&rdquo;, &ldquo;resume&rdquo;,
-                &ldquo;theme&rdquo;, or &ldquo;chat&rdquo;.
+              <p className="text-sm font-medium text-text">No matches</p>
+              <p className="text-xs text-text-muted mt-1">
+                Try searching for &ldquo;memory&rdquo;, &ldquo;resume&rdquo;, or
+                &ldquo;settings&rdquo;.
               </p>
             </div>
           ) : (
             filteredCommands.map((item, index) => {
               const isFocused = index === focusedIndex;
               return (
-                <div
+                <button
                   key={item.id}
-                  role="button"
-                  tabIndex={0}
+                  ref={(el) => {
+                    itemRefs.current[index] = el;
+                  }}
+                  type="button"
                   onClick={() => {
                     saveRecent(item.id);
                     item.perform();
                   }}
                   onMouseEnter={() => setFocusedIndex(index)}
-                  className={`w-full text-left rounded-lg px-3 py-2.5 transition-colors flex items-center justify-between gap-3 cursor-pointer ${
+                  className={`w-full text-left rounded-lg px-3 py-2 transition-colors flex items-center justify-between gap-3 focus:outline-hidden ${
                     isFocused
-                      ? 'bg-surface-200 border border-primary/30 shadow-xs'
-                      : 'border border-transparent hover:bg-surface-hover'
+                      ? 'bg-surface-hover text-text border border-border'
+                      : 'border border-transparent hover:bg-surface-hover/60'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                        isFocused ? 'bg-primary/20 text-primary' : 'bg-surface-100 text-text-muted'
+                      className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${
+                        isFocused ? 'bg-surface-200 text-text' : 'bg-surface-100 text-text-muted'
                       }`}
                     >
                       {item.icon}
                     </div>
                     <div className="min-w-0">
-                      <p
-                        className={`text-sm font-medium truncate ${isFocused ? 'text-primary' : 'text-text'}`}
-                      >
-                        {item.title}
-                      </p>
+                      <p className="text-sm font-medium truncate text-text">{item.title}</p>
                       {item.subtitle && (
-                        <p className="text-xs text-text-dim truncate">{item.subtitle}</p>
+                        <p className="text-xs text-text-muted truncate">{item.subtitle}</p>
                       )}
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {item.badge && (
-                      <span className="text-2xs font-mono px-2 py-0.5 rounded-full bg-surface-100 border border-border text-text-dim">
+                      <span className="text-xs px-2 py-0.5 rounded bg-surface-100 text-text-muted">
                         {item.badge}
                       </span>
                     )}
                     {item.shortcut && (
-                      <kbd className="font-mono text-2xs px-1.5 py-0.5 rounded border border-border bg-background text-text-muted">
+                      <kbd className="font-mono text-xs px-1.5 py-0.5 rounded border border-border-subtle bg-surface text-text-muted">
                         {item.shortcut}
                       </kbd>
                     )}
                   </div>
-                </div>
+                </button>
               );
             })
           )}
         </div>
 
-        {/* Footer command legend */}
-        <div className="px-4 py-2.5 border-t border-border bg-surface-50/70 flex items-center justify-between text-xs text-text-dim">
-          <div className="flex items-center gap-3">
-            <span>
-              <kbd className="font-mono px-1 py-0.5 border border-border rounded bg-background text-text-muted">
-                ↑
-              </kbd>{' '}
-              <kbd className="font-mono px-1 py-0.5 border border-border rounded bg-background text-text-muted">
-                ↓
-              </kbd>{' '}
-              navigate
-            </span>
-            <span>
-              <kbd className="font-mono px-1 py-0.5 border border-border rounded bg-background text-text-muted">
-                ↵
-              </kbd>{' '}
-              select
-            </span>
-            <span>
-              <kbd className="font-mono px-1 py-0.5 border border-border rounded bg-background text-text-muted">
-                tab
-              </kbd>{' '}
-              filter
-            </span>
-          </div>
-          <span className="font-mono text-2xs">Vaeloom Command Center</span>
+        {/* Footer legend */}
+        <div className="px-4 py-2 border-t border-border-subtle bg-surface flex items-center gap-4 text-xs text-text-dim">
+          <span>
+            <kbd className="font-mono px-1 py-0.5 border border-border-subtle rounded bg-surface-100 text-text-muted">
+              ↑↓
+            </kbd>{' '}
+            move
+          </span>
+          <span>
+            <kbd className="font-mono px-1 py-0.5 border border-border-subtle rounded bg-surface-100 text-text-muted">
+              ↵
+            </kbd>{' '}
+            open
+          </span>
+          <span>
+            <kbd className="font-mono px-1 py-0.5 border border-border-subtle rounded bg-surface-100 text-text-muted">
+              tab
+            </kbd>{' '}
+            filter
+          </span>
         </div>
       </div>
     </Modal>

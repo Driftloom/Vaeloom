@@ -41,7 +41,7 @@ export function ThemeToggle() {
         <MoonIcon size={16} />
       ) : effective === 'high-contrast' ? (
         <svg
-          className="w-4 h-4 text-primary"
+          className="w-4 h-4 text-current"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"

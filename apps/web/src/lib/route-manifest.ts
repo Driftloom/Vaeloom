@@ -15,6 +15,9 @@ export type NavSection =
 
 export type AppPortalMode = 'workspace' | 'admin' | 'developer';
 
+export type DomainAccent =
+  'ops' | 'chat' | 'agents' | 'tools' | 'memory' | 'docs' | 'career' | 'system';
+
 export interface PortalModeConfig {
   id: AppPortalMode;
   label: string;
@@ -57,6 +60,7 @@ export interface RouteDefinition {
   subpath: string;
   label: string;
   section: NavSection;
+  domain?: DomainAccent;
   dataMode: DataMode;
   enterprise?: boolean;
   breadcrumbTitle: string;
@@ -74,74 +78,80 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     subpath: '',
     label: 'Dashboard',
     section: 'Assist',
+    domain: 'ops',
     dataMode: 'live',
     breadcrumbTitle: 'Dashboard',
     primaryAction: 'Start Next Action',
     mobilePattern: 'single-column',
-    description: 'System overview, active DAGs, pending approvals, and quick actions.',
+    description: 'Overview of activity, deadlines, and pending approvals.',
   },
   {
     id: 'capabilities',
     subpath: 'capabilities',
     label: 'Capabilities',
     section: 'Assist',
+    domain: 'tools',
     dataMode: 'live',
     breadcrumbTitle: 'Capabilities',
     primaryAction: 'Configure Capability',
     mobilePattern: 'drawer',
-    description: 'Manage AI agents, tool permissions, and system connectors.',
+    description: 'Manage agents, skills, tools, plugins, and connectors.',
   },
   {
     id: 'capability-skill',
     subpath: 'capabilities/skills/[skillId]',
     label: 'Skill Detail',
     section: 'Assist',
+    domain: 'tools',
     dataMode: 'live',
     breadcrumbTitle: 'Skill Detail',
     primaryAction: 'Open Playground',
     mobilePattern: 'single-column',
-    description:
-      'Full-page workspace skill view: execution contract, telemetry, and diagnostic playground.',
+    description: 'Skill contract, telemetry, and test playground.',
   },
   {
     id: 'chat',
     subpath: 'chat',
     label: 'Chat',
     section: 'Assist',
+    domain: 'chat',
     dataMode: 'live',
-    breadcrumbTitle: 'Chat Assistant',
+    breadcrumbTitle: 'Chat',
     primaryAction: 'Send Message',
     mobilePattern: 'single-column',
-    description: 'Autonomous reasoning copilot with source citations and step inspection.',
+    description: 'Ask questions grounded in your files and memory.',
   },
   {
     id: 'agents',
     subpath: 'agents',
     label: 'Agents',
     section: 'Assist',
+    domain: 'agents',
     dataMode: 'live',
     breadcrumbTitle: 'Agents',
     primaryAction: 'Deploy Agent',
     mobilePattern: 'list-to-detail',
-    description: 'Specialist AI agent fleet status, telemetry, and execution logs.',
+    description: 'Specialist agent status, configuration, and logs.',
   },
   {
     id: 'cognition',
     subpath: 'cognition',
     label: 'Cognitive Engine',
     section: 'Assist',
+    domain: 'agents',
     dataMode: 'live',
     breadcrumbTitle: 'Cognitive Engine',
-    description: 'System 1 / System 2 cognitive pipeline inspection and decision models.',
+    description: 'Routing diagnostics and briefing status.',
   },
   {
     id: 'council',
     subpath: 'council',
     label: 'Agent Council',
     section: 'Assist',
+    domain: 'agents',
     dataMode: 'preview',
     breadcrumbTitle: 'Agent Council',
-    description: 'Multi-agent consensus arbitration, confidence scoring, and quorum adjudications.',
+    description: 'Experimental multi-agent review simulation.',
   },
 
   // ── Memory ────────────────────────────────────────────────────────────
@@ -150,22 +160,24 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     subpath: 'memory',
     label: 'Memory',
     section: 'Memory',
+    domain: 'memory',
     dataMode: 'live',
     breadcrumbTitle: 'Memory',
     primaryAction: 'Explore Knowledge Node',
     mobilePattern: 'drawer',
-    description: 'Autonomous dynamic memory feed, knowledge graph, and multiscale hierarchy.',
+    description: 'Saved notes, extracted facts, and memory history.',
   },
   {
     id: 'vault-sync',
     subpath: 'memory/vault',
     label: 'Vault Sync',
     section: 'Memory',
+    domain: 'memory',
     dataMode: 'live',
-    breadcrumbTitle: 'Vault Git Sync',
+    breadcrumbTitle: 'Vault Sync',
     primaryAction: 'Request Sync',
     mobilePattern: 'single-column',
-    description: 'Git-backed private markdown vault synchronization replacing Obsidian Sync.',
+    description: 'Markdown vault sync status and conflict resolution.',
   },
   // These three existed as pages but were absent from the manifest, so they
   // were reachable only from the quick-nav cards inside /memory — no sidebar
@@ -175,57 +187,61 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     subpath: 'memory/graph',
     label: 'Knowledge Graph',
     section: 'Memory',
+    domain: 'memory',
     dataMode: 'live',
-    breadcrumbTitle: 'Knowledge Graph Workbench',
+    breadcrumbTitle: 'Knowledge Graph',
     primaryAction: 'Explore Knowledge Node',
     mobilePattern: 'single-column',
-    description: 'Interactive graph workbench for traversing memory entities and relationships.',
+    description: 'Explore connections across people, skills, and documents.',
   },
   {
     id: 'memory-scale',
     subpath: 'memory/scale',
-    label: 'Multiscale Memory',
+    label: 'Memory Rollups',
     section: 'Memory',
+    domain: 'memory',
     dataMode: 'live',
-    breadcrumbTitle: 'Multiscale Temporal Memory',
+    breadcrumbTitle: 'Memory Rollups',
     primaryAction: 'Explore Knowledge Node',
     mobilePattern: 'single-column',
-    description: 'SCALE hierarchical temporal memory tiers and rollups.',
+    description: 'Daily, weekly, monthly, and annual memory summaries.',
   },
   {
     id: 'memory-corrections',
     subpath: 'memory/corrections',
     label: 'Corrections',
     section: 'Memory',
+    domain: 'memory',
     dataMode: 'live',
-    breadcrumbTitle: 'Corrections & Supersessions',
+    breadcrumbTitle: 'Corrections',
     primaryAction: 'Explore Knowledge Node',
     mobilePattern: 'single-column',
-    description: 'Governance ledger for correcting and superseding incorrect memories.',
+    description: 'Review and supersede outdated or incorrect memories.',
   },
   {
     id: 'search',
     subpath: 'search',
     label: 'Search',
     section: 'Memory',
+    domain: 'system',
     dataMode: 'live',
-    breadcrumbTitle: 'Global Search',
+    breadcrumbTitle: 'Search',
     primaryAction: 'Execute Search',
     mobilePattern: 'single-column',
-    description:
-      'Keyword search across documents, memories, jobs, and tasks. (Vector+RRF hybrid retrieval lives in memory search, not this global page.)',
+    description: 'Search across documents, memories, jobs, and tasks.',
   },
   {
     id: 'files',
-    subpath: 'files',
+    subpath: 'documents',
     label: 'Documents',
     section: 'Memory',
+    domain: 'docs',
     dataMode: 'live',
-    breadcrumbTitle: 'Files & Documents',
-    aliases: ['documents'],
+    breadcrumbTitle: 'Documents',
+    aliases: ['files'],
     primaryAction: 'Upload Document',
     mobilePattern: 'list-to-detail',
-    description: 'Workspace document storage, text extraction, version history, and RAG index.',
+    description: 'Upload, organize, preview, and version workspace files.',
   },
 
   // ── Career ────────────────────────────────────────────────────────────
@@ -234,107 +250,115 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     subpath: 'career',
     label: 'Career Strategy',
     section: 'Career',
+    domain: 'career',
     dataMode: 'preview',
     breadcrumbTitle: 'Career Strategy',
-    description:
-      'Autonomous career trajectory pathing, compensation targets, and market benchmarking.',
+    description: 'Target roles, skill gaps, and milestone planning.',
   },
   {
     id: 'resume',
     subpath: 'resume',
     label: 'Resumes',
     section: 'Career',
+    domain: 'career',
     dataMode: 'live',
-    breadcrumbTitle: 'Resume & Documents',
+    breadcrumbTitle: 'Resumes',
     aliases: ['resumes'],
     primaryAction: 'Create Resume',
     mobilePattern: 'list-to-detail',
-    description: 'ATS-optimized resume generator, LaTeX compile, and template tailoring.',
+    description: 'Edit your master resume, tailor variants, and export PDF/DOCX.',
   },
   {
     id: 'jobs',
     subpath: 'jobs',
     label: 'Jobs',
     section: 'Career',
+    domain: 'career',
     dataMode: 'live',
-    breadcrumbTitle: 'Job Tracker',
+    breadcrumbTitle: 'Jobs',
     primaryAction: 'Find Opportunities',
     mobilePattern: 'list-to-detail',
-    description: 'Target job board listings, match scoring, and recruiter correspondence tracking.',
+    description: 'Search roles, compare fit, and save target openings.',
   },
   {
     id: 'applications',
     subpath: 'applications',
     label: 'Applications',
     section: 'Career',
+    domain: 'career',
     dataMode: 'live',
-    breadcrumbTitle: 'Job Applications',
+    breadcrumbTitle: 'Applications',
     primaryAction: 'Submit Application',
     mobilePattern: 'list-to-detail',
-    description: 'End-to-end application lifecycle tracking with ATS status feedback.',
+    description: 'Track application stages and status updates.',
   },
 
   // ── Operations ────────────────────────────────────────────────────────
   {
     id: 'tasks',
     subpath: 'tasks',
-    label: 'Tasks & DAGs',
+    label: 'Tasks & Jobs',
     section: 'Operations',
+    domain: 'ops',
     dataMode: 'preview',
-    breadcrumbTitle: 'Tasks & DAGs',
+    breadcrumbTitle: 'Tasks & Jobs',
     primaryAction: 'Trigger Task',
     mobilePattern: 'single-column',
-    description: 'Autonomous execution pipelines, step-by-step DAG traces, and task status.',
+    description: 'Background jobs, execution history, and task status.',
   },
   {
     id: 'history',
     subpath: 'history',
     label: 'Activity Log',
     section: 'Operations',
+    domain: 'system',
     dataMode: 'live',
     breadcrumbTitle: 'Activity Log',
-    description: 'Audit trail of user interactions, agent decisions, and tool executions.',
+    description: 'Record of document edits, agent runs, and actions.',
   },
   {
     id: 'schedule',
     subpath: 'schedule',
     label: 'Schedule',
     section: 'Operations',
+    domain: 'ops',
     dataMode: 'live',
-    breadcrumbTitle: 'Schedule & Crons',
-    description: 'Background cron jobs, recurring agent sweeps, and calendar reminders.',
+    breadcrumbTitle: 'Schedule',
+    description: 'Calendar events, deadlines, and recurring jobs.',
   },
   {
     id: 'approvals',
     subpath: 'approvals',
     label: 'Approvals',
     section: 'Operations',
+    domain: 'ops',
     dataMode: 'live',
-    breadcrumbTitle: 'Pending Approvals',
+    breadcrumbTitle: 'Approvals',
     primaryAction: 'Review Approval',
     mobilePattern: 'single-column',
-    description: 'Human-in-the-loop (HITL) consent gates for destructive or external actions.',
+    description: 'Approve or reject suggested agent actions.',
   },
   {
     id: 'connectors',
     subpath: 'connectors',
     label: 'Connectors',
     section: 'Operations',
+    domain: 'tools',
     dataMode: 'live',
-    breadcrumbTitle: 'Integrations & Connectors',
+    breadcrumbTitle: 'Connectors',
     primaryAction: 'Add Connector',
     mobilePattern: 'list-to-detail',
-    description:
-      'Model Context Protocol (MCP) servers, Composio tools, and external service links.',
+    description: 'Connect MCP servers and external accounts.',
   },
   {
     id: 'email',
     subpath: 'email',
-    label: 'Email Intel',
+    label: 'Email',
     section: 'Operations',
+    domain: 'tools',
     dataMode: 'preview',
-    breadcrumbTitle: 'Email Intelligence',
-    description: 'Autonomous recruiter email scanning, thread triage, and timeline extraction.',
+    breadcrumbTitle: 'Email',
+    description: 'Email triage, deadline extraction, and draft replies.',
   },
   // Existed as a page but was absent from the manifest: no sidebar entry,
   // no breadcrumb, no command-palette result (orphaned route).
@@ -343,61 +367,66 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     subpath: 'notifications',
     label: 'Notifications',
     section: 'Operations',
+    domain: 'system',
     dataMode: 'live',
     breadcrumbTitle: 'Notifications',
     mobilePattern: 'single-column',
-    description:
-      'Notification history, delivery status, JSON export, and pending approval actions.',
+    description: 'Notification history, delivery status, and pending alerts.',
   },
 
   // ── Trust & Rights ────────────────────────────────────────────────────
   {
     id: 'profile',
     subpath: 'profile',
-    label: 'Profile & Account',
+    label: 'Profile',
     section: 'Trust & Rights',
+    domain: 'system',
     dataMode: 'live',
-    breadcrumbTitle: 'Profile & Account',
+    breadcrumbTitle: 'Profile',
     primaryAction: 'Edit Profile',
-    description: 'Personal profile, active sessions, TOTP MFA, and account preferences.',
+    description: 'Career profile, preferences, and account details.',
   },
   {
     id: 'settings',
     subpath: 'settings',
-    label: 'Workspace Settings',
+    label: 'Settings',
     section: 'Trust & Rights',
+    domain: 'system',
     dataMode: 'live',
     breadcrumbTitle: 'Workspace Settings',
-    description: 'Workspace metadata, member management, and general configurations.',
+    description: 'Workspace details, provider keys, theme, and privacy.',
   },
   {
     id: 'security',
     subpath: 'settings/security',
-    label: 'Security & Keys',
+    label: 'Security',
     section: 'Trust & Rights',
+    domain: 'system',
     dataMode: 'live',
-    breadcrumbTitle: 'Account Security',
+    breadcrumbTitle: 'Security',
     primaryAction: 'Manage 2FA',
-    description: 'Two-factor authentication, active device sessions, and credential management.',
+    description: 'Two-factor authentication and active device sessions.',
   },
   {
     id: 'vault',
     subpath: 'vault',
-    label: 'Secrets Vault',
+    label: 'Credentials',
     section: 'Trust & Rights',
+    domain: 'system',
     dataMode: 'live',
-    breadcrumbTitle: 'Secrets Vault',
+    breadcrumbTitle: 'Credentials',
     primaryAction: 'Store Secret',
-    description: 'Zero-trust encrypted storage for third-party API keys and OAuth tokens.',
+    description: 'Encrypted credentials and identity verification tools.',
   },
   {
     id: 'help',
     subpath: 'help',
-    label: 'Help & Guides',
+    label: 'Help',
     section: 'Trust & Rights',
+    domain: 'system',
     dataMode: 'preview',
-    breadcrumbTitle: 'Help & Guides',
-    description: 'Product documentation, keyboard shortcuts, and troubleshooting guides.',
+    breadcrumbTitle: 'Help',
+    description: 'Guides, keyboard shortcuts, and troubleshooting.',
   },
 
   // ── Enterprise ────────────────────────────────────────────────────────
@@ -406,67 +435,71 @@ export const WORKSPACE_ROUTES: readonly RouteDefinition[] = [
     subpath: 'billing',
     label: 'Billing & Plans',
     section: 'Enterprise',
+    domain: 'system',
     enterprise: true,
     dataMode: 'live',
     breadcrumbTitle: 'Billing & Plans',
-    description: 'Subscription management, seat allocations, usage quotas, and payment receipts.',
+    description: 'Subscription plans, usage quotas, and invoices.',
   },
   {
     id: 'admin',
     subpath: 'admin',
     label: 'Admin',
     section: 'Enterprise',
+    domain: 'system',
     enterprise: true,
     dataMode: 'live',
     breadcrumbTitle: 'Admin Console',
-    description:
-      'Tenant governance, system health metrics, compliance logs, and security policies.',
+    description: 'Tenant users, service health, and audit logs.',
   },
   {
     id: 'organizations',
     subpath: 'organizations',
     label: 'Organizations',
     section: 'Enterprise',
+    domain: 'system',
     enterprise: true,
     dataMode: 'live',
-    breadcrumbTitle: 'Organization Hierarchy',
+    breadcrumbTitle: 'Organizations',
     primaryAction: 'Add Organization Unit',
     mobilePattern: 'list-to-detail',
-    description: 'Multi-tenant organization units, department trees, and role-based permissions.',
+    description: 'Organization units, members, and invitations.',
   },
   {
     id: 'marketplace',
     subpath: 'marketplace',
     label: 'Marketplace',
     section: 'Enterprise',
+    domain: 'tools',
     enterprise: true,
     dataMode: 'live',
-    breadcrumbTitle: 'Extension Marketplace',
+    breadcrumbTitle: 'Marketplace',
     primaryAction: 'Install Extension',
     mobilePattern: 'list-to-detail',
-    description: 'Discover and install verified plugins, connectors, and AI agents.',
+    description: 'Browse and install plugins, connectors, and agents.',
   },
   {
     id: 'developer',
     subpath: 'developer',
     label: 'Developer',
     section: 'Enterprise',
+    domain: 'system',
     enterprise: true,
     dataMode: 'live',
     breadcrumbTitle: 'Developer Console',
     primaryAction: 'Create API Key',
-    description: 'API key issuance, webhook endpoints, SDK docs, and event delivery logs.',
+    description: 'API keys, webhooks, docs, and delivery logs.',
   },
   {
     id: 'feature-flags',
     subpath: 'feature-flags',
     label: 'Feature Flags',
     section: 'Enterprise',
+    domain: 'system',
     enterprise: true,
     dataMode: 'live',
     breadcrumbTitle: 'Feature Flags',
-    description:
-      'Targeted capability rollout, beta feature enrollment, and operational kill-switches.',
+    description: 'Rollout controls and feature switches.',
   },
 ] as const;
 
@@ -555,10 +588,18 @@ export function resolveRoute(pathname: string): RouteDefinition | undefined {
   return WORKSPACE_ROUTES.find((r) => r.subpath === baseSub || r.aliases?.includes(baseSub));
 }
 
+export interface NavigationGroupLink {
+  id: string;
+  name: string;
+  path: string;
+  dataMode: DataMode;
+  domain?: DomainAccent;
+}
+
 export interface NavigationGroup {
   label: string;
   enterprise?: boolean;
-  links: Array<{ id: string; name: string; path: string; dataMode: DataMode }>;
+  links: NavigationGroupLink[];
 }
 
 export interface NavigationOptions {
@@ -566,10 +607,7 @@ export interface NavigationOptions {
   portalMode?: AppPortalMode | 'all';
 }
 
-function buildLinks(
-  routeIds: readonly string[],
-  workspaceId: string,
-): Array<{ id: string; name: string; path: string; dataMode: DataMode }> {
+function buildLinks(routeIds: readonly string[], workspaceId: string): NavigationGroupLink[] {
   return routeIds
     .map((id) => WORKSPACE_ROUTES.find((r) => r.id === id))
     .filter((r): r is RouteDefinition => Boolean(r))
@@ -578,6 +616,7 @@ function buildLinks(
       name: r.label,
       path: r.subpath ? `/workspace/${workspaceId}/${r.subpath}` : `/workspace/${workspaceId}`,
       dataMode: r.dataMode,
+      domain: r.domain,
     }));
 }
 
@@ -696,6 +735,7 @@ export function getNavigationGroups(
         name: r.label,
         path: r.subpath ? `/workspace/${workspaceId}/${r.subpath}` : `/workspace/${workspaceId}`,
         dataMode: r.dataMode,
+        domain: r.domain,
       })),
     };
   });

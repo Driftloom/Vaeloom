@@ -64,7 +64,7 @@ describe('WorkspaceIndexPage — API-down behavior (reload loop guard)', () => {
 
       // Retry succeeds once the API is reachable again.
       (api.me as jest.Mock).mockResolvedValueOnce({ workspaces: [{ id: 'ws-1' }] });
-      fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
       await waitFor(() => expect(mockRouterReplace).toHaveBeenCalledWith('/workspace/ws-1'));
       expect(navigateTo).not.toHaveBeenCalled();

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -18,28 +18,22 @@ import {
   PlugIcon,
   CalendarIcon,
   ChevronLeftIcon,
-  ChevronRightIcon,
-  XIcon,
   MailIcon,
   HelpCircleIcon,
   CheckSquareIcon,
   LockIcon,
   UsersIcon,
-  useScrollLock,
+  BellIcon,
+  Modal,
 } from '@vaeloom/ui-kit';
 import {
   getNavigationGroups,
-  PORTAL_MODES,
+  type DomainAccent,
   type DataMode,
   type AppPortalMode,
 } from '@/lib/route-manifest';
 import { useAppMode } from '@/hooks/useAppMode';
 import { useAuth } from '@/hooks/useAuth';
-
-// D-R5: mirrors the ui-kit Modal focus trap so the shortcuts dialog behaves
-// identically to every other dialog (Tab cycling, initial focus, focus return).
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface NavLink {
   id: string;
@@ -47,6 +41,7 @@ interface NavLink {
   path: string;
   icon: React.ReactNode;
   dataMode: DataMode;
+  domain?: DomainAccent;
 }
 
 interface NavGroup {
@@ -54,6 +49,28 @@ interface NavGroup {
   links: NavLink[];
   enterprise?: boolean;
 }
+
+const DOMAIN_BAR_CLASS: Record<DomainAccent, string> = {
+  ops: 'bg-domain-ops',
+  chat: 'bg-domain-chat',
+  agents: 'bg-domain-agents',
+  tools: 'bg-domain-tools',
+  memory: 'bg-domain-memory',
+  docs: 'bg-domain-docs',
+  career: 'bg-domain-career',
+  system: 'bg-domain-system',
+};
+
+const DOMAIN_ICON_CLASS: Record<DomainAccent, string> = {
+  ops: 'text-domain-ops',
+  chat: 'text-domain-chat',
+  agents: 'text-domain-agents',
+  tools: 'text-domain-tools',
+  memory: 'text-domain-memory',
+  docs: 'text-domain-docs',
+  career: 'text-domain-career',
+  system: 'text-domain-system',
+};
 
 function groupLinks(
   workspaceId: string,
@@ -76,6 +93,7 @@ function groupLinks(
       path: link.path,
       icon: ROUTE_ICONS[link.id] ?? <CpuIcon size={16} />,
       dataMode: link.dataMode,
+      domain: link.domain,
     })),
   }));
 }
@@ -101,6 +119,7 @@ const ROUTE_ICONS: Record<string, React.ReactNode> = {
   approvals: <ShieldIcon size={16} />,
   connectors: <PlugIcon size={16} />,
   email: <MailIcon size={16} />,
+  notifications: <BellIcon size={16} />,
   profile: <UsersIcon size={16} />,
   settings: <SettingsIcon size={16} />,
   security: <ShieldIcon size={16} />,
@@ -121,6 +140,7 @@ interface SidebarNavLinkProps {
 }
 
 function SidebarNavLink({ link, current, collapsed }: SidebarNavLinkProps) {
+  const domain = link.domain ?? 'system';
   return (
     <li>
       <Link
@@ -128,26 +148,32 @@ function SidebarNavLink({ link, current, collapsed }: SidebarNavLinkProps) {
         title={collapsed ? link.name : undefined}
         aria-label={collapsed ? link.name : undefined}
         aria-current={current ? 'page' : undefined}
-        className={`relative flex items-center rounded-md transition-colors text-xs font-medium ${
+        className={`relative flex items-center rounded-md transition-colors text-[13px] leading-5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-surface ${
           collapsed ? 'p-2 justify-center' : 'gap-2.5 px-2.5 py-1.5'
         } ${
           current
-            ? 'bg-primary/10 text-primary font-semibold border-l-2 border-primary'
-            : 'text-text-secondary hover:text-text hover:bg-surface-200'
+            ? 'bg-surface-hover text-text font-medium'
+            : 'text-text-secondary hover:text-text hover:bg-surface-hover/70 font-normal'
         }`}
       >
-        <span className="shrink-0" aria-hidden="true">
+        {current && (
+          <span
+            aria-hidden="true"
+            className={`absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full ${DOMAIN_BAR_CLASS[domain]}`}
+          />
+        )}
+        <span
+          className={`shrink-0 ${current ? DOMAIN_ICON_CLASS[domain] : 'text-text-dim'}`}
+          aria-hidden="true"
+        >
           {link.icon}
         </span>
         {!collapsed ? (
           <>
             <span className="truncate">{link.name}</span>
             {link.dataMode === 'preview' && (
-              <span
-                aria-hidden="true"
-                className="ml-auto text-2xs font-mono uppercase tracking-wider px-1 py-0.2 rounded bg-warning/10 text-warning border border-warning/20"
-              >
-                preview
+              <span aria-hidden="true" className="ml-auto text-xs text-warning/90 shrink-0">
+                Preview
               </span>
             )}
           </>
@@ -176,7 +202,6 @@ export function Sidebar({
   collapsed,
   open = false,
   portalMode,
-  onClose,
   onToggleCollapse,
   onOpenCommandCenter,
 }: SidebarProps) {
@@ -184,9 +209,6 @@ export function Sidebar({
   const { me } = useAuth();
   const enterpriseEnabled = me?.capabilities?.enterprise === true;
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
-  useScrollLock(showShortcutsModal);
-  const shortcutsRef = useRef<HTMLDivElement>(null);
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
   const { mode: contextMode, setMode, cycleMode, currentModeMeta } = useAppMode();
   const effectiveMode = portalMode ?? contextMode;
 
@@ -197,7 +219,6 @@ export function Sidebar({
     setMode(targetMode, true);
   };
 
-  // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
@@ -213,78 +234,41 @@ export function Sidebar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onToggleCollapse]);
 
-  // D-R5: focus trap, initial focus and focus return for the shortcuts dialog,
-  // matching the accessible behaviour of the ui-kit Modal component.
-  useEffect(() => {
-    if (!showShortcutsModal) return;
-    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
-    const dialog = shortcutsRef.current;
-    const focusTarget = dialog?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? dialog;
-    focusTarget?.focus();
-
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowShortcutsModal(false);
-        return;
-      }
-      if (e.key !== 'Tab' || !dialog) return;
-      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-      if (focusables.length === 0) {
-        e.preventDefault();
-        dialog.focus();
-        return;
-      }
-      const first = focusables[0] as HTMLElement;
-      const last = focusables[focusables.length - 1] as HTMLElement;
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-
-    document.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('keydown', handleKey);
-      previouslyFocusedRef.current?.focus();
-    };
-  }, [showShortcutsModal]);
-
   return (
     <>
       <aside
         aria-label="Sidebar navigation"
-        className={`h-full border-r border-border-subtle bg-surface flex flex-col transition-all duration-200 select-none relative overflow-hidden ${
-          open ? 'fixed inset-y-0 left-0 z-40 w-64' : 'hidden md:flex'
-        } ${isCol ? 'md:w-16' : 'md:w-64'}`}
+        className={`h-full border-r border-border-subtle bg-surface flex flex-col transition-[width,transform] duration-200 select-none relative overflow-hidden ${
+          open ? 'fixed inset-y-0 left-0 z-40 w-60' : 'hidden md:flex'
+        } ${isCol ? 'md:w-16' : 'md:w-60'}`}
       >
-        {/* Brand & Workspace Header */}
+        {/* Brand Header */}
         <div className="flex items-center justify-between h-14 px-3 border-b border-border-subtle shrink-0">
-          {!isCol && (
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-action flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-xs">
+          {!isCol ? (
+            <Link
+              href={`/workspace/${workspaceId}`}
+              className="flex items-center gap-2 min-w-0 rounded-md focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <div className="w-6 h-6 rounded-md bg-action flex items-center justify-center text-action-fg font-semibold text-xs shrink-0">
                 V
               </div>
               <span className="font-semibold text-sm text-text truncate tracking-tight">
                 Vaeloom
               </span>
-            </div>
-          )}
-          {isCol && (
+            </Link>
+          ) : (
             <div className="flex items-center justify-center w-full">
               {onToggleCollapse ? (
                 <button
                   type="button"
                   aria-label="Expand sidebar"
                   onClick={onToggleCollapse}
-                  className="w-8 h-8 rounded-lg bg-action flex items-center justify-center text-white font-bold text-xs shadow-xs hover:opacity-90"
+                  className="w-8 h-8 rounded-md bg-action flex items-center justify-center text-action-fg font-semibold text-xs hover:bg-action-hover transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   V
                 </button>
               ) : (
-                <div className="w-8 h-8 rounded-lg bg-action flex items-center justify-center text-white font-bold text-xs shadow-xs">
+                <div className="w-8 h-8 rounded-md bg-action flex items-center justify-center text-action-fg font-semibold text-xs">
                   V
                 </div>
               )}
@@ -295,41 +279,32 @@ export function Sidebar({
               type="button"
               aria-label="Collapse sidebar"
               onClick={onToggleCollapse}
-              className="p-1 rounded text-text-muted hover:text-text hover:bg-surface-200 focus:outline-hidden focus-visible:ring-1 focus-visible:ring-accent"
+              className="p-1.5 rounded-md text-text-dim hover:text-text hover:bg-surface-hover transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <ChevronLeftIcon size={16} />
+              <ChevronLeftIcon size={15} />
             </button>
           )}
         </div>
 
-        {/* App Mode Switcher (User Workspace / Developer Studio [+ Admin when Enterprise enabled]) */}
+        {/* Compact Mode Switcher */}
         {!isCol ? (
-          <div className="px-2.5 pt-2.5 pb-2 border-b border-border-subtle bg-surface-100/60 shrink-0">
-            <div className="flex items-center justify-between mb-1.5 px-0.5">
-              <span className="text-2xs font-mono uppercase tracking-wider text-text-muted font-semibold">
-                Mode
-              </span>
-              <span className="text-2xs font-medium text-primary px-1.5 py-0.5 rounded bg-primary/10 border border-primary/20">
-                {currentModeMeta.shortLabel}
-              </span>
-            </div>
+          <div className="px-2.5 py-2 border-b border-border-subtle shrink-0">
             <div
               role="group"
-              aria-label="Application Mode Switcher"
-              className={`grid ${enterpriseEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-1 p-0.5 rounded-lg bg-surface-200 border border-border-subtle`}
+              aria-label="Application mode"
+              className={`grid ${enterpriseEnabled ? 'grid-cols-3' : 'grid-cols-2'} gap-1 p-0.5 rounded-lg bg-surface-100 border border-border-subtle`}
             >
               <button
                 type="button"
                 aria-pressed={effectiveMode === 'workspace'}
                 onClick={() => handleModeChange('workspace')}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-1 rounded-md text-2xs font-medium transition-all ${
+                className={`flex items-center justify-center gap-1.5 py-1 px-1.5 rounded-md text-xs font-medium transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
                   effectiveMode === 'workspace'
-                    ? 'bg-surface text-text shadow-xs font-semibold border border-border-subtle'
-                    : 'text-text-secondary hover:text-text hover:bg-surface-300/60'
+                    ? 'bg-surface-elevated text-text border border-border'
+                    : 'text-text-muted hover:text-text border border-transparent'
                 }`}
-                title="Personal Workspace — daily assistant, memory, career"
+                title="Personal Workspace"
               >
-                <BrainIcon size={12} className="shrink-0" />
                 <span>User</span>
               </button>
               {enterpriseEnabled && (
@@ -337,14 +312,13 @@ export function Sidebar({
                   type="button"
                   aria-pressed={effectiveMode === 'admin'}
                   onClick={() => handleModeChange('admin')}
-                  className={`flex items-center justify-center gap-1.5 py-1.5 px-1 rounded-md text-2xs font-medium transition-all ${
+                  className={`flex items-center justify-center gap-1.5 py-1 px-1.5 rounded-md text-xs font-medium transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
                     effectiveMode === 'admin'
-                      ? 'bg-surface text-text shadow-xs font-semibold border border-border-subtle'
-                      : 'text-text-secondary hover:text-text hover:bg-surface-300/60'
+                      ? 'bg-surface-elevated text-text border border-border'
+                      : 'text-text-muted hover:text-text border border-transparent'
                   }`}
-                  title="Admin Console — tenant governance, billing, security"
+                  title="Admin Console"
                 >
-                  <BuildingIcon size={12} className="shrink-0" />
                   <span>Admin</span>
                 </button>
               )}
@@ -352,20 +326,19 @@ export function Sidebar({
                 type="button"
                 aria-pressed={effectiveMode === 'developer'}
                 onClick={() => handleModeChange('developer')}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-1 rounded-md text-2xs font-medium transition-all ${
+                className={`flex items-center justify-center gap-1.5 py-1 px-1.5 rounded-md text-xs font-medium transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
                   effectiveMode === 'developer'
-                    ? 'bg-surface text-text shadow-xs font-semibold border border-border-subtle'
-                    : 'text-text-secondary hover:text-text hover:bg-surface-300/60'
+                    ? 'bg-surface-elevated text-text border border-border'
+                    : 'text-text-muted hover:text-text border border-transparent'
                 }`}
-                title="Developer Studio — cognition S1/S2, agent council, connectors"
+                title="Developer Studio"
               >
-                <TerminalIcon size={12} className="shrink-0" />
                 <span>Dev</span>
               </button>
             </div>
           </div>
         ) : (
-          <div className="flex flex-col items-center py-2 border-b border-border-subtle gap-1 shrink-0">
+          <div className="flex flex-col items-center py-2 border-b border-border-subtle shrink-0">
             <button
               type="button"
               onClick={() =>
@@ -373,34 +346,29 @@ export function Sidebar({
                   ? cycleMode()
                   : handleModeChange(effectiveMode === 'workspace' ? 'developer' : 'workspace')
               }
-              title={`Active Mode: ${currentModeMeta.label} (Click to switch)`}
-              aria-label={`Active Mode: ${currentModeMeta.label}. Click to switch mode.`}
-              className="w-8 h-8 rounded-lg flex items-center justify-center bg-surface-200 text-text hover:bg-surface-300 transition-colors border border-border-subtle shadow-xs"
+              title={`Active mode: ${currentModeMeta.label} (click to switch)`}
+              aria-label={`Active mode: ${currentModeMeta.label}. Click to switch mode.`}
+              className="w-8 h-8 rounded-md flex items-center justify-center bg-surface-100 text-text-secondary hover:text-text hover:bg-surface-hover transition-colors border border-border-subtle focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
             >
               {effectiveMode === 'workspace' && <BrainIcon size={14} />}
               {effectiveMode === 'admin' && <BuildingIcon size={14} />}
               {effectiveMode === 'developer' && <TerminalIcon size={14} />}
             </button>
-            <span className="text-2xs font-mono uppercase text-text-muted">
-              {effectiveMode === 'workspace' ? 'User' : effectiveMode === 'admin' ? 'Adm' : 'Dev'}
-            </span>
           </div>
         )}
 
-        {/* Nav Links */}
+        {/* Navigation Groups */}
         <nav
-          className="relative flex-1 min-h-0 overflow-y-auto overscroll-y-contain py-2.5 px-2 space-y-4"
+          className="relative flex-1 min-h-0 overflow-y-auto overscroll-y-contain py-2.5 px-2 space-y-3.5"
           aria-label="Workspace navigation"
         >
           {groups.map((group, gIdx) => (
             <div key={`group-${group.label || gIdx}`}>
               {!isCol ? (
-                <p className="px-2 py-1 text-2xs font-semibold uppercase tracking-widest text-text-dim">
-                  {group.label}
+                <p className="px-2.5 pb-1 text-xs font-medium text-text-dim flex items-center gap-1.5">
+                  <span>{group.label}</span>
                   {group.enterprise && (
-                    <span className="ml-1.5 text-2xs px-1 py-0.2 rounded border border-border-subtle">
-                      gated
-                    </span>
+                    <span className="text-xs font-normal text-text-dim">gated</span>
                   )}
                 </p>
               ) : (
@@ -422,23 +390,25 @@ export function Sidebar({
 
         {/* Footer Utilities */}
         <div
-          className={`p-2 border-t border-border-subtle bg-surface shrink-0 ${isCol ? 'flex flex-col items-center gap-2' : 'space-y-1'}`}
+          className={`p-2 border-t border-border-subtle bg-surface shrink-0 ${
+            isCol ? 'flex flex-col items-center gap-1.5' : 'space-y-0.5'
+          }`}
         >
           {onOpenCommandCenter && (
             <button
               type="button"
               onClick={onOpenCommandCenter}
               title="Command Center (⌘K)"
-              className={`flex items-center rounded-md text-xs font-medium text-text-secondary hover:text-text hover:bg-surface-200 transition-colors ${
-                isCol ? 'p-2 justify-center' : 'w-full justify-between px-2 py-1.5'
+              className={`flex items-center rounded-md text-xs text-text-secondary hover:text-text hover:bg-surface-hover transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
+                isCol ? 'p-2 justify-center' : 'w-full justify-between px-2.5 py-1.5'
               }`}
             >
-              <div className="flex items-center gap-2">
-                <SearchIcon size={15} />
+              <span className="flex items-center gap-2">
+                <SearchIcon size={14} className="text-text-dim" />
                 {!isCol && <span>Command Center</span>}
-              </div>
+              </span>
               {!isCol && (
-                <kbd className="font-mono text-2xs px-1.5 py-0.5 rounded bg-surface-100 border border-border-subtle text-text-muted">
+                <kbd className="font-mono text-xs px-1.5 py-0.5 rounded bg-surface-100 border border-border-subtle text-text-dim">
                   ⌘K
                 </kbd>
               )}
@@ -448,17 +418,17 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => setShowShortcutsModal(true)}
-            title="Shortcuts (?)"
-            className={`flex items-center rounded-md text-xs font-medium text-text-secondary hover:text-text hover:bg-surface-200 transition-colors ${
-              isCol ? 'p-2 justify-center' : 'w-full justify-between px-2 py-1.5'
+            title="Keyboard Shortcuts (?)"
+            className={`flex items-center rounded-md text-xs text-text-secondary hover:text-text hover:bg-surface-hover transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent ${
+              isCol ? 'p-2 justify-center' : 'w-full justify-between px-2.5 py-1.5'
             }`}
           >
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-semibold px-1">?</span>
-              {!isCol && <span>Keyboard Shortcuts</span>}
-            </div>
+            <span className="flex items-center gap-2">
+              <HelpCircleIcon size={14} className="text-text-dim" />
+              {!isCol && <span>Shortcuts</span>}
+            </span>
             {!isCol && (
-              <kbd className="font-mono text-2xs px-1.5 py-0.5 rounded bg-surface-100 border border-border-subtle text-text-muted">
+              <kbd className="font-mono text-xs px-1.5 py-0.5 rounded bg-surface-100 border border-border-subtle text-text-dim">
                 ?
               </kbd>
             )}
@@ -466,68 +436,33 @@ export function Sidebar({
         </div>
       </aside>
 
-      {/* Shortcuts Modal */}
-      {showShortcutsModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Keyboard Shortcuts"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm overscroll-contain"
-          onClick={() => setShowShortcutsModal(false)}
-        >
-          <div
-            ref={shortcutsRef}
-            className="w-full max-w-md max-h-[85dvh] overflow-y-auto overscroll-contain rounded-xl bg-surface border border-border-strong shadow-2xl p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-            tabIndex={-1}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-border-subtle">
-              <h3 className="text-sm font-semibold text-text">Keyboard Shortcuts</h3>
-              <button
-                type="button"
-                aria-label="Close shortcuts dialog"
-                onClick={() => setShowShortcutsModal(false)}
-                className="p-1 rounded text-text-muted hover:text-text"
-              >
-                <XIcon size={16} />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between py-1 px-2 rounded bg-surface-200">
-                  <span className="text-text">Open Command Center</span>
-                  <kbd className="font-mono text-2xs px-1.5 py-0.5 rounded bg-surface-100 border border-border-subtle text-text-muted">
-                    ⌘K / Ctrl+K
-                  </kbd>
-                </div>
-                <div className="flex items-center justify-between py-1 px-2 rounded bg-surface-200">
-                  <span className="text-text">Toggle Sidebar</span>
-                  <kbd className="font-mono text-2xs px-1.5 py-0.5 rounded bg-surface-100 border border-border-subtle text-text-muted">
-                    ⌘B / Ctrl+B
-                  </kbd>
-                </div>
-                <div className="flex items-center justify-between py-1 px-2 rounded bg-surface-200">
-                  <span className="text-text">Shortcuts Cheatsheet</span>
-                  <kbd className="font-mono text-2xs px-1.5 py-0.5 rounded bg-surface-100 border border-border-subtle text-text-muted">
-                    ?
-                  </kbd>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-border-subtle flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowShortcutsModal(false)}
-                className="px-3 py-1.5 rounded-md text-xs font-medium bg-surface-200 text-text hover:bg-border-subtle transition-colors"
-              >
-                Close
-              </button>
-            </div>
+      <Modal
+        isOpen={showShortcutsModal}
+        onClose={() => setShowShortcutsModal(false)}
+        title="Keyboard shortcuts"
+        size="sm"
+      >
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center justify-between py-2 border-b border-border-subtle">
+            <span className="text-text-secondary">Open Command Center</span>
+            <kbd className="font-mono text-xs px-2 py-0.5 rounded bg-surface-100 border border-border text-text-secondary">
+              ⌘K / Ctrl+K
+            </kbd>
+          </div>
+          <div className="flex items-center justify-between py-2 border-b border-border-subtle">
+            <span className="text-text-secondary">Toggle sidebar</span>
+            <kbd className="font-mono text-xs px-2 py-0.5 rounded bg-surface-100 border border-border text-text-secondary">
+              ⌘B / Ctrl+B
+            </kbd>
+          </div>
+          <div className="flex items-center justify-between py-2">
+            <span className="text-text-secondary">Show shortcuts</span>
+            <kbd className="font-mono text-xs px-2 py-0.5 rounded bg-surface-100 border border-border text-text-secondary">
+              ?
+            </kbd>
           </div>
         </div>
-      )}
+      </Modal>
     </>
   );
 }

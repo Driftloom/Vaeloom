@@ -5,7 +5,7 @@ import { login } from './helpers';
  * Sidebar contract for workspace portal mode. Kept in sync with the manifest's
  * `getNavigationGroups(ws, { portalMode: 'workspace' })` output — every link a
  * workspace user actually sees. Portal-curated routes that live only in the
- * admin/developer/enterprise groups (Schedule, Secrets Vault, Billing,
+ * admin/developer/enterprise groups (Schedule, Credentials, Billing,
  * Connectors, Admin, …) are NOT in this nav, so they are covered by URL
  * navigation in ROUTE_HEADINGS below instead.
  *
@@ -22,18 +22,19 @@ const SIDEBAR_ROUTES: Array<{ label: string; landsOn: (ws: string) => string }> 
   { label: 'Memory', landsOn: (ws) => `/workspace/${ws}/memory` },
   { label: 'Vault Sync', landsOn: (ws) => `/workspace/${ws}/memory/vault` },
   { label: 'Search', landsOn: (ws) => `/workspace/${ws}/search` },
-  { label: 'Documents', landsOn: (ws) => `/workspace/${ws}/files` },
+  { label: 'Documents', landsOn: (ws) => `/workspace/${ws}/documents` },
   { label: 'Career Strategy', landsOn: (ws) => `/workspace/${ws}/career` },
   { label: 'Resumes', landsOn: (ws) => `/workspace/${ws}/resume` },
   { label: 'Jobs', landsOn: (ws) => `/workspace/${ws}/jobs` },
   { label: 'Applications', landsOn: (ws) => `/workspace/${ws}/applications` },
-  { label: 'Tasks & DAGs', landsOn: (ws) => `/workspace/${ws}/tasks` },
+  { label: 'Tasks & Jobs', landsOn: (ws) => `/workspace/${ws}/tasks` },
   { label: 'Activity Log', landsOn: (ws) => `/workspace/${ws}/history` },
-  { label: 'Email Intel', landsOn: (ws) => `/workspace/${ws}/email` },
-  { label: 'Profile & Account', landsOn: (ws) => `/workspace/${ws}/profile` },
-  { label: 'Workspace Settings', landsOn: (ws) => `/workspace/${ws}/settings` },
-  { label: 'Security & Keys', landsOn: (ws) => `/workspace/${ws}/settings/security` },
-  { label: 'Help & Guides', landsOn: (ws) => `/workspace/${ws}/help` },
+  { label: 'Email', landsOn: (ws) => `/workspace/${ws}/email` },
+  { label: 'Notifications', landsOn: (ws) => `/workspace/${ws}/notifications` },
+  { label: 'Profile', landsOn: (ws) => `/workspace/${ws}/profile` },
+  { label: 'Settings', landsOn: (ws) => `/workspace/${ws}/settings` },
+  { label: 'Security', landsOn: (ws) => `/workspace/${ws}/settings/security` },
+  { label: 'Help', landsOn: (ws) => `/workspace/${ws}/help` },
 ];
 
 /** h1 text of each destination, so "the page rendered" is not just "an h1 exists". */

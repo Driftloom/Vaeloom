@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@vaeloom/ui-kit';
+import { Button, Spinner } from '@vaeloom/ui-kit';
 import { api, ApiError, clearToken, clearRefreshToken, setToken } from '@/lib/api';
 import { navigateTo } from '@/lib/navigation';
 
@@ -109,38 +109,33 @@ export default function WorkspaceIndexPage() {
         <h1 className="sr-only">Entering your workspace</h1>
 
         {error ? (
-          <>
+          <div className="w-full rounded-xl border border-border bg-surface p-6 space-y-4">
             <p role="alert" className="text-sm text-error">
               {error}
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap justify-center gap-2">
               <Button type="button" variant="primary" size="sm" onClick={retry}>
-                Try Again
+                Try again
               </Button>
               <Button type="button" variant="secondary" size="sm" onClick={cleanupAndGoLogin}>
                 Sign in
               </Button>
             </div>
-          </>
+          </div>
         ) : (
           <>
-            <div className="h-10 w-10 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-            <p className="text-sm text-text-muted">Entering your workspace...</p>
+            <Spinner size="md" />
+            <p className="text-sm text-text-muted">Opening workspace…</p>
           </>
         )}
 
         {isTakingLong && !error && (
-          <div className="mt-4 flex flex-col items-center gap-3 animate-fade-in">
-            <p className="text-xs text-text-dim">
-              Taking longer than usual to connect to your workspace.
+          <div className="mt-2 flex flex-col items-center gap-3">
+            <p className="text-xs text-text-dim leading-relaxed">
+              This is taking longer than usual. The server may still be waking up.
             </p>
             <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => window.location.reload()}
-              >
+              <Button type="button" variant="secondary" size="sm" onClick={retry}>
                 Retry
               </Button>
               <Button type="button" variant="primary" size="sm" onClick={cleanupAndGoLogin}>
