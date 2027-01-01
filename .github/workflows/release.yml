@@ -114,3 +114,56 @@ jobs:
           make_latest: ${{ steps.rel.outputs.make_latest }}
           generate_release_notes: true
           files: sbom.spdx.json
+
+  deploy-vercel:
+    name: Trigger Vercel deploy (GA tags only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [github-release]
+    # Prerelease tags (e.g. v0.2.0-rc.1) publish artifacts without touching live prod.
+    if: ${{ !contains(github.ref_name, '-') }}
+    permissions:
+      contents: read
+    steps:
+      - name: Trigger Vercel deploy hook
+        env:
+          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${VERCEL_DEPLOY_HOOK_URL}" ]; then
+            echo "::notice::VERCEL_DEPLOY_HOOK_URL is not configured; skipping Vercel deploy."
+            exit 0
+          fi
+          if ! curl -fsS --max-time 30 -X POST -o /dev/null "${VERCEL_DEPLOY_HOOK_URL}" 2>/dev/null; then
+            echo "::error::Vercel deploy hook request failed."
+            exit 1
+          fi
+          echo "Triggered Vercel deploy hook for ${GITHUB_REF_NAME}."
+
+  deploy-render:
+    name: Trigger Render deploy (GA tags only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [github-release]
+    if: ${{ !contains(github.ref_name, '-') }}
+    permissions:
+      contents: read
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RENDER_DEPLOY_HOOK_URL}" ]; then
+            echo "::notice::RENDER_DEPLOY_HOOK_URL is not configured; skipping Render deploy."
+            exit 0
+          fi
+          sep='?'
+          case "${RENDER_DEPLOY_HOOK_URL}" in
+            *\?*) sep='&' ;;
+          esac
+          if ! curl -fsS --max-time 30 -X POST -o /dev/null "${RENDER_DEPLOY_HOOK_URL}${sep}ref=${GITHUB_SHA}" 2>/dev/null; then
+            echo "::error::Render deploy hook request failed."
+            exit 1
+          fi
+          echo "Triggered Render deploy hook for ${GITHUB_REF_NAME} (${GITHUB_SHA})."

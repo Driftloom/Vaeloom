@@ -132,6 +132,28 @@ flowchart LR
 | Secrets | Infisical `prod /` → Render Secret Sync | `INFISICAL_ENABLED=false` inside the API container; sync pushes env vars directly to Render |
 | Observability | Sentry (`vaeloom-api`, `vaeloom-web`) | Verified end-to-end (`VAELOOM-API-1`, `VAELOOM-API-2`, `VAELOOM-WEB-1` — all resolved) |
 
+### Release-Tag Production Deploys (`v*.*.*` GA Tags)
+
+To keep PR merges to `master` safe while batching multi-PR UI/feature work:
+
+- **Vercel (`apps/web/vercel.json` + Deploy Hook):** sets
+  `git.deploymentEnabled.master = false` so merges to `master` do **not**
+  auto-deploy production while feature-branch Preview URLs and Deploy Hooks stay
+  active. Leave Vercel's **Ignored Build Step** on its path filter (do **not**
+  set "Don't build anything", which can cancel Deploy Hooks). Create a Deploy
+  Hook targeting `master` in **Vercel → Project Settings → Git → Deploy Hooks**
+  and store it in Infisical `prod /github` as `VERCEL_DEPLOY_HOOK_URL` (synced
+  to GitHub Actions secrets).
+- **Render:** set **Settings → Build & Deploy → Auto-Deploy** to **Off** (keep
+  `apps/api/**` build filters if ever re-enabled), copy the **Deploy Hook** URL,
+  and store it in Infisical `prod /github` as `RENDER_DEPLOY_HOOK_URL` (synced
+  to GitHub Actions secrets).
+- **GitHub Actions (`.github/workflows/release.yml`):** `deploy-vercel` and
+  `deploy-render` fire only on non-prerelease `v*.*.*` tags (skip `*-rc.*` /
+  `*-beta.*` and skip cleanly if secrets are unset). Render receives
+  `?ref=<GITHUB_SHA>` (or `&ref=<GITHUB_SHA>` when the hook already carries
+  `?key=...`) so the exact tagged commit deploys.
+
 ### Production Gotchas Learned on First Deploy
 
 - **Same-origin cookie proxy:** leave `NEXT_PUBLIC_API_URL` unset on Vercel and set `INTERNAL_API_URL=https://vaeloom.onrender.com`. `next.config.js` rewrites `/api/v1/*`, `/csrf-token`, and `/health/*` same-origin so `HttpOnly; Secure; SameSite=Lax` cookies work across Vercel and Render. Server routes (`/auth/callback`, public profile SSR, `csrf.ts`) also fall back to `INTERNAL_API_URL` (`6ee58e4b`).
