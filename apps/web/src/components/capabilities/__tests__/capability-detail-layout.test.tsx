@@ -46,7 +46,8 @@ describe('CapabilityDetailLayout', () => {
   it('renders the canonical header: eyebrow, single h1, description, breadcrumb nav', () => {
     render(contract);
     expect(screen.getByRole('heading', { level: 1, name: 'sample_tool' })).toBeInTheDocument();
-    expect(screen.getByText('Tool Capability').className).toContain('eyebrow');
+    expect(screen.getByText('Tool Capability').className).toContain('text-text-muted');
+    expect(screen.getByText('Tool Capability').className).not.toContain('uppercase');
     expect(screen.getByText('Inspect contract coverage.')).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBeInTheDocument();
     expect(

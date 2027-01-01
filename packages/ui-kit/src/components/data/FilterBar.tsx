@@ -85,7 +85,7 @@ export function FilterBar({
 
       {activeTags && activeTags.length > 0 && (
         <div className="flex items-center gap-2 flex-wrap text-xs pt-1">
-          <span className="text-text-dim text-2xs uppercase tracking-wider">Active filters:</span>
+          <span className="text-text-dim text-xs">Active filters:</span>
           {activeTags.map((tag) => (
             <Badge key={tag.id} variant="default" size="sm" className="gap-1 pr-1">
               <span>{tag.label}</span>

@@ -12,8 +12,7 @@ export { AgentGlyph } from './AgentGlyph';
 /**
  * Per-agent accent hue.
  *
- * `globals.css` declares `--agent-hue-*` once per theme, and it is the only
- * accent in the app that already has a light and a high-contrast variant.
+ * `globals.css` declares `--agent-hue-*` across dark, light, and high-contrast.
  */
 export const AGENT_HUE_BY_NAME: Readonly<Record<string, string>> = {
   organization: 'organization',
@@ -32,9 +31,9 @@ export interface AgentHue {
 }
 
 export const NEUTRAL_HUE: AgentHue = {
-  color: 'var(--text-secondary)',
-  background: 'var(--surface-elevated)',
-  border: 'var(--border)',
+  color: 'rgb(var(--text-secondary))',
+  background: 'rgb(var(--surface-elevated))',
+  border: 'rgb(var(--border))',
 };
 
 export function agentHue(name: string): AgentHue {

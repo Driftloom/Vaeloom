@@ -58,7 +58,7 @@ export const Radio = React.forwardRef<HTMLInputElement, RadioProps>(
                     : 'bg-surface border-border-subtle hover:border-border-strong'
               }`}
             >
-              {props.checked && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+              {props.checked && <div className="w-1.5 h-1.5 rounded-full bg-action-fg" />}
             </span>
           </label>
           {label && (

@@ -61,14 +61,14 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
                 disabled ? 'cursor-not-allowed opacity-50' : ''
               } ${
                 props.checked || indeterminate
-                  ? 'bg-action border-transparent text-white'
+                  ? 'bg-action border-transparent text-action-fg'
                   : error
                     ? 'bg-surface border-error'
                     : 'bg-surface border-border-subtle hover:border-border-strong'
               }`}
             >
               {props.checked && !indeterminate && <CheckIcon size={12} strokeWidth={3} />}
-              {indeterminate && <div className="w-2 h-0.5 bg-white rounded-xs" />}
+              {indeterminate && <div className="w-2 h-0.5 bg-action-fg rounded-xs" />}
             </span>
           </label>
           {label && (

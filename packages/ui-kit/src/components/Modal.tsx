@@ -38,10 +38,10 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
 
   const content = (
     <div className="fixed inset-0 z-50 flex items-center justify-center overscroll-contain">
-      <div className="fixed inset-0 bg-black/60" onClick={onClose} aria-hidden="true" />
+      <div className="fixed inset-0 bg-overlay/60" onClick={onClose} aria-hidden="true" />
       <div
         ref={dialogRef}
-        className={`relative w-full ${sizes[size]} mx-4 max-h-[90dvh] flex flex-col bg-surface rounded-lg border border-border shadow-xl overscroll-contain`}
+        className={`relative w-full ${sizes[size]} mx-4 max-h-[90dvh] flex flex-col bg-surface-elevated rounded-xl border border-border shadow-elevated overscroll-contain`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

@@ -41,7 +41,7 @@ export const Button: React.FC<ButtonProps> = ({
     // rather than the `bg-error/80` alpha hack, so the pressed state is defined
     // by the palette instead of a hard-coded opacity.
     danger:
-      'bg-error text-error-fg hover:bg-error/90 active:bg-error-active focus-visible:ring-error',
+      'bg-error text-error-on-solid hover:bg-error/90 active:bg-error-active focus-visible:ring-error',
   };
 
   const sizes: Record<string, string> = {

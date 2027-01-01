@@ -34,13 +34,13 @@ export const Toast: React.FC<ToastProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className={`flex items-start gap-3 rounded-lg border border-border-subtle bg-surface-200 p-3.5 shadow-xl max-w-sm w-full ${className}`.trim()}
+      className={`flex items-start gap-3 rounded-xl border border-border bg-surface-elevated p-3.5 shadow-elevated max-w-sm w-full ${className}`.trim()}
     >
       <div className={`shrink-0 mt-0.5 ${config.color}`}>
         <IconComponent size={18} />
       </div>
       <div className="flex-1 min-w-0">
-        {title && <h6 className="font-medium text-xs text-text mb-0.5">{title}</h6>}
+        {title && <p className="font-medium text-xs text-text mb-0.5">{title}</p>}
         <p className="text-xs text-text-secondary leading-relaxed">{message}</p>
       </div>
       <button

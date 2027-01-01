@@ -22,7 +22,7 @@ export const MemoryRelationship: React.FC<MemoryRelationshipProps> = ({
       className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border-subtle bg-surface text-xs ${className}`.trim()}
     >
       <span className="font-semibold text-text">{source}</span>
-      <span className="text-2xs uppercase font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-muted flex items-center gap-1">
+      <span className="text-xs px-1.5 py-0.5 rounded bg-surface-200 text-text-muted flex items-center gap-1">
         {relation}
         <ChevronRightIcon size={10} />
       </span>

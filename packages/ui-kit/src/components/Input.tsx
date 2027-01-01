@@ -15,7 +15,8 @@ export const Input: React.FC<InputProps> = ({
   className = '',
   ...props
 }) => {
-  const inputId = id || label?.toLowerCase().replace(/\s+/g, '-');
+  const generatedId = React.useId();
+  const inputId = id || generatedId;
   const isCheckbox = props.type === 'checkbox';
 
   const baseClasses =

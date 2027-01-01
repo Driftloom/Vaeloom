@@ -90,9 +90,7 @@ export function AIMessage({
 
         {citations && citations.length > 0 && (
           <div className="pt-2 border-t border-border/50">
-            <span className="text-2xs font-mono uppercase tracking-wider text-text-dim block mb-1.5">
-              Sources & Provenance
-            </span>
+            <span className="text-xs font-medium text-text-dim block mb-1.5">Sources</span>
             <div className="flex flex-wrap gap-2">
               {citations.map((c, i) => (
                 <SourceCitation key={i} sourceTitle={c.title} url={c.uri} index={i + 1} />

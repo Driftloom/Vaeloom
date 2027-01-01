@@ -112,6 +112,7 @@ export function TopNav({
         {/* Dynamic Breadcrumb Hierarchy */}
         <Breadcrumb
           className="hidden sm:flex"
+          linkComponent={Link}
           items={[
             {
               label: currentWorkspace?.name || 'Workspace',

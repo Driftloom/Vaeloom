@@ -19,15 +19,19 @@
  * explicitly. This is the v4 replacement for the v3 `safelist` entry; the
  * backend remains the single source of truth for the palette. */
 @source inline(
-  '{bg-accent,bg-amber-500,bg-amber-600,bg-blue-400,bg-blue-500,bg-cyan-500,bg-emerald-500,bg-emerald-600,bg-emerald-700,bg-fuchsia-500,bg-gray-500,bg-indigo-500,bg-lime-600,bg-orange-500,bg-pink-500,bg-primary,bg-purple-500,bg-red-500,bg-red-600,bg-rose-500,bg-sky-500,bg-slate-700,bg-teal-500,bg-violet-500,bg-warning,bg-yellow-500}'
+  '{bg-accent,bg-amber-500,bg-amber-600,bg-amber-700,bg-blue-400,bg-blue-500,bg-blue-600,bg-cyan-500,bg-emerald-500,bg-emerald-600,bg-emerald-700,bg-fuchsia-500,bg-gray-500,bg-indigo-500,bg-indigo-600,bg-lime-600,bg-orange-500,bg-pink-500,bg-primary,bg-purple-500,bg-red-500,bg-red-600,bg-rose-500,bg-sky-500,bg-slate-700,bg-stone-600,bg-teal-500,bg-teal-600,bg-violet-500,bg-warning,bg-yellow-500}'
 );
 
 /* ─────────────────────────────────────────────────────────────────────────────
- * Vaeloom dual-theme design tokens (Phase 02A / Wave 03)
+ * Vaeloom Calm Carbon / Crisp Paper design tokens (SP-00 Reset)
  *
- * DARK (default): PURE BLACK canvas (#000000, brand reference) with a
- * neutral near-black surface ramp. Indigo action/accent unchanged.
- * LIGHT: premium near-white enterprise surfaces with refined indigo accents.
+ * Layer 1 — Shared neutral shell across all 72 pages (zero glow/blur theater).
+ * Layer 2 — Eight restrained `--domain-*` accent tokens so each module carries
+ *           its own quiet identity across dark, light, and high-contrast.
+ *
+ * DARK (default): Calm Carbon charcoal (#0D0D10) — avoids harsh #000000 halation.
+ * LIGHT: Crisp Paper (#FAFAFA) with pure white cards and carbon ink (#18181B).
+ * HIGH-CONTRAST: Pure black, white, and #FFFF00 focus rings (AAA 7:1+).
  *
  * Values are R G B triplets consumed by tailwind.config.ts with alpha support.
  * ────────────────────────────────────────────────────────────────────────────*/
@@ -57,239 +61,243 @@
 
 :root,
 .dark {
-  /* App canvas + surface hierarchy — PURE BLACK canvas, neutral ramp */
-  --bg: 0 0 0;                  /* #000000 — brand black */
-  --surface: 8 8 10;            /* #08080A */
-  --surface-elevated: 14 14 17; /* #0E0E11 */
-  --surface-50: 10 10 12;
-  --surface-100: 14 14 17;
-  --surface-200: 20 20 24;
-  --surface-300: 32 32 38;      /* #202026 */
-  --surface-400: 45 45 53;
-  --surface-500: 82 82 94;
+  /* App canvas + surface hierarchy — Calm Carbon charcoal ramp */
+  --bg: 13 13 16;               /* #0D0D10 — calm carbon canvas */
+  --surface: 20 20 24;          /* #141418 */
+  --surface-elevated: 26 26 31; /* #1A1A1F */
+  --surface-50: 16 16 20;
+  --surface-100: 22 22 27;
+  --surface-200: 30 30 36;
+  --surface-300: 42 42 50;      /* #2A2A32 */
+  --surface-400: 56 56 66;
+  --surface-500: 92 92 106;
   --surface-900: 10 10 12;
-  --surface-hover: 18 18 22;
-  --surface-active: 26 26 32;
-  --surface-selected: 36 36 46;
+  --surface-hover: 28 28 34;
+  --surface-active: 36 36 44;
+  --surface-selected: 44 46 58;
 
-  /* Text */
-  --text: 245 247 255;          /* #F5F7FF */
-  --text-secondary: 183 189 214; /* #B7BDD6 */
-  --text-muted: 138 142 158;    /* #8A8E9E */
-  --text-dim: 128 132 148;
-  --text-200: 228 232 245;
-  --text-300: 203 209 231;
-  --text-400: 183 189 214;
-  --text-500: 158 165 194;
-  --text-600: 124 131 163;
+  /* Text — soft off-white avoids halation on dark carbon */
+  --text: 242 242 245;          /* #F2F2F5 */
+  --text-secondary: 184 186 199;/* #B8BAC7 */
+  --text-muted: 146 149 164;    /* #9295A4 >= 5.5:1 on surfaces */
+  --text-dim: 130 133 148;      /* #828594 >= 4.7:1 on surface-100 */
+  --text-200: 228 230 238;
+  --text-300: 204 206 218;
+  --text-400: 184 186 199;
+  --text-500: 158 161 176;
+  --text-600: 130 133 148;
 
   /* Borders */
-  --border: 34 34 40;           /* #222228 */
-  --border-subtle: 24 24 28;
-  --border-strong: 54 54 64;
+  --border: 42 42 50;           /* #2A2A32 */
+  --border-subtle: 32 32 38;
+  --border-strong: 64 64 76;
 
-  /* Primary = LINK/brand text color (theme-aware, AA on black surfaces).
-     Action = solid button background (fixed indigo, white label). */
-  --primary: 165 180 252;       /* #A5B4FC ≈ 10:1 on #000000 */
-  --primary-fg: 0 0 0;          /* High contrast text on light lilac #A5B4FC (10.5:1 AAA) */
-  --primary-300: 165 180 252;
-  --primary-400: 129 140 248;
-  --primary-700: 67 56 202;
-  --action: 79 70 229;          /* #4F46E5 */
-  --action-hover: 67 56 202;    /* #4338CA */
-  --action-active: 55 48 163;   /* #3730A3 */
+  /* Primary = link/brand text color (AA/AAA on carbon).
+     Action = solid button background (refined cobalt-indigo, white label). */
+  --primary: 155 170 245;       /* #9BAAF5 >= 8.0:1 on #0D0D10 */
+  --primary-fg: 13 13 16;       /* #0D0D10 >= 8.0:1 on #9BAAF5 */
+  --primary-300: 170 182 248;
+  --primary-400: 136 148 238;
+  --primary-700: 64 73 176;
+  --action: 76 86 201;          /* #4C56C9 >= 6.0:1 with white */
+  --action-hover: 64 73 176;    /* #4049B0 */
+  --action-active: 53 61 150;   /* #353D96 */
   --action-fg: 255 255 255;
   /* Resting fill for a Switch knob sitting on the unchecked --border-subtle
      track. Needs the opposite of the canvas, so it is light here and dark in
      light/high-contrast below. The checked knob uses --action-fg instead. */
   --switch-knob: 255 255 255;
 
-  /* Accent */
-  --accent: 129 140 248;
-  /* Foreground that meets contrast on --accent. White on the indigo accent:
-     #818CF8 is 4.6:1 against white, clearing the 4.5:1 AA threshold for the
-     icon-button and badge text that sit on it. */
+  /* Accent — deepened so white --accent-fg clears WCAG AA (>= 4.5:1) */
+  --accent: 84 94 204;          /* #545ECC >= 5.3:1 with white */
   --accent-fg: 255 255 255;
-  --accent-300: 165 180 252;
-  --accent-400: 129 140 248;
-  --accent-hover: 165 180 252;
-  --accent-active: 99 102 241;
-  --color-focus-ring: #818cf8;
-  --color-focus-ring-offset: #08080a;
+  --accent-300: 155 170 245;
+  --accent-400: 120 132 232;
+  --accent-hover: 100 112 218;
+  --accent-active: 68 78 184;
+  --color-focus-ring: #9baaf5;
+  --color-focus-ring-offset: #141418;
 
-  /* Semantic status (dark-tuned bright hues) */
-  --success: 52 211 153;        /* #34D399 */
-  --success-muted: 110 231 183;
-  --success-fg: 110 231 183;
-  --warning: 251 191 36;        /* #FBBF24 */
-  --warning-muted: 253 230 138;
-  --warning-fg: 253 230 138;
+  /* Semantic status (dark-tuned hues, AA on carbon and /10 tints).
+     `--error-fg` is text/icon on tinted `/10` alert surfaces;
+     `--error-on-solid` is the label on solid `bg-error` buttons. */
+  --success: 94 196 154;        /* #5EC49A muted sage-emerald */
+  --success-muted: 134 214 180;
+  --success-fg: 134 214 180;
+  --warning: 229 169 60;        /* #E5A93C calm amber */
+  --warning-muted: 240 198 118;
+  --warning-fg: 240 198 118;
   --error: 248 113 113;         /* #F87171 */
   --error-muted: 252 165 165;
   --error-fg: 252 165 165;
-  /* Pressed destructive state. Follows the --action family convention of
-     deepening on hover/active (see --action-hover / --action-active) rather
-     than brightening, so the error ramp is predictable across all 3 themes.
-     Referenced by semantic.json and component.json. */
+  --error-on-solid: 13 13 16;   /* #0D0D10 >= 6.5:1 on #F87171 */
   --error-active: 220 38 38;    /* #DC2626 */
-  --info: 125 211 252;          /* #7DD3FC */
-  --info-muted: 186 230 253;
-  --info-fg: 186 230 253;
+  --info: 112 178 228;          /* #70B2E4 calm steel blue */
+  --info-muted: 168 208 240;
+  --info-fg: 168 208 240;
 
-  /* ── AI semantic states ───────────────────────────────────────────────────
-   * These answer "where did this come from and how much should I trust it",
-   * which is a DIFFERENT question from success/warning/error. Only three hues
-   * are genuinely new (violet = proposed, cyan = in flight); verified /
-   * needs-review / blocked deliberately alias the status family, because a
-   * grounded citation IS a success and a blocked tool call IS an error.
-   * Values are stated explicitly rather than as var() references so the token
-   * generator can resolve them to hex and diff them against the status ramp.
-   */
+  /* ── AI semantic states ─────────────────────────────────────────────────── */
   --ai-proposed: 167 139 250;        /* #A78BFA violet-400 */
   --ai-proposed-muted: 196 181 253;  /* #C4B5FD */
   --ai-proposed-fg: 196 181 253;
-  --ai-processing: 103 232 249;      /* #67E8F9 cyan-300 */
-  --ai-processing-muted: 165 243 252;/* #A5F3FC */
-  --ai-processing-fg: 165 243 252;
-  --ai-verified: 52 211 153;         /* = --success, grounded + cited */
-  --ai-verified-muted: 110 231 183;
-  --ai-verified-fg: 110 231 183;
-  --ai-needs-review: 251 191 36;     /* = --warning, low confidence */
-  --ai-needs-review-muted: 253 230 138;
-  --ai-needs-review-fg: 253 230 138;
-  --ai-blocked: 248 113 113;         /* = --error, tool call denied/failed */
+  --ai-processing: 94 202 218;       /* #5ECADA muted cyan */
+  --ai-processing-muted: 156 226 236;
+  --ai-processing-fg: 156 226 236;
+  --ai-verified: 94 196 154;         /* = --success */
+  --ai-verified-muted: 134 214 180;
+  --ai-verified-fg: 134 214 180;
+  --ai-needs-review: 229 169 60;     /* = --warning */
+  --ai-needs-review-muted: 240 198 118;
+  --ai-needs-review-fg: 240 198 118;
+  --ai-blocked: 248 113 113;         /* = --error */
   --ai-blocked-muted: 252 165 165;
   --ai-blocked-fg: 252 165 165;
+
+  /* ── Layer 2: Domain accent tokens (quiet identity per module) ──────────── */
+  --domain-ops: 229 169 60;          /* Dashboard, Approvals, Schedule */
+  --domain-chat: 136 148 238;        /* Chat */
+  --domain-agents: 167 139 250;      /* Agents & Autonomy */
+  --domain-tools: 94 202 218;        /* Tools, MCP, Connectors, Email */
+  --domain-memory: 94 196 154;       /* Memory & Knowledge Graph */
+  --domain-docs: 112 164 224;        /* Documents & Storage */
+  --domain-career: 224 142 106;      /* Resume, Jobs, Applications, Career */
+  --domain-system: 148 156 174;      /* Search, History, Settings, Enterprise */
 
   /* Scrim / overlay */
   --overlay: 0 0 0;
 
-  /* Elevation — pure black shadows on black canvas */
-  --shadow-card: 0 2px 8px rgb(0 0 0 / 0.6), 0 1px 2px rgb(0 0 0 / 0.5);
-  --shadow-card-hover: 0 4px 16px rgb(0 0 0 / 0.7), 0 2px 4px rgb(0 0 0 / 0.5);
-  --shadow-elevated: 0 8px 32px rgb(0 0 0 / 0.8);
+  /* Elevation — crisp restrained shadows on carbon */
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-card-hover: 0 3px 10px rgb(0 0 0 / 0.45);
+  --shadow-elevated: 0 8px 24px rgb(0 0 0 / 0.55);
   --shadow-inner-highlight: rgb(255 255 255 / 0.04);
 
   /* Agent indicator dot hues (dark / default) */
-  --agent-hue-orchestrator: #818cf8;
-  --agent-hue-organization: #22d3ee;
-  --agent-hue-memory: #e879f9;
-  --agent-hue-resume: #34d399;
-  --agent-hue-ats: #fbbf24;
-  --agent-hue-jobsearch: #f97316;
+  --agent-hue-orchestrator: #8894ee;
+  --agent-hue-organization: #5ecada;
+  --agent-hue-memory: #5ec49a;
+  --agent-hue-resume: #e08e6a;
+  --agent-hue-ats: #e5a93c;
+  --agent-hue-jobsearch: #a78bfa;
   --agent-hue-gmail: #f87171;
-  --agent-hue-scheduler: #38bdf8;
+  --agent-hue-scheduler: #70a4e0;
 }
 
 .light {
-  --bg: 247 248 252;            /* #F7F8FC */
-  --surface: 255 255 255;
+  --bg: 250 250 250;            /* #FAFAFA — crisp paper canvas */
+  --surface: 255 255 255;       /* #FFFFFF */
   --surface-elevated: 255 255 255;
-  --surface-50: 250 250 253;
-  --surface-100: 243 244 249;
-  --surface-200: 236 238 245;
-  --surface-300: 226 229 239;
-  --surface-400: 214 218 231;
-  --surface-500: 154 161 185;
-  --surface-900: 23 26 43;
-  --surface-hover: 241 243 249; /* #F1F3F9 */
-  --surface-active: 232 236 246;
-  --surface-selected: 228 231 247;
+  --surface-50: 246 246 247;
+  --surface-100: 243 243 245;
+  --surface-200: 235 235 239;
+  --surface-300: 222 222 228;
+  --surface-400: 204 205 214;
+  --surface-500: 146 149 162;
+  --surface-900: 24 24 27;
+  --surface-hover: 244 244 246;
+  --surface-active: 234 235 240;
+  --surface-selected: 229 231 239;
 
-  --text: 23 26 43;             /* #171A2B */
-  --text-secondary: 79 86 111;  /* #4F566F */
-  /* Muted/dim tuned to clear WCAG AA (≥5.0:1) on every real surface,
-     including tinted #F7F8FC canvas and #F1F3F9 hover fills. */
-  --text-muted: 88 97 123;      /* #58617B ≈ 5.6:1 */
-  --text-dim: 98 107 131;       /* #626B83 ≈ 5.1:1 */
-  --text-200: 55 60 92;
-  --text-300: 79 86 111;
-  --text-400: 98 107 131;
-  --text-500: 108 117 140;
-  --text-600: 146 153 176;
+  --text: 24 24 27;             /* #18181B — carbon ink */
+  --text-secondary: 72 74 82;   /* #484A52 */
+  --text-muted: 94 97 108;      /* #5E616C >= 5.6:1 */
+  --text-dim: 102 106 118;      /* #666A76 >= 4.9:1 */
+  --text-200: 54 56 64;
+  --text-300: 72 74 82;
+  --text-400: 94 97 108;
+  --text-500: 112 116 128;
+  --text-600: 146 150 162;
 
-  --border: 226 229 239;        /* #E2E5EF */
-  --border-subtle: 236 238 245;
-  --border-strong: 199 205 222;
+  --border: 228 228 232;        /* #E4E4E8 */
+  --border-subtle: 237 237 240;
+  --border-strong: 196 196 204;
 
-  --primary: 67 56 202;         /* #4338CA ≈ 7.9:1 on white */
+  --primary: 55 62 152;         /* #373E98 >= 8.0:1 on white */
   --primary-fg: 255 255 255;
-  --primary-300: 79 70 229;
-  --primary-400: 67 56 202;
-  --primary-700: 67 56 202;
-  --action: 79 70 229;
-  --action-hover: 67 56 202;
-  --action-active: 55 48 163;
+  --primary-300: 76 86 201;
+  --primary-400: 67 76 178;
+  --primary-700: 45 51 128;
+  --action: 67 76 178;          /* #434CB2 >= 7.1:1 with white */
+  --action-hover: 55 62 152;
+  --action-active: 45 51 128;
   --action-fg: 255 255 255;
-  --switch-knob: 23 26 43;       /* #171A2B — dark knob; the unchecked track is near-white here */
+  --switch-knob: 24 24 27;      /* #18181B — dark knob on light track */
 
-  --accent: 67 56 202;
+  --accent: 67 76 178;
   --accent-fg: 255 255 255;
-  --accent-300: 79 70 229;
-  --accent-400: 67 56 202;
-  --accent-hover: 55 48 163;
-  --accent-active: 49 46 129;
-  --color-focus-ring: #6366f1;
+  --accent-300: 76 86 201;
+  --accent-400: 67 76 178;
+  --accent-hover: 55 62 152;
+  --accent-active: 45 51 128;
+  --color-focus-ring: #434cb2;
   --color-focus-ring-offset: #ffffff;
 
-  /* Semantic status (light-tuned deep hues, AA on white surfaces AND on
-     their own /10–/20 alpha tints — axe color-contrast verified):
-       warning #92400E  = 6.2:1 on warning/10, 7.1:1 on white
-       success-muted #065F46 = 5.4:1 on success/20 (DiffViewer <ins>) */
-  --success: 6 95 70;           /* #065F46 — 6.3:1 on success/10 tint */
-  --success-muted: 6 95 70;     /* #065F46 — 5.4:1 on success/20 (DiffViewer <ins>) */
+  /* Semantic status (light-tuned deep hues, AA on white and /10 tints). */
+  --success: 15 118 84;         /* #0F7654 */
+  --success-muted: 6 95 70;
   --success-fg: 6 95 70;
   --warning: 146 64 14;         /* #92400E */
   --warning-muted: 146 64 14;
   --warning-fg: 146 64 14;
   --error: 185 28 28;           /* #B91C1C */
-  --error-muted: 220 38 38;
+  --error-muted: 185 28 28;
   --error-fg: 185 28 28;
+  --error-on-solid: 255 255 255;/* #FFFFFF >= 6.4:1 on #B91C1C */
   --error-active: 153 27 27;    /* #991B1B */
   --info: 3 105 161;            /* #0369A1 */
-  --info-muted: 2 132 199;
+  --info-muted: 3 105 161;
   --info-fg: 3 105 161;
 
-  /* AI semantic states — light-tuned. Proposed/processing are deepened for AA on
-     white; the three status aliases track the light status ramp exactly. */
-  --ai-proposed: 109 40 217;         /* #6D28D9 violet-700 */
-  --ai-proposed-muted: 124 58 237;   /* #7C3AED */
+  /* AI semantic states — light-tuned */
+  --ai-proposed: 109 40 217;         /* #6D28D9 */
+  --ai-proposed-muted: 109 40 217;
   --ai-proposed-fg: 109 40 217;
-  --ai-processing: 14 116 144;       /* #0E7490 cyan-700 */
-  --ai-processing-muted: 8 145 178;  /* #0891B2 */
+  --ai-processing: 14 116 144;       /* #0E7490 */
+  --ai-processing-muted: 14 116 144;
   --ai-processing-fg: 14 116 144;
-  --ai-verified: 6 95 70;            /* = --success */
+  --ai-verified: 15 118 84;          /* = --success */
   --ai-verified-muted: 6 95 70;
   --ai-verified-fg: 6 95 70;
   --ai-needs-review: 146 64 14;      /* = --warning */
   --ai-needs-review-muted: 146 64 14;
   --ai-needs-review-fg: 146 64 14;
   --ai-blocked: 185 28 28;           /* = --error */
-  --ai-blocked-muted: 220 38 38;
+  --ai-blocked-muted: 185 28 28;
   --ai-blocked-fg: 185 28 28;
 
-  --overlay: 23 26 43;
+  /* Layer 2: Domain accent tokens (light-tuned AA) */
+  --domain-ops: 161 98 7;
+  --domain-chat: 67 76 178;
+  --domain-agents: 109 40 217;
+  --domain-tools: 14 116 144;
+  --domain-memory: 15 118 84;
+  --domain-docs: 29 78 142;
+  --domain-career: 168 68 38;
+  --domain-system: 71 85 105;
 
-  --shadow-card: 0 1px 3px rgb(23 26 43 / 0.08), 0 1px 2px rgb(23 26 43 / 0.05);
-  --shadow-card-hover: 0 6px 16px rgb(23 26 43 / 0.12), 0 2px 4px rgb(23 26 43 / 0.06);
-  --shadow-elevated: 0 12px 32px rgb(23 26 43 / 0.14);
-  --shadow-inner-highlight: rgb(255 255 255 / 0.6);
+  --overlay: 24 24 27;
+
+  --shadow-card: 0 1px 2px rgb(24 24 27 / 0.05);
+  --shadow-card-hover: 0 4px 12px rgb(24 24 27 / 0.08);
+  --shadow-elevated: 0 10px 28px rgb(24 24 27 / 0.12);
+  --shadow-inner-highlight: rgb(255 255 255 / 0.7);
 
   /* Agent indicator dot hues (light mode) */
-  --agent-hue-orchestrator: #4f46e5;
+  --agent-hue-orchestrator: #434cb2;
   --agent-hue-organization: #0e7490;
-  --agent-hue-memory: #6d28d9;
-  --agent-hue-resume: #047857;
+  --agent-hue-memory: #0f7654;
+  --agent-hue-resume: #a84426;
   --agent-hue-ats: #a16207;
-  --agent-hue-jobsearch: #c2410c;
-  --agent-hue-gmail: #be185d;
-  --agent-hue-scheduler: #1d4ed8;
+  --agent-hue-jobsearch: #6d28d9;
+  --agent-hue-gmail: #b91c1c;
+  --agent-hue-scheduler: #1d4e8e;
 }
 
 .high-contrast,
 html.high-contrast,
 [data-theme="high-contrast"] {
   /* Ultra-high contrast (AAA 7:1+ compliant per DS-GATE-03 / high-contrast.json) */
+  color-scheme: dark;
   --bg: 0 0 0;                  /* #000000 pure black canvas */
   --surface: 10 10 12;          /* #0A0A0C */
   --surface-elevated: 18 18 22; /* #121216 */
@@ -306,7 +314,7 @@ html.high-contrast,
 
   /* Text: pure white & crisp high-contrast values */
   --text: 255 255 255;          /* #FFFFFF */
-  --text-secondary: 241 245 249; /* #F1F5F9 */
+  --text-secondary: 241 245 249;/* #F1F5F9 */
   --text-muted: 226 229 239;    /* #E2E5EF */
   --text-dim: 203 213 225;      /* #CBD5E1 */
   --text-200: 255 255 255;
@@ -335,8 +343,7 @@ html.high-contrast,
   --switch-knob: 0 0 0;
 
   --accent: 255 255 0;          /* #FFFF00 */
-  /* Black, not white. The high-contrast accent is pure yellow, so white text
-     on it reaches ~1.07:1 -- effectively invisible. Black reaches 19.6:1. */
+  /* Black, not white. The high-contrast accent is pure yellow (~19.6:1). */
   --accent-fg: 0 0 0;
   --accent-300: 255 255 100;
   --accent-400: 255 255 0;
@@ -353,35 +360,51 @@ html.high-contrast,
   --error: 255 51 51;           /* #FF3333 */
   --error-muted: 255 51 51;
   --error-fg: 255 51 51;
+  --error-on-solid: 0 0 0;      /* #000000 >= 5.9:1 on #FF3333 */
   --error-active: 204 0 0;      /* #CC0000 */
   --info: 0 204 255;            /* #00CCFF */
   --info-muted: 0 204 255;
   --info-fg: 0 204 255;
 
   /* AI semantic states — high-luminance, all at or above 7:1 on pure black. */
-  --ai-proposed: 255 255 0;      /* #FFFF00, matches the HC accent */
+  --ai-proposed: 255 255 0;
   --ai-proposed-muted: 255 255 100;
   --ai-proposed-fg: 255 255 0;
-  --ai-processing: 0 204 255;    /* = --info */
+  --ai-processing: 0 204 255;
   --ai-processing-muted: 153 234 255;
   --ai-processing-fg: 0 204 255;
-  --ai-verified: 0 255 102;      /* = --success */
+  --ai-verified: 0 255 102;
   --ai-verified-muted: 0 255 102;
   --ai-verified-fg: 0 255 102;
-  --ai-needs-review: 255 204 0;  /* = --warning */
+  --ai-needs-review: 255 204 0;
   --ai-needs-review-muted: 255 204 0;
   --ai-needs-review-fg: 255 204 0;
-  --ai-blocked: 255 51 51;       /* = --error */
+  --ai-blocked: 255 51 51;
   --ai-blocked-muted: 255 51 51;
   --ai-blocked-fg: 255 51 51;
 
+  /* Layer 2: Domain accent tokens (high-contrast AAA) */
+  --domain-ops: 255 204 0;
+  --domain-chat: 173 190 255;
+  --domain-agents: 255 255 0;
+  --domain-tools: 0 204 255;
+  --domain-memory: 0 255 102;
+  --domain-docs: 102 204 255;
+  --domain-career: 255 153 102;
+  --domain-system: 226 229 239;
+
+  /* Agent indicator dot hues (high-contrast) */
+  --agent-hue-orchestrator: #adbeff;
+  --agent-hue-organization: #00ccff;
+  --agent-hue-memory: #00ff66;
+  --agent-hue-resume: #ff9966;
+  --agent-hue-ats: #ffcc00;
+  --agent-hue-jobsearch: #ffff00;
+  --agent-hue-gmail: #ff3333;
+  --agent-hue-scheduler: #66ccff;
+
   --overlay: 0 0 0;
 
-  /* Focus ring + offset must be re-declared in this block. Without the
-     override, high-contrast inherits `--color-focus-ring: #818cf8` from :root
-     and a high-contrast user gets the dim indigo ring instead of the
-     accessible yellow — a contrast regression in the one theme that can least
-     afford it. Caught by the generated token JSON; keep the override. */
   --color-focus-ring: #ffff00;
   --color-focus-ring-offset: #000000;
 
@@ -392,14 +415,26 @@ html.high-contrast,
 }
 
 @media (prefers-contrast: more) {
-  :root {
+  :root:not(.light) {
     --border: 255 255 255;
     --border-strong: 255 255 255;
     --primary: 255 255 0;
-    --primary-fg: 0 0 0;          /* High contrast text on neon yellow (19.6:1 AAA) */
+    --primary-fg: 0 0 0;
     --accent: 255 255 0;
+    --accent-fg: 0 0 0;
     --color-focus-ring: #ffff00;
     --color-focus-ring-offset: #000000;
+  }
+
+  .light {
+    --border: 24 24 27;
+    --border-strong: 0 0 0;
+    --primary: 29 36 122;
+    --primary-fg: 255 255 255;
+    --accent: 29 36 122;
+    --accent-fg: 255 255 255;
+    --color-focus-ring: #1d247a;
+    --color-focus-ring-offset: #ffffff;
   }
 }
 
@@ -428,10 +463,17 @@ html.high-contrast,
     @apply bg-background text-text font-sans antialiased;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
     letter-spacing: -0.011em;
+    caret-color: rgb(var(--primary));
+    overflow-x: clip;
+  }
+
+  html {
+    overflow-x: clip;
   }
 
   h1, h2, h3, h4, h5, h6 {
     @apply tracking-tight;
+    text-wrap: balance;
   }
 
   ::selection {
@@ -515,9 +557,11 @@ html.high-contrast,
            px-4 py-2 text-sm;
   }
 
-  /* ui-kit `danger` variant: semantic error palette, never the accent. */
+  /* ui-kit `danger` variant: semantic error fill with dedicated contrast-safe
+     foreground (`--error-on-solid`), never `--error-fg` (which is tuned for
+     tinted `/10` alert surfaces and drops to 1.00:1 on solid fills). */
   .btn-danger {
-    @apply btn-base bg-error text-error-fg
+    @apply btn-base bg-error text-error-on-solid
            hover:bg-error/90 active:bg-error-active
            focus-visible:ring-error
            px-4 py-2 text-sm;
@@ -533,8 +577,9 @@ html.high-contrast,
 
   .card-hover {
     @apply card cursor-pointer
-           hover:bg-surface-hover hover:border-surface-300
-           transition-all hover:shadow-card-hover;
+           hover:bg-surface-hover hover:border-border-strong
+           transition-[color,background-color,border-color,box-shadow]
+           hover:shadow-card-hover;
   }
 
   .glass {
@@ -661,14 +706,14 @@ html.high-contrast,
     @apply text-xs text-text-muted max-w-md mx-auto leading-relaxed;
   }
 
-  /* Dashboard metric number — high-impact stat display */
+  /* Dashboard metric number — crisp tabular stat display */
   .metric-number {
-    @apply text-3xl font-display font-semibold text-text tabular-nums tracking-tight;
+    @apply text-2xl font-sans font-semibold text-text tabular-nums tracking-tight;
   }
 
-  /* Eyebrow label — section/card category markers */
+  /* Section label — sentence case, calm weight (anti-slop: no tracked caps) */
   .eyebrow {
-    @apply text-xs font-semibold uppercase tracking-wider text-text-muted;
+    @apply text-xs font-medium text-text-muted;
   }
 }
 
@@ -828,6 +873,24 @@ html.high-contrast,
   --landing-node-entity: #0e7490;
 }
 
+.high-contrast,
+html.high-contrast,
+[data-theme="high-contrast"] {
+  --landing-grid: 255 255 255;
+  --landing-glow-a: 255 255 0;
+  --landing-glow-b: 0 204 255;
+  --landing-glow-c: 0 255 102;
+  --landing-canvas-veil: 0 0 0;
+  --landing-node-person: #ff66b2;
+  --landing-node-skill: #ffff00;
+  --landing-node-document: #ffcc00;
+  --landing-node-topic: #00ff66;
+  --landing-node-org: #adbeff;
+  --landing-node-event: #ff9966;
+  --landing-node-project: #66ccff;
+  --landing-node-entity: #00ccff;
+}
+
 @layer components {
   /* Faint engineering grid backdrop for hero/CTA bands. */
   .landing-grid-bg {
@@ -868,8 +931,8 @@ html.high-contrast,
     top: 22%;
     background: rgb(var(--landing-glow-b) / 0.10);
   }
-  :root:not(.dark) .landing-aurora::before { background: rgb(var(--landing-glow-a) / 0.10); }
-  :root:not(.dark) .landing-aurora::after { background: rgb(var(--landing-glow-b) / 0.08); }
+  .light .landing-aurora::before { background: rgb(var(--landing-glow-a) / 0.10); }
+  .light .landing-aurora::after { background: rgb(var(--landing-glow-b) / 0.08); }
 
   /* Glass panel tuned per theme (app .glass is dark-tuned). */
 /*
@@ -901,7 +964,7 @@ html.high-contrast,
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
   }
-  :root:not(.dark) .landing-panel {
+  .light .landing-panel {
     background: rgb(255 255 255 / 0.72);
     border-color: rgb(var(--border));
     box-shadow: var(--shadow-card);
@@ -920,15 +983,15 @@ html.high-contrast,
     color: transparent;
   }
 
-  /* Section eyebrow label. */
+  /* Section label — sentence case, calm weight (retires tracked mono caps) */
   .landing-eyebrow {
-    font-family: var(--font-ibm-plex-mono), monospace;
-    font-size: 0.75rem;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
+    font-family: var(--font-inter), sans-serif;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
     color: rgb(var(--accent-400));
   }
-  :root:not(.dark) .landing-eyebrow { color: rgb(var(--primary-700)); }
+  .light .landing-eyebrow { color: rgb(var(--primary-700)); }
 
   /* Flowing dashed connector line (SVG stroke uses currentColor). */
   .landing-flow-line {

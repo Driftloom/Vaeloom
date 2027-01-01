@@ -31,7 +31,10 @@ export const AgentPermission: React.FC<AgentPermissionProps> = ({
     >
       <LockIcon size={12} />
       <span className="font-semibold">{scope}</span>
-      <span className="text-2xs uppercase opacity-75">[{level}]</span>
+      <span className="px-1.5 py-0.5 rounded bg-surface/60 text-xs font-sans font-medium opacity-85">
+        {' '}
+        {level}
+      </span>
     </div>
   );
 };

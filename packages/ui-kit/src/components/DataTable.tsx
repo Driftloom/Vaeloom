@@ -73,7 +73,7 @@ export function DataTable<T>({
                   key={col.key}
                   scope="col"
                   aria-sort={ariaSort}
-                  className={`py-3 px-4 text-xs font-semibold uppercase tracking-wider text-text-muted ${col.headerClassName || ''}`}
+                  className={`py-2.5 px-4 text-xs font-medium text-text-muted ${col.headerClassName || ''}`}
                 >
                   {col.sortable ? (
                     // A <th> with only onClick is unreachable by keyboard and
@@ -82,7 +82,7 @@ export function DataTable<T>({
                     <button
                       type="button"
                       onClick={() => handleHeaderClick(col)}
-                      className={`inline-flex items-center gap-1.5 uppercase tracking-wider text-left rounded hover:text-text focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${MIN_TOUCH_TARGET}`}
+                      className={`inline-flex items-center gap-1.5 text-left rounded hover:text-text focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${MIN_TOUCH_TARGET}`}
                     >
                       <span>{col.header}</span>
                       <span className="flex flex-col text-2xs leading-none" aria-hidden="true">

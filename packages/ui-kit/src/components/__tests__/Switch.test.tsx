@@ -54,7 +54,7 @@ describe('Switch knob fill is token-driven, not a raw literal', () => {
       (block.match(/--switch-knob:\s*([^;]+);/) as RegExpMatchArray)[1]?.trim();
 
     expect(value(blockFor(':root,\n.dark {', '.light {'))).toBe('255 255 255');
-    expect(value(blockFor('.light {', '.high-contrast,'))).toBe('23 26 43');
+    expect(value(blockFor('.light {', '.high-contrast,'))).toBe('24 24 27');
     expect(value(blockFor('.high-contrast,', '@media (prefers-contrast: more)'))).toBe('0 0 0');
   });
 

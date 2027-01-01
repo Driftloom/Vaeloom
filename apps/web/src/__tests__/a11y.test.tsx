@@ -76,7 +76,8 @@ describe('ui-kit Input', () => {
   it('associates the visible label with the control', () => {
     render(<Input label="Workspace name" />);
     const input = screen.getByLabelText('Workspace name');
-    expect(input).toHaveAttribute('id', 'workspace-name');
+    expect(input.id).toBeTruthy();
+    expect(screen.getByText('Workspace name')).toHaveAttribute('for', input.id);
   });
 
   it('wires an error to the control with aria-invalid and a described-by alert', () => {
@@ -84,7 +85,7 @@ describe('ui-kit Input', () => {
     const input = screen.getByLabelText('Email');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     const describedBy = input.getAttribute('aria-describedby');
-    expect(describedBy).toBe('email-error');
+    expect(describedBy).toBe(`${input.id}-error`);
     const alert = document.getElementById(describedBy as string);
     expect(alert).toHaveAttribute('role', 'alert');
     expect(alert).toHaveTextContent('Enter a valid email');
@@ -427,13 +428,13 @@ describe('canonical PageHeader', () => {
   });
 
   it('applies the canonical type scale to the h1', () => {
-    // The standard the app converged on: text-3xl + font-display + font-medium.
+    // SP-00 Operate typography standard: compact Inter h1 (text-2xl font-sans font-semibold).
     render(<PageHeader title="Agents" />);
     const h1 = screen.getByRole('heading', { level: 1 });
     const cls = h1.className.split(/\s+/);
-    expect(cls).toContain('text-3xl');
-    expect(cls).toContain('font-display');
-    expect(cls).toContain('font-medium');
+    expect(cls).toContain('text-2xl');
+    expect(cls).toContain('font-sans');
+    expect(cls).toContain('font-semibold');
     expect(cls).toContain('text-text');
   });
 

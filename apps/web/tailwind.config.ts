@@ -154,6 +154,7 @@ const config: Config = {
           DEFAULT: rgb('var(--error)'),
           muted: rgb('var(--error-muted)'),
           fg: rgb('var(--error-fg)'),
+          'on-solid': rgb('var(--error-on-solid)'),
           // Pressed destructive state. Follows the --action family convention of
           // deepening on hover/active so the error ramp is predictable across
           // all three themes. Used by ui-kit Button `active:bg-error-active`.
@@ -163,6 +164,7 @@ const config: Config = {
           DEFAULT: rgb('var(--error)'),
           muted: rgb('var(--error-muted)'),
           fg: rgb('var(--error-fg)'),
+          'on-solid': rgb('var(--error-on-solid)'),
           // Pressed destructive state. Follows the --action family convention of
           // deepening on hover/active so the error ramp is predictable across
           // all three themes.
@@ -175,9 +177,10 @@ const config: Config = {
         // --error tokens as `danger` so there is exactly one danger palette.
         destructive: {
           DEFAULT: rgb('var(--error)'),
-          foreground: '255 255 255',
+          foreground: rgb('var(--error-on-solid)'),
           muted: rgb('var(--error-muted)'),
           fg: rgb('var(--error-fg)'),
+          'on-solid': rgb('var(--error-on-solid)'),
           active: rgb('var(--error-active)'),
           border: rgb('var(--error)'),
         },
@@ -224,6 +227,16 @@ const config: Config = {
             muted: rgb('var(--ai-blocked-muted)'),
             fg: rgb('var(--ai-blocked-fg)'),
           },
+        },
+        domain: {
+          ops: rgb('var(--domain-ops)'),
+          chat: rgb('var(--domain-chat)'),
+          agents: rgb('var(--domain-agents)'),
+          tools: rgb('var(--domain-tools)'),
+          memory: rgb('var(--domain-memory)'),
+          docs: rgb('var(--domain-docs)'),
+          career: rgb('var(--domain-career)'),
+          system: rgb('var(--domain-system)'),
         },
         overlay: rgb('var(--overlay)'),
       },

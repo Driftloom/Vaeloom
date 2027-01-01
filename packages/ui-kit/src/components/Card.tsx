@@ -31,7 +31,7 @@ export const Card: React.FC<CardProps> = ({
     'bg-surface rounded-xl',
     bordered ? 'border border-border' : '',
     hover
-      ? 'hover:bg-surface-hover hover:border-surface-300 transition-all cursor-pointer shadow-card hover:shadow-card-hover'
+      ? 'hover:bg-surface-hover hover:border-border-strong transition-[color,background-color,border-color,box-shadow] cursor-pointer shadow-card hover:shadow-card-hover'
       : 'shadow-card',
     paddings[padding],
     className,

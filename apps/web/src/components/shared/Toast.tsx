@@ -9,18 +9,20 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { Toast as UiKitToast } from '@vaeloom/ui-kit';
 
 type ToastTone = 'success' | 'error' | 'info' | 'warning';
 
-interface Toast {
+interface ToastItem {
   id: string;
   tone: ToastTone;
   title: string;
   detail?: string;
+  durationMs: number;
 }
 
 interface ToastContextValue {
-  toast: (t: Omit<Toast, 'id'>) => void;
+  toast: (t: Omit<ToastItem, 'id' | 'durationMs'> & { durationMs?: number }) => void;
 }
 
 const ToastContext = createContext<ToastContextValue>({ toast: () => {} });
@@ -29,24 +31,20 @@ export function useToast() {
   return useContext(ToastContext);
 }
 
-const TONE_STYLES: Record<ToastTone, string> = {
-  success: 'border-success/50 text-success-muted',
-  error: 'border-error/50 text-error-muted',
-  info: 'border-info/50 text-info-muted',
-  warning: 'border-warning/50 text-warning-muted',
-};
-
-const TONE_LABELS: Record<ToastTone, string> = {
-  success: 'Success',
-  error: 'Error',
-  info: 'Information',
-  warning: 'Warning',
-};
+/**
+ * Reading-time dwell floor: `max(4s, wordCount * 400ms + 2s)` so longer
+ * messages stay visible long enough to read without rushing the user.
+ */
+export function computeToastDwellMs(title: string, detail?: string): number {
+  const words = `${title} ${detail ?? ''}`.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(4000, words * 400 + 2000);
+}
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const counter = useRef(0);
   const timersRef = useRef<Map<string, number>>(new Map());
+  const durationsRef = useRef<Map<string, number>>(new Map());
 
   const dismiss = useCallback((id: string) => {
     const timerId = timersRef.current.get(id);
@@ -54,6 +52,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(timerId);
       timersRef.current.delete(id);
     }
+    durationsRef.current.delete(id);
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
@@ -67,17 +66,20 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const resumeTimer = useCallback(
     (id: string) => {
-      const timerId = window.setTimeout(() => dismiss(id), 6000);
+      const duration = durationsRef.current.get(id) ?? 4000;
+      const timerId = window.setTimeout(() => dismiss(id), duration);
       timersRef.current.set(id, timerId);
     },
     [dismiss],
   );
 
   const toast = useCallback(
-    (t: Omit<Toast, 'id'>) => {
+    (t: Omit<ToastItem, 'id' | 'durationMs'> & { durationMs?: number }) => {
       const id = `toast-${++counter.current}`;
-      setToasts((prev) => [...prev, { ...t, id }]);
-      const timerId = window.setTimeout(() => dismiss(id), 6000);
+      const durationMs = t.durationMs ?? computeToastDwellMs(t.title, t.detail);
+      durationsRef.current.set(id, durationMs);
+      setToasts((prev) => [...prev, { ...t, id, durationMs }]);
+      const timerId = window.setTimeout(() => dismiss(id), durationMs);
       timersRef.current.set(id, timerId);
     },
     [dismiss],
@@ -96,6 +98,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             window.clearTimeout(timerId);
             timersRef.current.delete(last.id);
           }
+          durationsRef.current.delete(last.id);
           return prev.slice(0, -1);
         });
       }
@@ -108,7 +111,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div
-        className="fixed bottom-4 right-4 z-[90] flex w-full max-w-sm flex-col gap-2"
+        className="fixed bottom-4 right-4 left-4 sm:left-auto z-[90] flex sm:w-full sm:max-w-sm flex-col gap-2 pointer-events-none"
         role="region"
         aria-label="Notifications"
         aria-live="polite"
@@ -116,37 +119,17 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`toast-enter card flex items-start justify-between gap-3 border-l-4 ${TONE_STYLES[t.tone]}`}
+            className="toast-enter pointer-events-auto"
             onMouseEnter={() => pauseTimer(t.id)}
             onMouseLeave={() => resumeTimer(t.id)}
           >
-            <div>
-              <p className="text-sm font-medium text-text">
-                <span className="sr-only">{TONE_LABELS[t.tone]}: </span>
-                {t.title}
-              </p>
-              {t.detail && <p className="mt-1 text-xs text-text-muted">{t.detail}</p>}
-            </div>
-            <button
-              className="text-text-muted hover:text-text transition-colors"
-              aria-label="Dismiss notification"
-              onClick={() => dismiss(t.id)}
-            >
-              <svg
-                className="w-4 h-4"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
+            <UiKitToast
+              id={t.id}
+              type={t.tone}
+              title={t.detail ? t.title : undefined}
+              message={t.detail ?? t.title}
+              onDismiss={dismiss}
+            />
           </div>
         ))}
       </div>

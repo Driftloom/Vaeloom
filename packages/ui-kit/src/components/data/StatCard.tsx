@@ -37,15 +37,13 @@ export function StatCard({
   return (
     <Card
       hover={Boolean(onClick)}
-      className={`p-4 transition-all duration-200 ${
+      className={`p-4 transition-[color,background-color,border-color,box-shadow] duration-150 ${
         onClick ? 'cursor-pointer hover:border-border-strong hover:bg-surface-hover' : ''
       } ${className}`}
       onClick={onClick}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="text-xs font-medium text-text-muted uppercase tracking-wider">
-          {label}
-        </span>
+        <span className="text-xs font-medium text-text-muted">{label}</span>
         {icon && (
           <div className="w-8 h-8 rounded-lg bg-surface-hover flex items-center justify-center text-text-muted shrink-0">
             {icon}
@@ -54,7 +52,7 @@ export function StatCard({
       </div>
 
       <div className="mt-2 flex items-baseline gap-2">
-        <span className="text-2xl font-display font-semibold text-text tracking-tight">
+        <span className="text-2xl font-sans font-semibold text-text tabular-nums tracking-tight">
           {value}
         </span>
         {delta && (
