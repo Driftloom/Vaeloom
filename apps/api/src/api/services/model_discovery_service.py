@@ -828,9 +828,12 @@ async def discover_models_payload(
     # Prefer the configured settings.llm_model when present in live results;
     # otherwise pick a non-preview tool-capable chat model rather than an arbitrary first item.
     default_model: str | None = None
+    default_provider: str | None = None
     env_default = (getattr(settings, "llm_model", "") or "").strip()
-    if env_default and any(m["id"] == env_default for m in models):
-        default_model = env_default
+    env_default_entry = next((m for m in models if m["id"] == env_default), None) if env_default else None
+    if env_default_entry is not None:
+        default_model = env_default_entry["id"]
+        default_provider = env_default_entry["provider"]
     elif models:
         preferred = (
             next(
@@ -850,9 +853,10 @@ async def discover_models_payload(
             or models[0]
         )
         default_model = preferred["id"]
+        default_provider = preferred["provider"]
 
     for m in models:
-        is_def = m["id"] == default_model
+        is_def = m["id"] == default_model and m["provider"] == default_provider
         m["isDefault"] = is_def
         m["isActive"] = is_def
 
@@ -862,7 +866,9 @@ async def discover_models_payload(
         "total": len(models),
         "connectedProviderCount": sum(1 for p in providers_out if p["status"] == "connected"),
         "defaultModel": default_model,
+        "defaultProvider": default_provider,
         "default_model": default_model,
+        "default_provider": default_provider,
         "active_default": default_model,
         "fetchedAt": _now_iso(),
     }

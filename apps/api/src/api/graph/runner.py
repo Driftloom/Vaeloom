@@ -293,6 +293,8 @@ async def run_graph_direct(
     request_id: str,
     correlation_id: str | None = None,
     task: str,
+    model: str | None = None,
+    provider: str | None = None,
     timeout_s: float = GRAPH_WALLCLOCK_S,
     max_node_updates: int = GRAPH_MAX_NODE_UPDATES,
 ) -> dict[str, Any]:
@@ -426,7 +428,9 @@ async def run_graph_direct(
         })
         gstate["metadata"] = {**(gstate.get("metadata") or {}),
                               "graph_version": GRAPH_VERSION,
-                              "tenant_id": ctx["tenant_id"]}
+                              "tenant_id": ctx["tenant_id"],
+                              **({"model": model} if model else {}),
+                              **({"provider": provider} if provider else {})}
         validate_graph_state(gstate)
         graph = get_vaeloom_graph()
     except Exception as e:

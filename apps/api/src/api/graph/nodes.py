@@ -408,6 +408,7 @@ async def agent_node(state: dict[str, Any]) -> dict[str, Any]:
                 _handler = _handler_cls() if callable(_handler_cls) else _handler_cls
                 _ws = str(state.get("workspace_id") or "")
                 _tenant = state.get("tenant_id")
+                _meta = state.get("metadata") if isinstance(state.get("metadata"), dict) else {}
                 _react_res = await _try_react_loop(
                     _handler, str(state.get("task") or ""), _ws, _agent_name,
                     user_id=str(state.get("user_id") or "") or None,
@@ -416,6 +417,8 @@ async def agent_node(state: dict[str, Any]) -> dict[str, Any]:
                     request_id=str(state.get("request_id") or "") or None,
                     state=None,
                     tenant_id=_tenant if isinstance(_tenant, str) else None,
+                    model=_meta.get("model") if isinstance(_meta.get("model"), str) else None,
+                    provider=_meta.get("provider") if isinstance(_meta.get("provider"), str) else None,
                 )
                 if isinstance(_react_res, dict):
                     _mapped = _map_react_result(_react_res, state, agent_id)

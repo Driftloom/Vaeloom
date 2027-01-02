@@ -847,6 +847,7 @@ export const agentApi = {
     total: number;
     connectedProviderCount?: number;
     defaultModel?: string | null;
+    defaultProvider?: string | null;
     fetchedAt?: string;
   }> {
     return apiClient.get(

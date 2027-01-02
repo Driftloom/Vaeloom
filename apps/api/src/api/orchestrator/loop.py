@@ -1300,11 +1300,42 @@ async def _try_react_loop(
     has_llm = bool(
         settings.llm_api_key
         or getattr(settings, "ollama_api_key", None)
+        or getattr(settings, "openrouter_api_key", None)
+        or getattr(settings, "mistral_api_key", None)
+        or getattr(settings, "anthropic_api_key", None)
+        or getattr(settings, "gemini_api_key", None)
+        or getattr(settings, "openai_api_key", None)
+        or getattr(settings, "groq_api_key", None)
         or _os.environ.get("OLLAMA_API_KEY")
         or _os.environ.get("GROQ_API_KEY")
-        or getattr(settings, "groq_api_key", None)
         or _os.environ.get("OPENAI_API_KEY")
+        or _os.environ.get("OPENROUTER_API_KEY")
+        or _os.environ.get("MISTRAL_API_KEY")
+        or _os.environ.get("ANTHROPIC_API_KEY")
+        or _os.environ.get("GEMINI_API_KEY")
     )
+    if not has_llm and user_id and (provider or db is not None):
+        try:
+            from ..services.llm_service import llm_service as _chk_llm
+            _chk_prov = provider or (getattr(settings, "llm_provider", "") or "").strip().lower()
+            if db is not None:
+                _res_p, _res_k = await _chk_llm._resolve_api_key(
+                    _chk_prov, user_id=user_id, workspace_id=workspace_id, db=db
+                )
+                has_llm = bool(_res_k and (not provider or _res_p == provider))
+            else:
+                from ..database import scoped_session
+                async with scoped_session(
+                    workspace_id=str(workspace_id) if workspace_id else None,
+                    tenant_id=tenant_id,
+                    user_id=str(user_id),
+                ) as _tmp_db:
+                    _res_p, _res_k = await _chk_llm._resolve_api_key(
+                        _chk_prov, user_id=user_id, workspace_id=workspace_id, db=_tmp_db
+                    )
+                    has_llm = bool(_res_k and (not provider or _res_p == provider))
+        except Exception:
+            has_llm = False
     if not _REACT_AVAILABLE or not has_llm:
         return None
     # Only attempt ReAct for agents that could benefit from live tools

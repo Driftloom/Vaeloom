@@ -903,8 +903,13 @@ export function useChatStore(workspaceId: string): ChatStore {
       }
     }
     const preferredEntry =
-      (res.defaultModel ? nextModels.find((m) => m.id === res.defaultModel) : undefined) ??
-      nextModels[0];
+      (res.defaultModel
+        ? (nextModels.find(
+            (m) =>
+              m.id === res.defaultModel &&
+              (!res.defaultProvider || m.provider === res.defaultProvider),
+          ) ?? nextModels.find((m) => m.id === res.defaultModel))
+        : undefined) ?? nextModels[0];
     const preferred = preferredEntry?.id ?? '';
     const preferredProvider = preferredEntry?.provider ?? '';
     selectedModelRef.current = preferred;

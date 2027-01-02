@@ -409,3 +409,59 @@ async def test_openrouter_only_user_provider_override_routes_to_openrouter(monke
     )
     assert out["content"] == "ok"
     assert ("call", "openrouter:google/gemini-2.5-flash:sk-or-only") in seen
+
+
+def test_ollama_endpoint_does_not_duplicate_v1_suffix():
+    from api.services.llm_service import _resolve_openai_compat_endpoint
+
+    url_with_v1, _, _ = _resolve_openai_compat_endpoint("ollama", "k", "https://ollama.example.com/v1")
+    url_without_v1, _, _ = _resolve_openai_compat_endpoint("ollama", "k", "https://ollama.example.com")
+    assert url_with_v1 == "https://ollama.example.com/v1/chat/completions"
+    assert url_without_v1 == "https://ollama.example.com/v1/chat/completions"
+
+
+@pytest.mark.live_provider
+@pytest.mark.asyncio
+async def test_stream_refuses_mismatched_key_for_custom_endpoint(monkeypatch):
+    from api.services.llm_service import LLMProviderError, LLMService
+
+    svc = LLMService()
+
+    async def _fake_route(self, model, **kwargs):
+        return None, None, None
+
+    async def _fake_base(self, provider, **kwargs):
+        return "https://custom.example.com/v1"
+
+    async def _fake_resolve(self, provider, **kwargs):
+        return "openai", "sk-platform-leak"
+
+    monkeypatch.setattr(LLMService, "_resolve_model_byok_route", _fake_route)
+    monkeypatch.setattr(LLMService, "_resolve_provider_base_url", _fake_base)
+    monkeypatch.setattr(LLMService, "_resolve_api_key", _fake_resolve)
+
+    with pytest.raises(LLMProviderError):
+        async for _ in svc.generate_completion_stream(
+            [{"role": "user", "content": "hi"}],
+            model="custom-model",
+            provider_override="custom",
+        ):
+            pass
+
+
+@pytest.mark.live_provider
+@pytest.mark.asyncio
+async def test_custom_base_url_ssrf_guard_blocks_private_host(monkeypatch):
+    from api.config import settings
+    from api.services.llm_service import LLMProviderError, LLMService
+    from api.utils import url_guard
+
+    svc = LLMService()
+    monkeypatch.setattr(settings, "service_environment", "production")
+
+    async def _blocked(url):
+        raise url_guard.UrlBlockedError("private IP blocked")
+
+    monkeypatch.setattr(url_guard, "assert_public_http_url", _blocked)
+    with pytest.raises(LLMProviderError, match="Blocked custom base_url"):
+        await svc._assert_custom_destination("https://internal.example.com/v1", "custom")

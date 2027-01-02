@@ -62,13 +62,14 @@ def _resolve_openai_compat_endpoint(
     if provider == "mistral":
         return "https://api.mistral.ai/v1/chat/completions", "Mistral", key
     if provider == "ollama":
-        resolved_base = base_url or getattr(settings, "ollama_base_url", "https://ollama.com") or "https://ollama.com"
+        resolved_base = (base_url or getattr(settings, "ollama_base_url", "https://ollama.com") or "https://ollama.com").rstrip("/")
         ollama_key = getattr(settings, "ollama_api_key", "") or os.environ.get("OLLAMA_API_KEY", "")
         if ollama_key and (not key or key == "ollama"):
             key = ollama_key
         if not key:
             key = "ollama"
-        return f"{resolved_base.rstrip('/')}/v1/chat/completions", "Ollama", key
+        endpoint = f"{resolved_base}/chat/completions" if resolved_base.endswith("/v1") else f"{resolved_base}/v1/chat/completions"
+        return endpoint, "Ollama", key
     if provider == "custom":
         from .provider_key_service import validate_provider_base_url
 
@@ -650,6 +651,30 @@ class LLMService:
     async def _anthropic_embedding(self, text: str) -> list[float]:
         raise LLMProviderError("Anthropic does not support standalone embeddings; use OpenAI for embeddings")
 
+    async def _assert_custom_destination(self, base_url: str | None, provider: str) -> str | None:
+        """Validate stored custom/Ollama base URLs against SSRF before sending chat requests.
+
+        Matches discovery's local-env rule: loopback hosts are permitted only in local environments.
+        """
+        if not base_url:
+            return None
+        from urllib.parse import urlparse
+
+        from ..utils.url_guard import UrlBlockedError, assert_public_http_url
+        from .provider_key_service import _LOCAL_ENVS, validate_provider_base_url
+
+        clean = validate_provider_base_url(base_url, provider=provider)
+        if not clean:
+            return None
+        is_local_env = (getattr(settings, "service_environment", "") or "").lower() in _LOCAL_ENVS
+        parsed_host = (urlparse(clean).hostname or "").lower()
+        if not (is_local_env and parsed_host in ("localhost", "127.0.0.1", "::1")):
+            try:
+                await assert_public_http_url(clean)
+            except UrlBlockedError as exc:
+                raise LLMProviderError(f"Blocked {provider} base_url: {exc}") from exc
+        return clean
+
     async def _resolve_model_byok_route(
         self,
         model: str | None,
@@ -661,6 +686,9 @@ class LLMService:
         """Match a user/workspace custom model ID to its BYOK (provider, key, base_url)."""
         if not model or db is None or not user_id:
             return None, None, None
+        matched_prov: str | None = None
+        matched_key: str | None = None
+        matched_base: str | None = None
         try:
             from .provider_key_service import provider_key_service
 
@@ -674,10 +702,15 @@ class LLMService:
             for row in ordered:
                 if model in (row.custom_models or []):
                     await provider_key_service.mark_used(db, row)
-                    return row.provider.lower(), provider_key_service.decrypt(row), row.base_url
+                    matched_prov = row.provider.lower()
+                    matched_key = provider_key_service.decrypt(row)
+                    matched_base = row.base_url
+                    break
         except Exception:
-            pass
-        return None, None, None
+            return None, None, None
+        if matched_prov in ("custom", "ollama") and matched_base:
+            matched_base = await self._assert_custom_destination(matched_base, matched_prov)
+        return matched_prov, matched_key, matched_base
 
     async def _resolve_provider_base_url(
         self,
@@ -687,9 +720,11 @@ class LLMService:
         workspace_id: str | None = None,
         db=None,
     ) -> str | None:
-        """Look up the caller's BYOK base_url for an explicitly selected provider."""
+        """Look up the effective BYOK row's base_url without falling through to a different row."""
         if provider not in ("custom", "ollama") or db is None or not user_id:
             return None
+        raw_base: str | None = None
+        found_row = False
         try:
             from .provider_key_service import provider_key_service
 
@@ -699,11 +734,18 @@ class LLMService:
                 (r for r in rows if r.is_active and r.provider.lower() == provider),
                 key=lambda r: 0 if (r.workspace_id is not None and str(r.workspace_id) == ws_str) else 1,
             )
-            for row in ordered:
-                if row.base_url:
-                    return row.base_url
+            if ordered:
+                found_row = True
+                raw_base = ordered[0].base_url
         except Exception:
-            pass
+            return None
+        if not found_row:
+            return None
+        if raw_base:
+            return await self._assert_custom_destination(raw_base, provider)
+        if provider == "ollama":
+            fallback = (getattr(settings, "ollama_base_url", "") or "").strip().rstrip("/") or "https://ollama.com"
+            return await self._assert_custom_destination(fallback, provider)
         return None
 
     @retry(
@@ -1557,6 +1599,15 @@ class LLMService:
                 inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db,
                 explicit_key=api_key_override
             )
+        # Never send a platform/foreign provider key to a custom endpoint or wrong provider.
+        if (custom_base_url or inferred_provider == "custom") and (_prov != inferred_provider or not effective_key):
+            raise LLMProviderError(
+                f"Credential mismatch for provider '{inferred_provider}' — refusing to send key to custom endpoint"
+            )
+        if provider_override and effective_key and _prov != inferred_provider:
+            raise LLMProviderError(
+                f"No active credential found for requested provider '{inferred_provider}'"
+            )
         if not effective_key:
             # No key — fall back to the buffered path (mocked in tests, raises clearly in prod)
             result = await self.generate_completion_with_tools(
@@ -1774,6 +1825,15 @@ class LLMService:
             ) if provider_override else None
             _prov, effective_key = await self._resolve_api_key(
                 inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
+            )
+        # Never send a platform/foreign provider key to a custom endpoint or wrong provider.
+        if (custom_base_url or inferred_provider == "custom") and (_prov != inferred_provider or not effective_key):
+            raise LLMProviderError(
+                f"Credential mismatch for provider '{inferred_provider}' — refusing to send key to custom endpoint"
+            )
+        if provider_override and effective_key and _prov != inferred_provider:
+            raise LLMProviderError(
+                f"No active credential found for requested provider '{inferred_provider}'"
             )
         _effort = resolve_reasoning_effort(reasoning_effort, task_type="general", model_id=effective_model)
         if inferred_provider in _OPENAI_COMPAT_PROVIDERS:

@@ -747,6 +747,7 @@ async def chat_stream(
                         tenant_id=str(_tenant) if _tenant else None,
                         forced_agents=dto.agentNames,
                         model=dto.model,
+                        provider=clean_provider,
                         temperature=dto.temperature,
                     ):
                         yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}), default=str)}\n\n"
@@ -776,6 +777,7 @@ async def chat_stream(
                             user_id=str(_uid) if _uid else None,
                             tenant_id=str(_tenant) if _tenant else None,
                             model=dto.model,
+                            provider=clean_provider,
                             temperature=dto.temperature,
                         ):
                             yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}), default=str)}\n\n"

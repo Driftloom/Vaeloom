@@ -662,6 +662,8 @@ async def _run_graph_branch(request: UserRequest, agent_name: str, confidence: f
         request_id=request.id,
         correlation_id=request.id,
         task=request.message,
+        model=getattr(request, "model", None),
+        provider=getattr(request, "provider", None),
     )
     return result
 
@@ -775,6 +777,7 @@ async def handle(request: UserRequest) -> dict[str, Any]:
                 correlation_id=getattr(request, "correlation_id", None) or request.id,
                 forced_agents=forced_agents,
                 model=getattr(request, "model", None),
+                provider=getattr(request, "provider", None),
                 temperature=getattr(request, "temperature", 0.7),
             )
             sup_latency = (time.monotonic() - sup_start) * 1000

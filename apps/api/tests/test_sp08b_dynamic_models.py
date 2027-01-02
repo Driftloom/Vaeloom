@@ -87,6 +87,12 @@ class TestDynamicModelCatalogAndRouting:
         self, db_session, monkeypatch
     ):
         monkeypatch.setattr(settings, "service_environment", "local")
+        from api.utils import url_guard
+
+        async def _allow_public(url: str) -> str:
+            return url
+
+        monkeypatch.setattr(url_guard, "assert_public_http_url", _allow_public)
         user_id = str(uuid.uuid4())
         ws_id = str(uuid.uuid4())
         await provider_key_service.upsert(

@@ -198,6 +198,7 @@ async def _run_single_agent(
     correlation_id: str | None = None,
     model: str | None = None,
     temperature: float | None = 0.7,
+    provider: str | None = None,
 ) -> dict[str, Any]:
     """Run one agent via the standard loop and return its output dict."""
     from .loop import run_agent_loop
@@ -229,6 +230,7 @@ async def _run_single_agent(
         tenant_id=tenant_id,
         correlation_id=correlation_id,
         model=model,
+        provider=provider,
         temperature=temperature if temperature is not None else 0.7,
     )
     resp = await run_agent_loop(req)
@@ -398,6 +400,7 @@ async def run_supervisor(
     forced_agents: list[str] | None = None,
     model: str | None = None,
     temperature: float | None = 0.7,
+    provider: str | None = None,
 ) -> dict[str, Any]:
     """Execute multi-agent DAG and return merged response."""
     request_id = request_id or str(uuid.uuid4())
@@ -408,7 +411,7 @@ async def run_supervisor(
             return await _run_single_agent(
                 ag, message, workspace_id, request_id, ctx,
                 user_id=user_id, tenant_id=tenant_id, correlation_id=correlation_id,
-                model=model, temperature=temperature,
+                model=model, temperature=temperature, provider=provider,
             )
         except TypeError:
             return await _run_single_agent(ag, message, workspace_id, request_id, ctx)
@@ -801,6 +804,7 @@ async def run_supervisor_stream(
     forced_agents: list[str] | None = None,
     model: str | None = None,
     temperature: float | None = 0.7,
+    provider: str | None = None,
 ):
     """Streaming variant — yields per-agent events plus final merged done.
 
@@ -819,7 +823,7 @@ async def run_supervisor_stream(
             return await _run_single_agent(
                 ag, message, workspace_id, request_id, ctx,
                 user_id=user_id, tenant_id=tenant_id, correlation_id=correlation_id,
-                model=model, temperature=temperature,
+                model=model, temperature=temperature, provider=provider,
             )
         except TypeError:
             return await _run_single_agent(ag, message, workspace_id, request_id, ctx)
@@ -842,6 +846,7 @@ async def run_supervisor_stream(
                 tenant_id=tenant_id,
                 correlation_id=correlation_id,
                 model=model,
+                provider=provider,
                 temperature=temperature if temperature is not None else 0.7,
             )
             async for evt in run_agent_loop_stream(agent_req):
@@ -917,6 +922,7 @@ async def run_supervisor_stream(
                     tenant_id=tenant_id,
                     correlation_id=correlation_id,
                     model=model,
+                    provider=provider,
                     temperature=temperature if temperature is not None else 0.7,
                 )
                 accumulated_text = ""
@@ -983,6 +989,7 @@ async def run_supervisor_stream(
                     tenant_id=tenant_id,
                     correlation_id=correlation_id,
                     model=model,
+                    provider=provider,
                     temperature=temperature if temperature is not None else 0.7,
                 )
                 accumulated_text = ""
