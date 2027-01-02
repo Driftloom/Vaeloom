@@ -745,7 +745,7 @@ function reduceEvent(
       const orig = str(data['original_model'] ?? data['originalModel']) ?? 'primary';
       const fb = str(data['fallback_model'] ?? data['fallbackModel']) ?? 'fallback';
       const reason = str(data['reason']) ?? 'provider rate limit or outage';
-      const notice = `⚡ Resilient Fallback: Executed via ${fb} (originally ${orig} failed due to ${reason})`;
+      const notice = `Resilient Fallback: Executed via ${fb} (originally ${orig} failed due to ${reason})`;
       next.fallbackNotice = notice;
       return {
         ...next,

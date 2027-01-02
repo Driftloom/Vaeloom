@@ -657,8 +657,6 @@ function renderRail(overrides: Partial<Parameters<typeof ChatThreadRail>[0]> = {
       threads={[thread('t-1', 'Quarterly planning'), thread('t-2', 'Standup notes')]}
       activeId="t-1"
       open={false}
-      agentCount={7}
-      commandsAvailable={11}
       {...spies}
       {...overrides}
     />,
@@ -755,8 +753,6 @@ describe('ChatThreadRail', () => {
         threads={[thread('t-1', 'Quarterly planning')]}
         activeId="t-1"
         open
-        agentCount={7}
-        commandsAvailable={11}
         onOpenChange={jest.fn()}
         onSelect={jest.fn()}
         onNew={jest.fn()}

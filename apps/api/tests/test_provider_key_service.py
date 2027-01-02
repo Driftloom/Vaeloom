@@ -106,13 +106,48 @@ class TestMarkUsed:
 
 
 class TestValidate:
-    async def test_custom_provider_skips_network(self, db_session, svc):
+    async def test_custom_provider_validates_endpoint_models(self, db_session, svc, monkeypatch):
+        import httpx
+        from api.config import settings
+
+        captured = {}
+
+        class FakeClient:
+            def __init__(self, *a, **k):
+                self.status_code = 200
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def get(self, url, *a, **k):
+                captured["url"] = url
+                captured["headers"] = k.get("headers", {})
+                return self
+
+        monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+        monkeypatch.setattr(settings, "service_environment", "local")
+
+        async def fake_assert_public(url):
+            return url
+
+        monkeypatch.setattr("api.services.provider_key_service.assert_public_http_url", fake_assert_public)
         user_id = str(uuid.uuid4())
-        row = await svc.upsert(db_session, user_id, "custom", "my-custom-key-123456")
+        row = await svc.upsert(
+            db_session,
+            user_id,
+            "custom",
+            "my-custom-key-123456",
+            base_url="https://api.example.com/v1",
+        )
         is_valid, msg, _ = await svc.validate(db_session, row)
         assert is_valid is True
         assert row.is_valid is True
         assert row.last_validated_at is not None
+        assert captured["url"] == "https://api.example.com/v1/models"
+        assert captured["headers"]["Authorization"] == "Bearer my-custom-key-123456"
 
     async def test_openai_validation_uses_bearer_header(self, db_session, svc, monkeypatch):
         import httpx

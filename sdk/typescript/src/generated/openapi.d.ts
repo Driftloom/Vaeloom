@@ -1246,7 +1246,7 @@ export interface paths {
         };
         /**
          * Get Models
-         * @description Return authentic live foundation model matrix reporting platform-managed vs BYOK availability.
+         * @description Return dynamic foundation model matrix from the single registry plus BYOK keys.
          */
         get: operations["get_models_api_v1_agents_models_get"];
         put?: never;
@@ -7809,6 +7809,8 @@ export interface components {
              * @default 4096
              */
             maxTokens?: number | null;
+            /** Reasoningeffort */
+            reasoningEffort?: string | null;
         };
         /** ChatRequest */
         ChatRequest: {
@@ -9171,6 +9173,10 @@ export interface components {
             is_active?: boolean;
             /** Last Validated At */
             last_validated_at?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Custom Models */
+            custom_models?: string[] | null;
             /** Fallback Provider */
             fallback_provider?: string | null;
         };
@@ -11522,6 +11528,16 @@ export interface components {
              * @description If null => user-global key; if set => workspace-scoped override
              */
             workspace_id?: string | null;
+            /**
+             * Base Url
+             * @description Optional OpenAI-compatible API base URL (required for provider='custom')
+             */
+            base_url?: string | null;
+            /**
+             * Custom Models
+             * @description Optional list of user-configured model IDs exposed in Chat
+             */
+            custom_models?: string[] | null;
         };
         /** ProviderKeyListResponse */
         ProviderKeyListResponse: {
@@ -11553,6 +11569,10 @@ export interface components {
             last_used_at?: string | null;
             /** Validation Error */
             validation_error?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Custom Models */
+            custom_models?: string[] | null;
             /** Workspace Id */
             workspace_id?: string | null;
             /**
@@ -11577,6 +11597,10 @@ export interface components {
             api_key?: string | null;
             /** Is Active */
             is_active?: boolean | null;
+            /** Base Url */
+            base_url?: string | null;
+            /** Custom Models */
+            custom_models?: string[] | null;
         };
         /** PublicProfileResponse */
         PublicProfileResponse: {

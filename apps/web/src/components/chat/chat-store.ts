@@ -34,10 +34,10 @@ import {
   MAX_THREADS,
   type Attachment,
   type ChatMessage,
-  type ChatTab,
   type ModelOption,
   type Proposal,
   type ProposalStatus,
+  type ReasoningEffort,
   type SlashCommand,
   type Thread,
 } from './types';
@@ -138,6 +138,21 @@ const DEFAULT_MODELS: ModelOption[] = [
     description: '1M token long-context processing for large document collections.',
   },
   {
+    id: 'gemini-2.5-pro',
+    name: 'Gemini 2.5 Pro',
+    provider: 'google',
+    tier: 'powerful',
+    maxTokens: 1000000,
+    costPer1kInput: 0.00125,
+    costPer1kOutput: 0.005,
+    status: 'byok_required',
+    systemRole: 'byok',
+    supportsReasoningEffort: true,
+    isPlatformManaged: false,
+    badge: 'BYOK required',
+    description: 'Deep reasoning over long documents and complex workflows.',
+  },
+  {
     id: 'gpt-4o',
     name: 'OpenAI GPT-4o',
     provider: 'openai',
@@ -149,7 +164,22 @@ const DEFAULT_MODELS: ModelOption[] = [
     systemRole: 'byok',
     isPlatformManaged: false,
     badge: 'BYOK required',
-    description: 'Requires your OpenAI API key. Configure in Workspace Settings > BYOK.',
+    description: 'Requires your OpenAI API key. Add it in Workspace Settings.',
+  },
+  {
+    id: 'o3-mini',
+    name: 'OpenAI o3-mini',
+    provider: 'openai',
+    tier: 'powerful',
+    maxTokens: 200000,
+    costPer1kInput: 0.0011,
+    costPer1kOutput: 0.0044,
+    status: 'byok_required',
+    systemRole: 'byok',
+    supportsReasoningEffort: true,
+    isPlatformManaged: false,
+    badge: 'BYOK required',
+    description: 'Tunable reasoning effort for structured analysis and code.',
   },
   {
     id: 'claude-3-5-sonnet-20241022',
@@ -163,7 +193,22 @@ const DEFAULT_MODELS: ModelOption[] = [
     systemRole: 'byok',
     isPlatformManaged: false,
     badge: 'BYOK required',
-    description: 'Requires your Anthropic API key. Configure in Workspace Settings > BYOK.',
+    description: 'Requires your Anthropic API key. Add it in Workspace Settings.',
+  },
+  {
+    id: 'claude-3-7-sonnet-20250219',
+    name: 'Claude 3.7 Sonnet',
+    provider: 'anthropic',
+    tier: 'powerful',
+    maxTokens: 200000,
+    costPer1kInput: 0.003,
+    costPer1kOutput: 0.015,
+    status: 'byok_required',
+    systemRole: 'byok',
+    supportsReasoningEffort: true,
+    isPlatformManaged: false,
+    badge: 'BYOK required',
+    description: 'Supports tunable thinking budget for difficult tasks.',
   },
 ];
 
@@ -387,8 +432,8 @@ export interface ChatStore {
   toggleSquadAgent: (agentName: string) => void;
   temperature: number;
   setTemperature: (v: number) => void;
-  activeTab: ChatTab;
-  setActiveTab: (v: ChatTab) => void;
+  reasoningEffort: ReasoningEffort;
+  setReasoningEffort: (v: ReasoningEffort) => void;
   pinMessageToMemory: (messageId: string) => Promise<boolean>;
   isCompacting: boolean;
   compactThreadHistory: () => Promise<boolean>;
@@ -424,8 +469,8 @@ export function useChatStore(workspaceId: string): ChatStore {
   const [selectedModel, setSelectedModelState] = useState<string>('gemma4:31b');
   const [selectedSquad, setSelectedSquadState] = useState<string[]>([]);
   const [temperature, setTemperatureState] = useState<number>(0.7);
+  const [reasoningEffort, setReasoningEffortState] = useState<ReasoningEffort>('auto');
   const [durableUnavailable, setDurableUnavailable] = useState(false);
-  const [activeTab, setActiveTab] = useState<ChatTab>('stream');
   const [isMemoryDrawerOpen, setIsMemoryDrawerOpen] = useState(false);
   const [availableModels, setAvailableModels] = useState<ModelOption[]>(DEFAULT_MODELS);
   const [modelsLoading, setModelsLoading] = useState(true);
@@ -436,9 +481,16 @@ export function useChatStore(workspaceId: string): ChatStore {
   selectedSquadRef.current = selectedSquad;
   const temperatureRef = useRef(temperature);
   temperatureRef.current = temperature;
+  const reasoningEffortRef = useRef<ReasoningEffort>(reasoningEffort);
+  reasoningEffortRef.current = reasoningEffort;
 
   const persistPrefs = useCallback(
-    (next: { model: string; temperature: number; squad: string[] }) => {
+    (next: {
+      model: string;
+      temperature: number;
+      squad: string[];
+      reasoningEffort: ReasoningEffort;
+    }) => {
       const ws = workspaceIdRef.current;
       const store = safeStorage();
       if (!store || !ws) return;
@@ -459,6 +511,7 @@ export function useChatStore(workspaceId: string): ChatStore {
         model,
         temperature: temperatureRef.current,
         squad: selectedSquadRef.current,
+        reasoningEffort: reasoningEffortRef.current,
       });
     },
     [persistPrefs],
@@ -472,6 +525,21 @@ export function useChatStore(workspaceId: string): ChatStore {
         model: selectedModelRef.current,
         temperature: temp,
         squad: selectedSquadRef.current,
+        reasoningEffort: reasoningEffortRef.current,
+      });
+    },
+    [persistPrefs],
+  );
+
+  const setReasoningEffort = useCallback(
+    (effort: ReasoningEffort) => {
+      reasoningEffortRef.current = effort;
+      setReasoningEffortState(effort);
+      persistPrefs({
+        model: selectedModelRef.current,
+        temperature: temperatureRef.current,
+        squad: selectedSquadRef.current,
+        reasoningEffort: effort,
       });
     },
     [persistPrefs],
@@ -485,6 +553,7 @@ export function useChatStore(workspaceId: string): ChatStore {
         model: selectedModelRef.current,
         temperature: temperatureRef.current,
         squad,
+        reasoningEffort: reasoningEffortRef.current,
       });
     },
     [persistPrefs],
@@ -500,6 +569,7 @@ export function useChatStore(workspaceId: string): ChatStore {
         model?: unknown;
         temperature?: unknown;
         squad?: unknown;
+        reasoningEffort?: unknown;
       };
       if (typeof parsed.model === 'string' && parsed.model.trim()) {
         selectedModelRef.current = parsed.model;
@@ -513,6 +583,15 @@ export function useChatStore(workspaceId: string): ChatStore {
       ) {
         temperatureRef.current = parsed.temperature;
         setTemperatureState(parsed.temperature);
+      }
+      if (
+        parsed.reasoningEffort === 'auto' ||
+        parsed.reasoningEffort === 'low' ||
+        parsed.reasoningEffort === 'medium' ||
+        parsed.reasoningEffort === 'high'
+      ) {
+        reasoningEffortRef.current = parsed.reasoningEffort;
+        setReasoningEffortState(parsed.reasoningEffort);
       }
       if (Array.isArray(parsed.squad)) {
         const cleanSquad = parsed.squad.filter((x): x is string => typeof x === 'string');
@@ -568,6 +647,7 @@ export function useChatStore(workspaceId: string): ChatStore {
   selectedModelRef.current = selectedModel;
   selectedSquadRef.current = selectedSquad;
   temperatureRef.current = temperature;
+  reasoningEffortRef.current = reasoningEffort;
   offlineRef.current =
     isOffline || (typeof navigator !== 'undefined' && navigator.onLine === false);
 
@@ -1368,7 +1448,6 @@ export function useChatStore(workspaceId: string): ChatStore {
       };
       activeIdRef.current = id;
       setActiveId(id);
-      setActiveTab('stream');
       commitThreads((p) => [thread, ...p].slice(0, MAX_THREADS));
       if (agent) setSelectedAgent(agent);
       if (opts?.seedInput) setInput(opts.seedInput);
@@ -1803,6 +1882,7 @@ export function useChatStore(workspaceId: string): ChatStore {
             agentNames: isMultiAgentSquad ? selectedSquadRef.current : undefined,
             model: selectedModelRef.current,
             temperature: temperatureRef.current,
+            reasoningEffort: reasoningEffortRef.current,
             signal: controller.signal,
             patchMessage,
           });
@@ -1996,8 +2076,8 @@ export function useChatStore(workspaceId: string): ChatStore {
     toggleSquadAgent,
     temperature,
     setTemperature,
-    activeTab,
-    setActiveTab,
+    reasoningEffort,
+    setReasoningEffort,
     pinMessageToMemory,
     isCompacting,
     compactThreadHistory,
@@ -2028,6 +2108,7 @@ interface StreamedArgs {
   agentNames?: string[];
   model?: string;
   temperature?: number;
+  reasoningEffort?: ReasoningEffort;
   signal: AbortSignal;
   patchMessage: (threadId: string, messageId: string, patch: Partial<ChatMessage>) => void;
 }
@@ -2042,6 +2123,7 @@ async function runStreamedTurn(args: StreamedArgs): Promise<void> {
     agentNames,
     model,
     temperature,
+    reasoningEffort,
     signal,
     patchMessage,
   } = args;
@@ -2058,6 +2140,7 @@ async function runStreamedTurn(args: StreamedArgs): Promise<void> {
         agentNames,
         model,
         temperature,
+        reasoningEffort,
       },
       (event, data) => {
         acc = applyStreamEvent(acc, event, data);
@@ -2101,6 +2184,7 @@ async function runStreamedTurn(args: StreamedArgs): Promise<void> {
         agentNames,
         model,
         temperature,
+        reasoningEffort,
       });
       finalize(patchMessage, threadId, agentMessageId, {
         ...fallback,
@@ -2141,6 +2225,7 @@ interface BufferedArgs {
   agentNames?: string[];
   model?: string;
   temperature?: number;
+  reasoningEffort?: ReasoningEffort;
 }
 
 /**
@@ -2156,6 +2241,7 @@ async function runBufferedTurn({
   agentNames,
   model,
   temperature,
+  reasoningEffort,
 }: BufferedArgs): Promise<StreamAccumulator> {
   const res: unknown = await agentApi.chat({
     workspaceId,
@@ -2164,6 +2250,7 @@ async function runBufferedTurn({
     agentNames,
     model,
     temperature,
+    reasoningEffort,
   });
   return parseBufferedResponse(res);
 }

@@ -9,8 +9,13 @@ jest.mock('react-markdown', () => {
 });
 jest.mock('remark-gfm', () => () => {});
 
+import { useAppMode } from '@/hooks/useAppMode';
 import { ChatMessageItem } from '../ChatMessageItem';
 import type { ChatMessage } from '../types';
+
+jest.mock('@/hooks/useAppMode', () => ({
+  useAppMode: jest.fn(() => ({ mode: 'workspace' })),
+}));
 
 const MSG_WITH_THOUGHT: ChatMessage = {
   id: 'msg-1',
@@ -165,5 +170,76 @@ describe('ChatMessageItem Interactivity', () => {
       'bg-error',
       'text-error-on-solid',
     );
+  });
+
+  it('tucks Reasoning trace and Execution Plan inside Details in User mode and omits parallel for 1 subtask', () => {
+    (useAppMode as jest.Mock).mockReturnValue({ mode: 'workspace' });
+    const msg: ChatMessage = {
+      id: 'msg-user-mode',
+      role: 'agent',
+      text: 'Hello there.',
+      timestamp: '2027-01-02T04:45:00Z',
+      phases: [{ kind: 'plan', label: 'Routed to conversation', at: '2027-01-02T04:45:00Z' }],
+      plan: {
+        subtasks: [{ title: 'Reply to greeting', agentAssigned: 'conversation' }],
+        sequential: false,
+      },
+    };
+
+    render(
+      <ChatMessageItem
+        message={msg}
+        agentColor="bg-action"
+        onCopy={jest.fn()}
+        onRetry={jest.fn()}
+        onEdit={jest.fn()}
+        onDelete={jest.fn()}
+        onDecide={jest.fn()}
+        onSend={jest.fn()}
+      />,
+    );
+
+    // Not shown inline in User mode
+    expect(screen.queryByText(/Reasoning trace/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Execution Plan/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Details/i }));
+    expect(screen.getByText(/Reasoning trace \(1 step\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Execution Plan (1 subtask)')).toBeInTheDocument();
+    expect(screen.queryByText(/parallel/i)).not.toBeInTheDocument();
+  });
+
+  it('shows Reasoning trace and Execution Plan inline in Developer mode', () => {
+    (useAppMode as jest.Mock).mockReturnValue({ mode: 'developer' });
+    const msg: ChatMessage = {
+      id: 'msg-dev-mode',
+      role: 'agent',
+      text: 'Done.',
+      timestamp: '2027-01-02T04:45:00Z',
+      phases: [{ kind: 'act', label: 'Ran tool', at: '2027-01-02T04:45:00Z' }],
+      plan: {
+        subtasks: [
+          { title: 'Search', agentAssigned: 'job_search' },
+          { title: 'Tailor', agentAssigned: 'resume' },
+        ],
+        sequential: false,
+      },
+    };
+
+    render(
+      <ChatMessageItem
+        message={msg}
+        agentColor="bg-action"
+        onCopy={jest.fn()}
+        onRetry={jest.fn()}
+        onEdit={jest.fn()}
+        onDelete={jest.fn()}
+        onDecide={jest.fn()}
+        onSend={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Reasoning trace \(1 step\)/i)).toBeInTheDocument();
+    expect(screen.getByText('Execution Plan (2 subtasks · parallel)')).toBeInTheDocument();
   });
 });

@@ -56,7 +56,7 @@ const COMPONENTS: Components = {
     </div>
   ),
   th: ({ children }) => (
-    <th className="px-3 py-1.5 bg-surface-50 font-semibold text-left text-text-secondary">
+    <th className="px-3 py-1.5 bg-surface-100 font-semibold text-left text-text-secondary">
       {children}
     </th>
   ),

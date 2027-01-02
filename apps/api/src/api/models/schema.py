@@ -1712,6 +1712,8 @@ class ProviderKey(Base):
     last_validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     validation_error: Mapped[str | None] = mapped_column(String(1000))
+    base_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    custom_models: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

@@ -1,6 +1,8 @@
+import ipaddress
 import time
 import uuid
 from datetime import UTC, datetime
+from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy import select
@@ -9,8 +11,76 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..models.schema import ProviderKey
 from ..services.encryption import decrypt_value, encrypt_value
+from ..utils.url_guard import UrlBlockedError, _ip_is_allowed, assert_public_http_url, is_blocked_host
 
 SUPPORTED_PROVIDERS = {"openai", "anthropic", "google", "mistral", "cohere", "azure", "openrouter", "groq", "ollama", "custom"}
+_LOCAL_ENVS = frozenset({"development", "dev", "local", "test", "testing"})
+_METADATA_HOSTS = frozenset({"169.254.169.254", "metadata.google.internal"})
+
+
+def normalize_custom_models(models: list[str] | None) -> list[str] | None:
+    """Trim, deduplicate, and bound user-declared model IDs."""
+    if models is None:
+        return None
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for raw in models:
+        if not isinstance(raw, str):
+            continue
+        mid = raw.strip()
+        if not mid or len(mid) > 120 or mid in seen:
+            continue
+        seen.add(mid)
+        cleaned.append(mid)
+        if len(cleaned) >= 50:
+            break
+    return cleaned
+
+
+def validate_provider_base_url(url: str | None, *, provider: str) -> str | None:
+    """Validate an optional OpenAI-compatible provider base URL against SSRF rules.
+
+    Reuses ``api.utils.url_guard``. In non-local environments, requires HTTPS and
+    publicly routable hosts. In local/test environments, allows loopback endpoints
+    for ``custom`` and ``ollama`` while still blocking cloud metadata hosts.
+    """
+    if url is None:
+        return None
+    trimmed = url.strip().rstrip("/")
+    if not trimmed:
+        return None
+    if len(trimmed) > 500:
+        raise ValueError("Base URL must be at most 500 characters")
+    parsed = urlparse(trimmed)
+    host = (parsed.hostname or "").lower()
+    if not host:
+        raise ValueError("Base URL must include a hostname")
+    if parsed.username or parsed.password or "@" in (parsed.netloc.rsplit("@", 1)[0] if "@" in parsed.netloc else ""):
+        raise ValueError("Credentials in base URL are not allowed")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Base URL must not include query parameters or fragments")
+    if host in _METADATA_HOSTS:
+        raise ValueError(f"Base URL cannot target metadata host: {host}")
+
+    is_local_env = (getattr(settings, "service_environment", "") or "").lower() in _LOCAL_ENVS
+    allow_local = is_local_env and provider in ("custom", "ollama")
+
+    if allow_local and host in ("localhost", "127.0.0.1", "::1"):
+        if parsed.scheme not in ("http", "https"):
+            raise ValueError("Base URL must use http or https")
+        return trimmed
+
+    if parsed.scheme != "https":
+        raise ValueError("Base URL must use HTTPS")
+    if is_blocked_host(host):
+        raise ValueError(f"Base URL cannot target blocked host: {host}")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return trimmed
+    if not _ip_is_allowed(host):
+        raise ValueError("Base URL cannot target non-public IP addresses")
+    return trimmed
 
 
 def _hint_for_key(raw: str) -> tuple[str, str]:
@@ -32,6 +102,9 @@ class ProviderKeyService:
         dto_provider: str,
         api_key: str,
         workspace_id: str | None = None,
+        *,
+        base_url: str | None = None,
+        custom_models: list[str] | None = None,
     ) -> ProviderKey:
         provider = dto_provider.strip().lower()
         if provider not in SUPPORTED_PROVIDERS:
@@ -39,6 +112,10 @@ class ProviderKeyService:
 
         # Validate basic key format per provider
         self._basic_format_check(provider, api_key)
+        clean_base_url = validate_provider_base_url(base_url, provider=provider)
+        clean_models = normalize_custom_models(custom_models)
+        if provider == "custom" and not clean_base_url:
+            raise ValueError("A base_url is required for custom OpenAI-compatible providers")
 
         # Check existing
         uid = uuid.UUID(user_id)
@@ -64,6 +141,10 @@ class ProviderKeyService:
             existing.encrypted_key = encrypted
             existing.key_hint = hint
             existing.key_prefix = prefix
+            if base_url is not None:
+                existing.base_url = clean_base_url
+            if custom_models is not None:
+                existing.custom_models = clean_models
             existing.is_active = True
             existing.is_valid = None  # reset validation on rotation
             existing.validation_error = None
@@ -79,6 +160,8 @@ class ProviderKeyService:
             encrypted_key=encrypted,
             key_hint=hint,
             key_prefix=prefix,
+            base_url=clean_base_url,
+            custom_models=clean_models,
             is_active=True,
             is_valid=None,
         )
@@ -164,6 +247,8 @@ class ProviderKeyService:
                     "hint": ws_key.key_hint,
                     "is_valid": ws_key.is_valid,
                     "last_validated_at": ws_key.last_validated_at,
+                    "base_url": ws_key.base_url,
+                    "custom_models": ws_key.custom_models,
                 }
 
         # 2. user-global
@@ -183,6 +268,8 @@ class ProviderKeyService:
                 "hint": user_key.key_hint,
                 "is_valid": user_key.is_valid,
                 "last_validated_at": user_key.last_validated_at,
+                "base_url": user_key.base_url,
+                "custom_models": user_key.custom_models,
             }
 
         # 3. system fallback
@@ -194,6 +281,8 @@ class ProviderKeyService:
                 "hint": f"...{settings.llm_api_key[-4:]}" if len(settings.llm_api_key) >= 4 else None,
                 "is_valid": None,
                 "last_validated_at": None,
+                "base_url": None,
+                "custom_models": None,
             }
         # Generic fallback: if we have any system key for that provider via env mapping
         return {
@@ -203,6 +292,8 @@ class ProviderKeyService:
             "hint": None,
             "is_valid": None,
             "last_validated_at": None,
+            "base_url": None,
+            "custom_models": None,
         }
 
     async def mark_used(self, db: AsyncSession, row: ProviderKey) -> None:
@@ -256,6 +347,26 @@ class ProviderKeyService:
                     resp = await client.get("https://api.groq.com/openai/v1/models", headers={"Authorization": f"Bearer {raw}"})
                     is_valid = resp.status_code == 200
                     msg = "Valid Groq key" if is_valid else f"Groq validation failed: {resp.status_code}"
+            elif provider == "mistral":
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.get("https://api.mistral.ai/v1/models", headers={"Authorization": f"Bearer {raw}"})
+                    is_valid = resp.status_code == 200
+                    msg = "Valid Mistral key" if is_valid else f"Mistral validation failed: {resp.status_code}"
+            elif provider == "custom":
+                base = validate_provider_base_url(row.base_url, provider="custom")
+                if not base:
+                    raise ValueError("Custom provider is missing a valid base_url")
+                is_local_env = (getattr(settings, "service_environment", "") or "").lower() in _LOCAL_ENVS
+                parsed_host = (urlparse(base).hostname or "").lower()
+                if not (is_local_env and parsed_host in ("localhost", "127.0.0.1", "::1")):
+                    try:
+                        await assert_public_http_url(base)
+                    except UrlBlockedError as exc:
+                        raise ValueError(str(exc)) from exc
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.get(f"{base}/models", headers={"Authorization": f"Bearer {raw}"})
+                    is_valid = resp.status_code == 200
+                    msg = "Valid custom OpenAI-compatible endpoint" if is_valid else f"Custom endpoint validation failed: {resp.status_code}"
             else:
                 # Generic: assume valid if key present (no remote check)
                 is_valid = True

@@ -15,7 +15,11 @@ from ..schemas.provider_key import (
     ProviderKeyUpdate,
     ValidateKeyResponse,
 )
-from ..services.provider_key_service import provider_key_service
+from ..services.provider_key_service import (
+    normalize_custom_models,
+    provider_key_service,
+    validate_provider_base_url,
+)
 
 router = APIRouter()
 
@@ -59,6 +63,8 @@ async def get_effective_key(
         key_hint=effective["hint"],
         is_valid=effective["is_valid"],
         last_validated_at=effective["last_validated_at"],
+        base_url=effective.get("base_url"),
+        custom_models=effective.get("custom_models"),
     )
 
 
@@ -88,7 +94,15 @@ async def create_provider_key(
             raise HTTPException(status_code=404, detail="Workspace not found or not owned by user")
 
     try:
-        row = await provider_key_service.upsert(db, user_id, provider, dto.api_key.strip(), ws_id)
+        row = await provider_key_service.upsert(
+            db,
+            user_id,
+            provider,
+            dto.api_key.strip(),
+            ws_id,
+            base_url=dto.base_url,
+            custom_models=dto.custom_models,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return ProviderKeyResponse.model_validate(row)
@@ -139,9 +153,11 @@ async def update_provider_key(
     if not row:
         raise HTTPException(status_code=404, detail="Provider key not found")
 
+    if body.is_active is None and body.api_key is None and body.base_url is None and body.custom_models is None:
+        raise HTTPException(status_code=400, detail="No updatable field provided (api_key, is_active, base_url, or custom_models)")
+
     if body.is_active is not None:
-        row = await provider_key_service.set_active(db, key_id, user_id, body.is_active)
-        return ProviderKeyResponse.model_validate(row)
+        row.is_active = body.is_active
 
     if body.api_key:
         raw = body.api_key.strip()
@@ -153,11 +169,22 @@ async def update_provider_key(
         row.key_prefix = prefix
         row.is_valid = None
         row.validation_error = None
-        from datetime import datetime
-        row.updated_at = datetime.now(UTC)
-        row.is_active = True
-        await db.flush()
-        await db.refresh(row)
-        return ProviderKeyResponse.model_validate(row)
 
-    raise HTTPException(status_code=400, detail="No updatable field provided (api_key or is_active)")
+    if body.base_url is not None:
+        try:
+            row.base_url = validate_provider_base_url(body.base_url, provider=row.provider)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if row.provider == "custom" and not row.base_url:
+            raise HTTPException(status_code=400, detail="Custom provider requires a non-empty base_url")
+        row.is_valid = None
+        row.validation_error = None
+
+    if body.custom_models is not None:
+        row.custom_models = normalize_custom_models(body.custom_models)
+
+    from datetime import datetime
+    row.updated_at = datetime.now(UTC)
+    await db.flush()
+    await db.refresh(row)
+    return ProviderKeyResponse.model_validate(row)

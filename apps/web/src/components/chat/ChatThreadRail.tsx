@@ -25,8 +25,6 @@ export interface ChatThreadRailProps {
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onClear: (id: string) => void;
-  agentCount?: number | null;
-  commandsAvailable?: number | null;
 }
 
 const DESKTOP_MEDIA = '(min-width: 1024px)';

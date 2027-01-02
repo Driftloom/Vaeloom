@@ -12,6 +12,8 @@ class ProviderKeyCreate(BaseModel):
     provider: str = Field(..., description="LLM provider key id: openai | anthropic | google | mistral | cohere | azure | openrouter | groq | ollama | custom")
     api_key: str = Field(..., min_length=8, max_length=500, description="Raw provider API key (never returned plaintext)")
     workspace_id: uuid.UUID | None = Field(None, description="If null => user-global key; if set => workspace-scoped override")
+    base_url: str | None = Field(None, max_length=500, description="Optional OpenAI-compatible API base URL (required for provider='custom')")
+    custom_models: list[str] | None = Field(None, max_length=50, description="Optional list of user-configured model IDs exposed in Chat")
 
     def validate_provider(self) -> str:
         p = self.provider.strip().lower()
@@ -23,6 +25,8 @@ class ProviderKeyCreate(BaseModel):
 class ProviderKeyUpdate(BaseModel):
     api_key: str | None = Field(None, min_length=8, max_length=500)
     is_active: bool | None = None
+    base_url: str | None = Field(None, max_length=500)
+    custom_models: list[str] | None = Field(None, max_length=50)
 
 
 class ProviderKeyResponse(BaseModel):
@@ -35,6 +39,8 @@ class ProviderKeyResponse(BaseModel):
     last_validated_at: datetime | None = None
     last_used_at: datetime | None = None
     validation_error: str | None = None
+    base_url: str | None = None
+    custom_models: list[str] | None = None
     workspace_id: uuid.UUID | None = None
     user_id: uuid.UUID
     created_at: datetime
@@ -56,6 +62,8 @@ class EffectiveKeyResponse(BaseModel):
     is_valid: bool | None = None
     is_active: bool = True
     last_validated_at: datetime | None = None
+    base_url: str | None = None
+    custom_models: list[str] | None = None
     fallback_provider: str | None = None
 
 

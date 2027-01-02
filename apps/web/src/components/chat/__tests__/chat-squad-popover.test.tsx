@@ -51,4 +51,34 @@ describe('ChatSquadPopover', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect(onSelectSquad).toHaveBeenCalledWith([]);
   });
+
+  it('filters out unavailable connector agents like slack when catalog is loaded', () => {
+    const onSelectSquad = jest.fn();
+    render(
+      <ChatSquadPopover
+        selectedSquad={[]}
+        onToggleAgent={jest.fn()}
+        onSelectSquad={onSelectSquad}
+        defaultOpen
+        catalog={[
+          { name: 'resume', mission: 'Resume', isCanonical: true, tools: [], toolNames: [] },
+          { name: 'ats', mission: 'ATS', isCanonical: true, tools: [], toolNames: [] },
+          { name: 'planning', mission: 'Planning', isCanonical: true, tools: [], toolNames: [] },
+          {
+            name: 'job_search',
+            mission: 'Job search',
+            isCanonical: true,
+            tools: [],
+            toolNames: [],
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.queryByTestId('squad-popover-toggle-slack')).not.toBeInTheDocument();
+    expect(screen.getByTestId('squad-popover-toggle-resume')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Campaign Squad' }));
+    expect(onSelectSquad).toHaveBeenCalledWith(['planning', 'job_search', 'resume', 'ats']);
+  });
 });

@@ -868,5 +868,16 @@ describe('sse reducer', () => {
       );
       expect(acc.text).toBe('Executive Summary');
     });
+
+    it('emits model_fallback notice without emoji', () => {
+      const acc = fold([
+        'model_fallback',
+        { original_model: 'gpt-4o', fallback_model: 'gemma4:31b', reason: 'rate limit' },
+      ]);
+      expect(acc.fallbackNotice).toBe(
+        'Resilient Fallback: Executed via gemma4:31b (originally gpt-4o failed due to rate limit)',
+      );
+      expect(acc.fallbackNotice).not.toContain('⚡');
+    });
   });
 });

@@ -51,14 +51,20 @@ export function ChatSquadPopover({
     };
   }, [open]);
 
-  // Merge live canonical agents with curated specialist display metadata.
+  // Filter specialist display metadata to the live backend catalog when loaded
+  // so unconnected connector agents (e.g. Slack) do not appear as runnable.
+  const liveAgentIds = useMemo(() => {
+    if (!catalog || catalog.length === 0) return null;
+    return new Set(catalog.filter((c) => c.isCanonical).map((c) => c.name));
+  }, [catalog]);
+
   const agents = useMemo(() => {
-    const byId = new Map(SPECIALIST_AGENTS.map((a) => [a.id, a]));
     if (!catalog || catalog.length === 0) return SPECIALIST_AGENTS;
-    const merged = SPECIALIST_AGENTS.slice();
+    const byId = new Map(SPECIALIST_AGENTS.map((a) => [a.id, a]));
+    const filtered = SPECIALIST_AGENTS.filter((a) => liveAgentIds?.has(a.id));
     for (const c of catalog) {
       if (!c.isCanonical || c.name === 'conversation' || byId.has(c.name)) continue;
-      merged.push({
+      filtered.push({
         id: c.name,
         name: c.name.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase()),
         role: c.mission || 'Specialist agent',
@@ -67,8 +73,16 @@ export function ChatSquadPopover({
         description: c.mission || '',
       });
     }
-    return merged;
-  }, [catalog]);
+    return filtered;
+  }, [catalog, liveAgentIds]);
+
+  const presets = useMemo(() => {
+    if (!liveAgentIds) return SQUAD_PRESETS;
+    return SQUAD_PRESETS.map((preset) => ({
+      ...preset,
+      agentIds: preset.agentIds.filter((id) => liveAgentIds.has(id)),
+    })).filter((preset) => preset.agentIds.length >= 2);
+  }, [liveAgentIds]);
 
   const count = selectedSquad.length;
   const panelPosition =
@@ -87,7 +101,7 @@ export function ChatSquadPopover({
         aria-label={count > 0 ? `Squad: ${count} selected` : 'Select agent squad'}
         title={count > 0 ? `Squad (${count} specialists)` : 'Run multiple specialists'}
         data-testid="chat-squad-popover-trigger"
-        className={`inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
+        className={`inline-flex h-10 min-w-10 sm:h-8 sm:min-w-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
           count > 0 || open
             ? 'border-border-strong bg-surface-200 text-text'
             : 'border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-text'
@@ -129,7 +143,7 @@ export function ChatSquadPopover({
           </div>
 
           <div className="mb-2.5 flex flex-wrap gap-1.5">
-            {SQUAD_PRESETS.map((preset) => {
+            {presets.map((preset) => {
               const isMatch =
                 preset.agentIds.length === selectedSquad.length &&
                 preset.agentIds.every((id) => selectedSquad.includes(id));

@@ -93,9 +93,19 @@ export interface Attachment {
 }
 
 export type ModelTier = 'fast' | 'balanced' | 'powerful';
-export type ModelProvider = 'openai' | 'anthropic' | 'groq' | 'google' | 'ollama' | 'typesafe';
+export type ModelProvider =
+  | 'openai'
+  | 'anthropic'
+  | 'groq'
+  | 'google'
+  | 'ollama'
+  | 'typesafe'
+  | 'openrouter'
+  | 'mistral'
+  | 'custom';
 export type ModelStatus = 'ready' | 'byok_required' | 'degraded';
 export type CognitiveSystemRole = 'system1' | 'system2' | 'byok';
+export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high';
 
 export interface ModelOption {
   id: string;
@@ -115,6 +125,8 @@ export interface ModelOption {
   status?: ModelStatus;
   cognitiveRole?: CognitiveSystemRole;
   systemRole?: CognitiveSystemRole;
+  supportsReasoningEffort?: boolean;
+  isCustom?: boolean;
   isPlatformManaged?: boolean;
   badge?: string;
 }
@@ -159,8 +171,6 @@ export interface GroundingDossier {
   memories?: any[];
   contextTokenEstimate?: number;
 }
-
-export type ChatTab = 'stream' | 'squads' | 'models' | 'memory';
 
 export interface ParallelAgentOutput {
   agent: string;

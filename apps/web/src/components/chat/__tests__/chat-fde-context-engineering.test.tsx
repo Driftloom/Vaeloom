@@ -148,8 +148,9 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       fireEvent.click(groqOption);
       expect(handleSelectModel).toHaveBeenCalledWith('openai/gpt-oss-120b');
 
-      // Open dedicated Style popover for temperature slider
+      // Open dedicated Style popover for temperature slider (tucked inside Advanced in User mode)
       fireEvent.click(screen.getByTestId('chat-style-popover-trigger'));
+      fireEvent.click(screen.getByTestId('chat-style-advanced-toggle'));
 
       const tempSlider = screen.getByRole('slider');
       fireEvent.change(tempSlider, { target: { value: '0.2' } });
