@@ -139,11 +139,18 @@ describe('ChatMessageItem — confidence honesty', () => {
     expect(container.textContent ?? '').not.toMatch(/%/);
     expect(declaredTitles(container)).not.toContain('Intent confidence reported by the router');
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
   });
 
-  it('renders the router-reported percentage and attributes it to the router, not to verification', () => {
+  it('renders the router-reported percentage inside Details and attributes it to the router, not to verification', () => {
     const { container } = renderItem(agentMessage({ confidence: 0.98 }));
 
+    const detailsToggle = screen.getByRole('button', { name: 'Details' });
+    expect(detailsToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('98%')).not.toBeInTheDocument();
+
+    fireEvent.click(detailsToggle);
+    expect(detailsToggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('98%')).toBeInTheDocument();
     expect(screen.getByTitle('Intent confidence reported by the router')).toHaveTextContent('98%');
     // "Verified" is a claim about the world. Nothing verifies a router score.
@@ -153,10 +160,12 @@ describe('ChatMessageItem — confidence honesty', () => {
 
   it('colours a low score as a failure rather than always reassuring green', () => {
     const high = renderItem(agentMessage({ confidence: 0.98 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const highBadge = screen.getByText('98%');
     expect(highBadge.className).toContain('text-success');
     high.unmount();
     renderItem(agentMessage({ confidence: 0.12 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const lowBadge = screen.getByText('12%');
     expect(lowBadge.className).toContain('text-error');
     expect(lowBadge.className).not.toContain('text-success');
@@ -839,6 +848,10 @@ describe('ChatThreadRail', () => {
     });
 
     expect(screen.getByText(/6 messages/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Persisted thread' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByText(/Delete “Persisted thread” and its 6 messages\?/)).toBeInTheDocument();
   });
 });
 
@@ -848,10 +861,6 @@ function renderHeader(overrides: Partial<Parameters<typeof ChatHeader>[0]> = {})
   render(
     <ChatHeader
       workspaceId="ws-abcd1234"
-      agentName="auto"
-      agentCount={7}
-      durableMode={false}
-      onDurableModeChange={jest.fn()}
       connectionStatus="connected"
       drawerOpen={false}
       onToggleDrawer={jest.fn()}
@@ -873,10 +882,6 @@ describe('ChatHeader', () => {
     const { rerender } = render(
       <ChatHeader
         workspaceId="ws-abcd1234"
-        agentName="auto"
-        agentCount={7}
-        durableMode={false}
-        onDurableModeChange={jest.fn()}
         connectionStatus="connected"
         drawerOpen={false}
         onToggleDrawer={jest.fn()}
@@ -892,10 +897,6 @@ describe('ChatHeader', () => {
     rerender(
       <ChatHeader
         workspaceId="ws-abcd1234"
-        agentName="auto"
-        agentCount={7}
-        durableMode={false}
-        onDurableModeChange={jest.fn()}
         connectionStatus="connected"
         drawerOpen
         onToggleDrawer={jest.fn()}
@@ -909,13 +910,9 @@ describe('ChatHeader', () => {
   });
 
   it('keeps agent count and QA gate clutter out of the compact header bar', () => {
-    const { rerender, container } = render(
+    const { container } = render(
       <ChatHeader
         workspaceId="ws-abcd1234"
-        agentName="auto"
-        agentCount={null}
-        durableMode={false}
-        onDurableModeChange={jest.fn()}
         connectionStatus="connected"
         drawerOpen={false}
         onToggleDrawer={jest.fn()}
@@ -924,21 +921,6 @@ describe('ChatHeader', () => {
     );
 
     expect(screen.queryByText('Loading agents…')).not.toBeInTheDocument();
-    expect(container.textContent ?? '').not.toMatch(/\d+\s+agents/);
-
-    rerender(
-      <ChatHeader
-        workspaceId="ws-abcd1234"
-        agentName="auto"
-        agentCount={7}
-        durableMode={false}
-        onDurableModeChange={jest.fn()}
-        connectionStatus="connected"
-        drawerOpen={false}
-        onToggleDrawer={jest.fn()}
-        onNewChat={jest.fn()}
-      />,
-    );
     expect(container.textContent ?? '').not.toMatch(/\d+\s+agents/);
     expect(screen.queryByText(/QA gate/)).not.toBeInTheDocument();
   });
@@ -954,10 +936,8 @@ describe('ChatEmptyState', () => {
   it('renders no command chips when the command catalogue failed to load', () => {
     render(
       <ChatEmptyState
-        commands={COMMANDS}
         commandsState="error"
         commandsError="Command service unavailable"
-        onPickCommand={jest.fn()}
         onSend={jest.fn()}
       />,
     );
@@ -970,14 +950,7 @@ describe('ChatEmptyState', () => {
   });
 
   it('says commands are unavailable when the failure carried no detail', () => {
-    render(
-      <ChatEmptyState
-        commands={COMMANDS}
-        commandsState="error"
-        onPickCommand={jest.fn()}
-        onSend={jest.fn()}
-      />,
-    );
+    render(<ChatEmptyState commandsState="error" onSend={jest.fn()} />);
 
     expect(screen.getByText('Agent commands are unavailable right now')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Agent commands' })).not.toBeInTheDocument();
@@ -985,14 +958,7 @@ describe('ChatEmptyState', () => {
 
   it('sends the full prompt behind a quick-prompt chip, not the chip label', () => {
     const onSend = jest.fn();
-    render(
-      <ChatEmptyState
-        commands={[]}
-        commandsState="ready"
-        onPickCommand={jest.fn()}
-        onSend={onSend}
-      />,
-    );
+    render(<ChatEmptyState commandsState="ready" onSend={onSend} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Review my resume' }));
     expect(onSend).toHaveBeenCalledWith(
@@ -1003,27 +969,13 @@ describe('ChatEmptyState', () => {
   it('names no real company in its built-in copy', () => {
     // It used to hardcode a "Linear" prompt, which is both a specific vendor
     // and a billable integration the workspace may not have.
-    const { container } = render(
-      <ChatEmptyState
-        commands={[]}
-        commandsState="ready"
-        onPickCommand={jest.fn()}
-        onSend={jest.fn()}
-      />,
-    );
+    const { container } = render(<ChatEmptyState commandsState="ready" onSend={jest.fn()} />);
 
     expect(container.textContent ?? '').not.toMatch(REAL_COMPANY);
   });
 
   it('keeps the empty screen free of the static slash-command wall even when commands are published', () => {
-    render(
-      <ChatEmptyState
-        commands={COMMANDS}
-        commandsState="ready"
-        onPickCommand={jest.fn()}
-        onSend={jest.fn()}
-      />,
-    );
+    render(<ChatEmptyState commandsState="ready" onSend={jest.fn()} />);
 
     expect(screen.queryByRole('group', { name: 'Agent commands' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(3);

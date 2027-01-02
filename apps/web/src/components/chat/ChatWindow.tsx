@@ -57,7 +57,6 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // Deep-link integration from Documents Hub / Detail page
   useEffect(() => {
     if (docName && store.catalogState === 'ready') {
       const hasDocumentAgent = store.catalog.some((a) => a.name === 'document');
@@ -71,7 +70,6 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     }
   }, [docName, docId, store.catalogState]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Deep-link integration from Skills & Capabilities Hub (?skill=... or ?agent=...)
   useEffect(() => {
     const signature = `${paramSkill ?? ''}|${paramPrompt ?? ''}|${paramAgent ?? ''}`;
     if (paramSkill) {
@@ -142,9 +140,6 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     [store.catalog],
   );
 
-  const agentCount =
-    store.catalogState === 'ready' ? canonicalAgents.length || store.catalog.length : null;
-
   const mentionTargets = useMemo<MentionTarget[]>(() => {
     const colors = new Map(store.commands.map((c) => [c.agent, c.color]));
     const agentTargets: MentionTarget[] = canonicalAgents.map((a) => ({
@@ -172,12 +167,16 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     return map;
   }, [store.commands]);
 
+  const activeThreadTitle = useMemo(() => {
+    const active = store.threads.find((t) => t.id === store.activeId);
+    if (!active || active.messages.length === 0) return undefined;
+    return active.title;
+  }, [store.threads, store.activeId]);
+
   const { copyMessage, decideProposal, send } = store;
 
   const handleSend = useCallback((text?: string) => void send(text), [send]);
-
   const handleCopy = useCallback((messageId: string) => void copyMessage(messageId), [copyMessage]);
-
   const handleDecide = useCallback(
     (messageId: string, index: number, decision: 'approve' | 'reject') => {
       void decideProposal(messageId, index, decision);
@@ -185,20 +184,11 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     [decideProposal],
   );
 
-  const handlePickCommand = useCallback(
-    (trigger: string, agent: string) => {
-      store.setSelectedAgent(agent);
-      store.setInput(`${trigger} `);
-      inputRef.current?.focus();
-    },
-    [store],
-  );
-
   const activeModelOption = useMemo(
     () => store.availableModels.find((m) => m.id === store.selectedModel),
     [store.availableModels, store.selectedModel],
   );
-  const contextMaxTokens = activeModelOption?.maxTokens ?? 128000;
+  const contextMaxTokens = activeModelOption?.maxTokens ?? 32768;
 
   const contextTotalTokens = useMemo(() => {
     const lastMsgWithUsage = [...store.messages].reverse().find((m) => m.tokenUsage?.totalTokens);
@@ -209,14 +199,13 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     return Math.max(0, Math.ceil(totalChars / 3.8));
   }, [store.messages]);
 
-  // Refuse to render stuck "Loading…" chrome or fallback models for an unowned workspace.
   if (
     store.conversationsState === 'error' &&
     (store.loadErrorStatus === 403 || store.loadErrorStatus === 404)
   ) {
     return (
       <div className="flex h-full w-full items-center justify-center bg-background px-6">
-        <div className="max-w-md w-full space-y-4 text-center">
+        <div className="w-full max-w-md space-y-4 text-center">
           <ErrorState
             title={
               store.loadErrorStatus === 403
@@ -256,32 +245,13 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
       <div className="flex min-w-0 flex-1 flex-col bg-background">
         <ChatHeader
           workspaceId={workspaceId}
-          agentName={store.selectedAgent}
-          agentCount={agentCount}
-          durableMode={store.durableMode}
-          onDurableModeChange={store.setDurableMode}
-          durableUnavailable={store.durableUnavailable}
+          activeThreadTitle={activeThreadTitle}
           connectionStatus={connectionStatus}
           drawerOpen={drawerOpen}
           onToggleDrawer={() => setDrawerOpen((v) => !v)}
           railCollapsed={railCollapsed}
           onExpandRail={() => setRailCollapsed(false)}
           onNewChat={() => store.newThread({ agent: store.selectedAgent })}
-          selectedModel={store.selectedModel}
-          onSelectModel={store.setSelectedModel}
-          availableModels={store.availableModels}
-          defaultModelsOpen={paramModels === 'open'}
-          temperature={store.temperature}
-          onTemperatureChange={store.setTemperature}
-          selectedSquad={store.selectedSquad}
-          onToggleSquadAgent={store.toggleSquadAgent}
-          onSelectSquad={store.setSelectedSquad}
-          defaultSquadOpen={paramSquad === 'open'}
-          onToggleMemoryDrawer={() => store.setIsMemoryDrawerOpen(true)}
-          contextTotalTokens={contextTotalTokens}
-          contextMaxTokens={contextMaxTokens}
-          onCompact={store.compactThreadHistory}
-          isCompacting={store.isCompacting}
         />
 
         <div className="relative flex min-h-0 flex-1 flex-col">
@@ -305,12 +275,9 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
             scrollToNewest={() => scrollToBottom('smooth')}
             emptyState={
               <ChatEmptyState
-                commands={store.commands}
+                commandsError={store.commandsState === 'error' ? store.commandsError : undefined}
                 commandsState={store.commandsState}
-                {...(store.commandsError ? { commandsError: store.commandsError } : {})}
-                onPickCommand={handlePickCommand}
                 onSend={(text) => void store.send(text)}
-                activeAgent={store.selectedAgent}
               />
             }
             onCopy={handleCopy}
@@ -342,6 +309,23 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
           inputRef={inputRef}
           selectedSquad={store.selectedSquad}
           onToggleSquadAgent={store.toggleSquadAgent}
+          onSelectSquad={store.setSelectedSquad}
+          defaultSquadOpen={paramSquad === 'open'}
+          catalog={store.catalog}
+          selectedModel={store.selectedModel}
+          onSelectModel={store.setSelectedModel}
+          availableModels={store.availableModels}
+          defaultModelsOpen={paramModels === 'open'}
+          temperature={store.temperature}
+          onTemperatureChange={store.setTemperature}
+          durableMode={store.durableMode}
+          onDurableModeChange={store.setDurableMode}
+          durableUnavailable={store.durableUnavailable}
+          contextTotalTokens={contextTotalTokens}
+          contextMaxTokens={contextMaxTokens}
+          onCompact={store.compactThreadHistory}
+          isCompacting={store.isCompacting}
+          onToggleMemoryDrawer={() => store.setIsMemoryDrawerOpen(true)}
           enabledSkills={enabledSkills}
           activeSkill={activeSkill}
           onActiveSkillChange={setActiveSkill}

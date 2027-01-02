@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { AlertTriangleIcon, CheckIcon, MessageIcon, ZapIcon } from '@vaeloom/ui-kit';
 import type { ParallelAgentOutput } from './types';
 import { ChatMarkdown } from './ChatMarkdown';
-import { SPECIALIST_AGENTS } from './ChatAgentSquadSelector';
+import { SPECIALIST_AGENTS } from './squad-presets';
 
 export interface ParallelAgentStreamCardProps {
   parallelOutputs: Record<string, ParallelAgentOutput>;
@@ -13,23 +13,13 @@ export interface ParallelAgentStreamCardProps {
   onSelectAgent?: (agentName: string) => void;
 }
 
-const AGENT_COLORS: Record<string, string> = {
-  resume: 'rgb(var(--domain-career))',
-  ats: 'rgb(var(--domain-memory))',
-  job_search: 'rgb(var(--domain-agents))',
-  career: 'rgb(var(--domain-docs))',
-  application: 'rgb(var(--domain-ops))',
-  slack: 'rgb(var(--domain-chat))',
-  planning: 'rgb(var(--domain-tools))',
-};
-
 function getAgentMeta(agentName: string) {
   const normalized = agentName.toLowerCase().replace(/[^a-z0-9_]/g, '');
   const matched = SPECIALIST_AGENTS.find((a) => a.id === normalized || normalized.includes(a.id));
   return {
     displayName: matched?.name ?? agentName.replace(/_/g, ' '),
     role: matched?.role ?? 'Specialist Agent',
-    color: matched?.color ?? AGENT_COLORS[normalized] ?? 'rgb(var(--text-dim))',
+    color: matched?.color ?? 'rgb(var(--text-dim))',
   };
 }
 
@@ -53,13 +43,11 @@ export function ParallelAgentStreamCard({
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-text-secondary" aria-hidden="true" />
           <h2 className="text-xs font-semibold text-text">Parallel agent outputs</h2>
-          <span className="rounded-full bg-surface-200 border border-border px-2 py-0.5 text-[10px] font-mono text-text-secondary tabular-nums">
+          <span className="rounded-full border border-border bg-surface-200 px-2 py-0.5 text-xs tabular-nums text-text-secondary">
             {agentEntries.length} {agentEntries.length === 1 ? 'specialist' : 'specialists'}
           </span>
         </div>
-        {isStreaming && (
-          <span className="text-[11px] font-mono text-text-muted">Updating live…</span>
-        )}
+        {isStreaming && <span className="text-xs text-text-muted">Updating live…</span>}
       </div>
 
       {/* Mobile Tab Switcher */}
@@ -120,13 +108,13 @@ export function ParallelAgentStreamCard({
                       {meta.displayName}
                     </h3>
                   </div>
-                  <p className="text-[10px] font-mono text-text-dim mt-0.5">{meta.role}</p>
+                  <p className="mt-0.5 text-xs text-text-dim">{meta.role}</p>
                 </div>
 
                 {/* Status Badge */}
                 <div className="shrink-0">
                   {output.status === 'streaming' && (
-                    <span className="inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-mono text-warning-fg border border-warning/30">
+                    <span className="inline-flex items-center gap-1 rounded border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs text-warning-fg">
                       <svg
                         className="animate-spin motion-reduce:animate-none h-2.5 w-2.5"
                         xmlns="http://www.w3.org/2000/svg"
@@ -152,14 +140,14 @@ export function ParallelAgentStreamCard({
                     </span>
                   )}
                   {output.status === 'completed' && (
-                    <span className="inline-flex items-center gap-1 rounded bg-success/15 px-1.5 py-0.5 text-[10px] font-mono text-success-fg border border-success/30">
-                      <CheckIcon size={10} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 rounded border border-success/30 bg-success/15 px-1.5 py-0.5 text-xs text-success-fg">
+                      <CheckIcon size={11} aria-hidden="true" />
                       Done
                     </span>
                   )}
                   {output.status === 'error' && (
-                    <span className="inline-flex items-center gap-1 rounded bg-error/15 px-1.5 py-0.5 text-[10px] font-mono text-error-fg border border-error/30">
-                      <AlertTriangleIcon size={10} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1 rounded border border-error/30 bg-error/15 px-1.5 py-0.5 text-xs text-error-fg">
+                      <AlertTriangleIcon size={11} aria-hidden="true" />
                       Error
                     </span>
                   )}
@@ -175,7 +163,7 @@ export function ParallelAgentStreamCard({
                 ) : output.status === 'error' ? (
                   <p className="text-error-fg">{output.error || 'Could not complete this step.'}</p>
                 ) : (
-                  <p className="text-text-dim italic text-[11px]">Analyzing request…</p>
+                  <p className="text-xs italic text-text-dim">Analyzing request…</p>
                 )}
               </div>
 
@@ -185,11 +173,11 @@ export function ParallelAgentStreamCard({
                   <button
                     type="button"
                     onClick={() => onSelectAgent(agentName)}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium text-text bg-surface-100 hover:bg-surface-hover border border-border transition-colors cursor-pointer"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-surface-100 px-2 py-1 text-xs font-medium text-text transition-colors hover:bg-surface-hover"
                     title={`Focus next message on @${agentName}`}
                     aria-label={`Continue with @${agentName}`}
                   >
-                    <MessageIcon size={10} aria-hidden="true" />
+                    <MessageIcon size={11} aria-hidden="true" />
                     Continue with @{agentName}
                   </button>
                 </div>

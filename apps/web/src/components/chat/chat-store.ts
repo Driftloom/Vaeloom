@@ -2208,6 +2208,12 @@ export function parseBufferedResponse(res: unknown): StreamAccumulator {
       const title =
         typeof q.title === 'string' ? q.title : typeof q.action === 'string' ? q.action : '';
       if (!title) continue;
+      const pType =
+        typeof q['proposal_type'] === 'string'
+          ? q['proposal_type']
+          : typeof q['proposalType'] === 'string'
+            ? q['proposalType']
+            : undefined;
       const approvalId =
         typeof q.approval_id === 'string'
           ? q.approval_id
@@ -2215,6 +2221,7 @@ export function parseBufferedResponse(res: unknown): StreamAccumulator {
             ? q.approvalId
             : undefined;
       const requiresApproval = q.requires_approval === true || Boolean(approvalId);
+      if (pType === 'action_chip' && !requiresApproval && !approvalId) continue;
       acc.proposals.push({
         title,
         detail:

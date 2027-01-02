@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { AlertTriangleIcon, BrainIcon, DatabaseIcon, XIcon } from '@vaeloom/ui-kit';
+import { AlertTriangleIcon, BrainIcon, DatabaseIcon, PlusIcon, XIcon } from '@vaeloom/ui-kit';
 import { api } from '@/lib/api';
 
 export interface MemoryItem {
@@ -84,7 +84,7 @@ export function ChatMemoryDrawer({
             <DatabaseIcon size={16} className="text-text-muted shrink-0" aria-hidden="true" />
             <div>
               <h2 className="text-sm font-semibold text-text">Memory Vault</h2>
-              <p className="text-[11px] text-text-muted">
+              <p className="text-xs text-text-muted">
                 Saved workspace notes that agents can reference.
               </p>
             </div>
@@ -120,14 +120,14 @@ export function ChatMemoryDrawer({
           {!isLoading && error && (
             <div className="py-12 text-center space-y-2" role="alert">
               <AlertTriangleIcon size={20} className="mx-auto text-warning-fg" aria-hidden="true" />
-              <p className="text-xs text-text font-medium">Could not load memories</p>
-              <p className="text-[11px] text-text-muted max-w-xs mx-auto">
+              <p className="text-xs font-medium text-text">Could not load memories</p>
+              <p className="mx-auto max-w-xs text-xs text-text-muted">
                 The memory service did not respond. Your saved notes may still be safe.
               </p>
               <button
                 type="button"
                 onClick={() => mutate()}
-                className="mt-1 text-[11px] px-3 py-1 rounded-lg border border-border-strong text-text hover:bg-surface-hover transition-colors"
+                className="mt-1 rounded-lg border border-border-strong px-3 py-1.5 text-xs text-text transition-colors hover:bg-surface-hover"
               >
                 Try again
               </button>
@@ -137,8 +137,8 @@ export function ChatMemoryDrawer({
           {!isLoading && !error && filteredMemories.length === 0 && (
             <div className="py-12 text-center space-y-2">
               <BrainIcon size={20} className="mx-auto text-text-dim" aria-hidden="true" />
-              <p className="text-xs text-text font-medium">No memories found</p>
-              <p className="text-[11px] text-text-muted max-w-xs mx-auto">
+              <p className="text-xs font-medium text-text">No memories found</p>
+              <p className="mx-auto max-w-xs text-xs text-text-muted">
                 Save key replies using &ldquo;Save to Vault&rdquo; to reuse them in future chats.
               </p>
             </div>
@@ -152,7 +152,7 @@ export function ChatMemoryDrawer({
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-xs font-semibold text-text line-clamp-1">{m.title}</span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 border border-border text-text-secondary shrink-0">
+                <span className="shrink-0 rounded border border-border bg-surface-200 px-1.5 py-0.5 text-xs text-text-secondary">
                   {m.type || 'knowledge'}
                 </span>
               </div>
@@ -165,9 +165,10 @@ export function ChatMemoryDrawer({
                       onRecallContext(`[Memory: ${m.title}]\n${m.content}`);
                       onClose();
                     }}
-                    className="text-[11px] text-text hover:underline font-medium"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-text hover:underline"
                   >
-                    + Add to chat
+                    <PlusIcon size={12} aria-hidden="true" />
+                    <span>Add to chat</span>
                   </button>
                 </div>
               )}

@@ -32,6 +32,9 @@ class ModelConfig:
 
 # Default built-in model catalog
 DEFAULT_MODEL_CATALOG: dict[str, ModelConfig] = {
+    # Platform defaults
+    "gemma4:31b": ModelConfig("gemma4:31b", "ollama", 32768, 0.0, 0.0, "balanced"),
+    "typesafe-ai/jev": ModelConfig("typesafe-ai/jev", "typesafe", 8192, 0.0, 0.0, "fast"),
     # OpenAI
     "gpt-4o-mini": ModelConfig("gpt-4o-mini", "openai", 128000, 0.00015, 0.0006, "fast"),
     "gpt-4o": ModelConfig("gpt-4o", "openai", 128000, 0.0025, 0.01, "balanced"),

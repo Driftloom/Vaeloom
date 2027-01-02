@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { ZapIcon } from '@vaeloom/ui-kit';
 
 export interface ContextWindowGaugeProps {
   totalTokens: number;
@@ -9,21 +10,6 @@ export interface ContextWindowGaugeProps {
   onCompact?: () => void;
   isCompacting?: boolean;
 }
-
-const ZapIcon: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    aria-hidden="true"
-  >
-    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-  </svg>
-);
 
 const ScissorsIcon: React.FC<{ className?: string }> = ({ className = '' }) => (
   <svg
@@ -88,8 +74,8 @@ export function ContextWindowGauge({
       title={`Context Budget: ${totalTokens.toLocaleString()} / ${safeMax.toLocaleString()} tokens used (${pct}%) on ${modelId}`}
     >
       <div className="flex items-center gap-1.5">
-        <ZapIcon className={`w-3.5 h-3.5 ${textClass}`} />
-        <span className="font-mono text-text font-medium tabular-nums">
+        <ZapIcon size={14} className={textClass} aria-hidden="true" />
+        <span className="font-medium tabular-nums text-text">
           {formatTokens(totalTokens)}
           <span className="text-text-muted">/{formatTokens(safeMax)}</span>
         </span>
@@ -110,7 +96,7 @@ export function ContextWindowGauge({
         />
       </div>
 
-      <span className={`font-mono text-xs font-medium tabular-nums ${textClass}`}>{pct}%</span>
+      <span className={`text-xs font-medium tabular-nums ${textClass}`}>{pct}%</span>
 
       {/* Compaction trigger if available and thread is growing */}
       {onCompact && (

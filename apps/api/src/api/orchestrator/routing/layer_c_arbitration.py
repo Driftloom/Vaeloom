@@ -166,18 +166,29 @@ class LayerCArbitration:
         lower = text.lower().strip()
         set(lower.split())
 
-        # Social Openers & Closers
+        # Social Openers, Closers & Capability Discovery
         greetings = {"hi", "hello", "hey", "hlo", "good morning", "good afternoon", "good evening", "howdy"}
         gratitudes = {"thanks", "thank you", "thx", "ty", "cheers", "appreciate it"}
         farewells = {"bye", "goodbye", "see you", "cya", "farewell", "later"}
+        capability_queries = (
+            "what can you do",
+            "who are you",
+            "how can you help",
+            "what do you do",
+            "which agents are available",
+            "help me get started",
+        )
+        stripped = lower.rstrip("!?.,'\"")
 
         social_intent: str | None = None
-        if lower in greetings or any(lower.startswith(g) for g in greetings):
+        if stripped in greetings or any(stripped.startswith(f"{g} ") for g in greetings):
             social_intent = "greeting"
-        elif lower in gratitudes:
+        elif stripped in gratitudes:
             social_intent = "gratitude"
-        elif lower in farewells:
+        elif stripped in farewells:
             social_intent = "farewell"
+        elif any(stripped == q or stripped.startswith(q) for q in capability_queries):
+            social_intent = "capability"
 
         # Emotional Valence & Stress Analysis
         distress_markers = [

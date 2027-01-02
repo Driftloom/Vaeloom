@@ -6,17 +6,7 @@ import { ChatEmptyState } from '../ChatEmptyState';
 describe('Minimal Chat Empty State', () => {
   it('renders a calm heading and 3 plain natural-language starters with no static command wall', () => {
     const onSend = jest.fn();
-    render(
-      <ChatEmptyState
-        commands={[
-          { trigger: '/ats', desc: 'Run ATS audit', agent: 'ats', description: 'Run ATS audit' },
-        ]}
-        commandsState="ready"
-        onPickCommand={jest.fn()}
-        onSend={onSend}
-        activeAgent="auto"
-      />,
-    );
+    render(<ChatEmptyState commandsState="ready" onSend={onSend} />);
 
     expect(screen.getByText('What are you working on?')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Review my resume' })).toBeInTheDocument();
@@ -34,10 +24,8 @@ describe('Minimal Chat Empty State', () => {
   it('shows command load errors honestly without rendering fallback commands', () => {
     render(
       <ChatEmptyState
-        commands={[]}
         commandsState="error"
         commandsError="Commands unavailable"
-        onPickCommand={jest.fn()}
         onSend={jest.fn()}
       />,
     );

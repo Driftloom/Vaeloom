@@ -111,7 +111,7 @@ class ConversationAgent(BaseAgent):
                 "action": "suggest",
                 "confidence": 0.95,
                 "result": {
-                    "summary": "Goodbye! 👋 Come back anytime — your career workspace and notes are saved and ready.",
+                    "summary": "Goodbye! Come back anytime — your workspace and notes are saved and ready.",
                     "details": None,
                     "proposals": proposals_payload,
                     "questions": [],
@@ -125,7 +125,7 @@ class ConversationAgent(BaseAgent):
                 "action": "suggest",
                 "confidence": 0.95,
                 "result": {
-                    "summary": "You're very welcome! 😊 Let me know whenever you want to work on your next milestone.",
+                    "summary": "You're very welcome! Let me know whenever you want to work on your next step.",
                     "details": None,
                     "proposals": proposals_payload,
                     "questions": [],
@@ -133,9 +133,21 @@ class ConversationAgent(BaseAgent):
                 },
             }
 
-        if _stripped in _GREETINGS or any(_stripped.startswith(p) for p in ("good morning", "good afternoon", "good evening", "good night", "how are", "how's")):
+        _capability_queries = (
+            "what can you do",
+            "who are you",
+            "how can you help",
+            "what do you do",
+            "which agents are available",
+            "help me get started",
+        )
+        if (
+            _stripped in _GREETINGS
+            or any(_stripped.startswith(p) for p in ("good morning", "good afternoon", "good evening", "good night", "how are", "how's"))
+            or any(_stripped == q or _stripped.startswith(q) for q in _capability_queries)
+        ):
             greeting_chips = list(dynamic_chips)
-            for c in ["🧠 Memory Notes", "🔄 Sync Vault"]:
+            for c in ["Search my notes", "Sync vault"]:
                 if c not in greeting_chips:
                     greeting_chips.append(c)
             return {
@@ -144,10 +156,9 @@ class ConversationAgent(BaseAgent):
                 "confidence": 0.95,
                 "result": {
                     "summary": (
-                        "Hello! 👋 I'm Vaeloom, your executive career partner with persistent memory. "
-                        "I can help you build an ATS-proof resume, sync and query your Obsidian vault and notes, "
-                        "discover target roles, track deadlines, and synthesize long-term career memory.\n\n"
-                        "What would you like to focus on today?"
+                        "Hello! I'm Vaeloom. I can help you review and tailor your resume, "
+                        "search your documents and notes, track jobs and deadlines, and draft actions for your approval.\n\n"
+                        "What would you like to focus on?"
                     ),
                     "details": None,
                     "proposals": proposals_payload,

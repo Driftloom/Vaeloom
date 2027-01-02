@@ -1046,8 +1046,8 @@ async def get_models(
             "systemRole": "system2",
             "isPlatformManaged": True,
             "isDefault": True,
-            "badge": "🟢 Platform Active (System 2)",
-            "description": "Enterprise generative synthesis with XML context fencing & citation grounding.",
+            "badge": "Platform ready",
+            "description": "Balanced general synthesis grounded in your workspace documents and notes.",
         },
         {
             "id": "typesafe-ai/jev",
@@ -1061,8 +1061,8 @@ async def get_models(
             "systemRole": "system1",
             "isPlatformManaged": True,
             "isDefault": False,
-            "badge": "⚡ System 1 Highway (<50ms)",
-            "description": "Sub-50ms deterministic action routing & semantic similarity scoring.",
+            "badge": "Fast routing",
+            "description": "Low-latency routing and semantic matching.",
         },
         {
             "id": "openai/gpt-oss-120b",
@@ -1076,8 +1076,8 @@ async def get_models(
             "systemRole": "system2",
             "isPlatformManaged": True,
             "isDefault": False,
-            "badge": "🟢 Platform Active",
-            "description": "Ultra-low-latency LPU inference for high-speed agentic execution.",
+            "badge": "Platform ready",
+            "description": "Fast inference for responsive agent runs.",
         },
         {
             "id": "gemini-3.5-flash",
@@ -1091,8 +1091,8 @@ async def get_models(
             "systemRole": "system2",
             "isPlatformManaged": True,
             "isDefault": False,
-            "badge": "🟢 Platform Active",
-            "description": "1M token long-context processing for large document corpora.",
+            "badge": "Platform ready",
+            "description": "Long-context processing for large document sets.",
         },
         {
             "id": "gpt-4o",
@@ -1106,8 +1106,8 @@ async def get_models(
             "systemRole": "byok",
             "isPlatformManaged": has_system_openai,
             "isDefault": False,
-            "badge": "🟢 Active (BYOK)" if has_user_openai else ("🟢 Platform Active" if has_system_openai else "🔑 BYOK Required"),
-            "description": "Requires your OpenAI API Key. Configure in Workspace Settings > BYOK." if not (has_system_openai or has_user_openai) else "Advanced multi-modal reasoning and code generation.",
+            "badge": "Active (BYOK)" if has_user_openai else ("Platform ready" if has_system_openai else "BYOK required"),
+            "description": "Requires your OpenAI API key. Add it in Workspace Settings." if not (has_system_openai or has_user_openai) else "Advanced reasoning and code generation.",
         },
         {
             "id": "claude-3-5-sonnet-20241022",
@@ -1121,8 +1121,8 @@ async def get_models(
             "systemRole": "byok",
             "isPlatformManaged": has_system_anthropic,
             "isDefault": False,
-            "badge": "🟢 Active (BYOK)" if has_user_anthropic else ("🟢 Platform Active" if has_system_anthropic else "🔑 BYOK Required"),
-            "description": "Requires your Anthropic API Key. Configure in Workspace Settings > BYOK." if not (has_system_anthropic or has_user_anthropic) else "High-fidelity strategic writing and complex reasoning.",
+            "badge": "Active (BYOK)" if has_user_anthropic else ("Platform ready" if has_system_anthropic else "BYOK required"),
+            "description": "Requires your Anthropic API key. Add it in Workspace Settings." if not (has_system_anthropic or has_user_anthropic) else "Strong writing and multi-step reasoning.",
         },
     ]
 
@@ -1133,8 +1133,8 @@ async def get_models(
 
     return {
         "active_default": "gemma4:31b",
-        "default_model": "gpt-4o-mini",
-        "defaultModel": "gpt-4o-mini",
+        "default_model": "gemma4:31b",
+        "defaultModel": "gemma4:31b",
         "models": models,
         "total": len(models),
         "platform_managed_count": sum(1 for m in models if m["isPlatformManaged"]),

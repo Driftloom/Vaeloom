@@ -20,12 +20,11 @@ describe('ChatComposer Rich Capabilities', () => {
         attachment={null}
         onAttachment={jest.fn()}
         maxLength={10000}
-        showQuickPills={false}
       />,
     );
 
     expect(screen.queryByLabelText(/Voice Input/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/~3 tok · 11\/10000/i)).toBeInTheDocument();
+    expect(screen.getByText('11/10000')).toBeInTheDocument();
     expect(screen.queryByText(/Tailor Resume/i)).not.toBeInTheDocument();
   });
 

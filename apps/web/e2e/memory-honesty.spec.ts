@@ -58,7 +58,7 @@ test.describe('memory honesty', () => {
     await page.getByRole('button', { name: /memory vault drawer/i }).click();
     await requestPromise;
 
-    const dialog = page.getByRole('dialog', { name: /obsidian memory vault/i });
+    const dialog = page.getByRole('dialog', { name: /^memory vault$/i });
     await expect(dialog, 'the memory drawer never opened').toBeVisible({ timeout: 30_000 });
 
     // The drawer rendered the mocked bare-array row.

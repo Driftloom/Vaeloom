@@ -265,8 +265,12 @@ function parseProposals(raw: unknown): Proposal[] {
     const q = p as StreamEventData;
     const title = str(q.title) ?? str(q.action);
     if (!title) continue;
+    const pType = str(q['proposal_type']) ?? str(q['proposalType']);
     const approvalId = str(q.approval_id) ?? str(q.approvalId);
     const requiresApproval = q.requires_approval === true || q.requiresApproval === true;
+    // Informational action_chip items already surface via action_chips; do not
+    // render them as disabled "Expired" Approve/Reject cards.
+    if (pType === 'action_chip' && !requiresApproval && !approvalId) continue;
     out.push({
       title,
       detail: str(q.detail) ?? str(q.description),

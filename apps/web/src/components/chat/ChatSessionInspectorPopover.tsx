@@ -8,40 +8,42 @@ export interface ChatSessionInspectorPopoverProps {
   totalTokens?: number;
   maxTokens?: number;
   modelId: string;
+  modelName?: string;
   durableMode: boolean;
   onDurableModeChange: (v: boolean) => void;
   durableUnavailable?: boolean;
   onCompact?: () => void;
   isCompacting?: boolean;
   onToggleMemoryDrawer?: () => void;
-  agentCount: number | null;
+  placement?: 'up' | 'down';
 }
 
-function formatTokens(count: number): string {
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M`;
-  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}k`;
-  return String(count);
-}
+const RING_RADIUS = 6;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 export function ChatSessionInspectorPopover({
   totalTokens = 0,
   maxTokens = 32768,
   modelId,
+  modelName,
   durableMode,
   onDurableModeChange,
   durableUnavailable = false,
   onCompact,
   isCompacting = false,
   onToggleMemoryDrawer,
-  agentCount,
+  placement = 'up',
 }: ChatSessionInspectorPopoverProps): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const safeMax = Math.max(1, maxTokens);
   const pct = Math.min(100, Math.max(0, Math.round((totalTokens / safeMax) * 100)));
+  const strokeOffset = RING_CIRCUMFERENCE * (1 - pct / 100);
+  const ringStrokeClass =
+    pct >= 75 ? 'text-error' : pct >= 60 ? 'text-warning' : 'text-text-secondary';
 
-  // Close on outside click
   useEffect(() => {
     if (!open) return;
     const handleClick = (e: MouseEvent) => {
@@ -50,7 +52,10 @@ export function ChatSessionInspectorPopover({
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener('mousedown', handleClick);
     document.addEventListener('keydown', handleKey);
@@ -60,64 +65,77 @@ export function ChatSessionInspectorPopover({
     };
   }, [open]);
 
+  const panelPosition =
+    placement === 'up'
+      ? 'sm:bottom-full sm:mb-2 sm:top-auto'
+      : 'sm:top-full sm:mt-2 sm:bottom-auto';
+
   return (
     <div className="relative inline-flex items-center" ref={popoverRef}>
       <button
+        ref={triggerRef}
         type="button"
         aria-label="Session Controls"
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((prev) => !prev)}
-        className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors shrink-0 ${
+        className={`inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-xs transition-colors motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
           open
             ? 'border-border-strong bg-surface-200 text-text'
-            : 'border-border bg-surface-100 hover:bg-surface-hover text-text-secondary hover:text-text'
+            : 'border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-text'
         }`}
-        title="Session controls, context window usage, and execution settings"
+        title={`Context window ${pct}% used (${totalTokens.toLocaleString()} / ${safeMax.toLocaleString()} tokens)`}
       >
-        <span className="flex items-center gap-1 font-mono text-[11px] whitespace-nowrap">
-          <span className="font-medium text-text">{formatTokens(totalTokens)}</span>
-          <span className="hidden sm:inline text-text-dim">/{formatTokens(safeMax)}</span>
-        </span>
-        <span className="hidden md:inline text-[11px] text-text-muted tabular-nums">({pct}%)</span>
-        <svg
-          className={`w-3 h-3 text-text-dim transition-transform duration-200 shrink-0 ${open ? 'rotate-180' : ''}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          aria-hidden="true"
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        <svg className="h-4 w-4 -rotate-90 shrink-0" viewBox="0 0 16 16" aria-hidden="true">
+          <circle
+            cx="8"
+            cy="8"
+            r={RING_RADIUS}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="text-border-strong"
+          />
+          <circle
+            cx="8"
+            cy="8"
+            r={RING_RADIUS}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeDasharray={RING_CIRCUMFERENCE}
+            strokeDashoffset={strokeOffset}
+            strokeLinecap="round"
+            className={ringStrokeClass}
+          />
         </svg>
+        <span className="hidden text-xs tabular-nums sm:inline">{pct}%</span>
       </button>
 
       {open && (
         <div
           role="dialog"
           aria-label="Session and Context Controls"
-          className="absolute right-0 top-full mt-2 z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-surface-elevated p-4 shadow-elevated"
+          className={`fixed left-3 right-3 bottom-24 z-50 max-h-[65vh] overflow-y-auto sm:absolute sm:left-auto sm:right-0 sm:max-h-[70vh] ${panelPosition} sm:w-80 rounded-xl border border-border bg-surface-elevated p-4 shadow-elevated`}
         >
-          <div className="flex items-center justify-between border-b border-border-subtle pb-2.5 mb-3">
-            <div>
-              <h3 className="text-xs font-semibold text-text">Session controls</h3>
-              <p className="text-xs text-text-muted mt-0.5">
-                Model: <span className="font-mono text-text">{modelId}</span>
-              </p>
+          <div className="mb-3 flex items-center justify-between border-b border-border-subtle pb-2.5">
+            <div className="min-w-0">
+              <h3 className="text-xs font-semibold text-text">Context &amp; session</h3>
+              <p className="mt-0.5 truncate text-xs text-text-muted">{modelName || modelId}</p>
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded p-1 text-text-dim hover:text-text hover:bg-surface-hover transition-colors"
+              className="rounded p-1 text-text-dim transition-colors hover:bg-surface-hover hover:text-text"
               aria-label="Close session controls"
             >
               <XIcon size={14} aria-hidden="true" />
             </button>
           </div>
 
-          {/* Context Window Gauge */}
-          <div className="space-y-2 mb-4">
+          <div className="mb-4 space-y-2">
             <span className="text-xs font-medium text-text-muted">Context window</span>
-            <div className="p-2 rounded-lg bg-surface-100 border border-border-subtle">
+            <div className="rounded-lg border border-border-subtle bg-surface-100 p-2">
               <ContextWindowGauge
                 totalTokens={totalTokens}
                 maxTokens={safeMax}
@@ -128,12 +146,11 @@ export function ChatSessionInspectorPopover({
             </div>
           </div>
 
-          {/* Operational Settings */}
-          <div className="space-y-3 pt-1 border-t border-border-subtle">
+          <div className="space-y-3 border-t border-border-subtle pt-2">
             <label
               className={`flex items-center justify-between rounded-lg p-2 transition-colors ${
                 durableUnavailable
-                  ? 'opacity-60 cursor-not-allowed'
+                  ? 'cursor-not-allowed opacity-60'
                   : 'cursor-pointer hover:bg-surface-hover'
               }`}
             >
@@ -162,7 +179,7 @@ export function ChatSessionInspectorPopover({
                   onToggleMemoryDrawer();
                   setOpen(false);
                 }}
-                className="w-full flex items-center justify-between p-2 rounded-lg bg-surface-100 hover:bg-surface-hover text-left border border-border transition-colors"
+                className="flex w-full items-center justify-between rounded-lg border border-border bg-surface-100 p-2 text-left transition-colors hover:bg-surface-hover"
               >
                 <div className="flex items-center gap-2">
                   <DatabaseIcon size={14} className="text-domain-memory" aria-hidden="true" />
@@ -171,13 +188,6 @@ export function ChatSessionInspectorPopover({
                 <ChevronRightIcon size={14} className="text-text-dim" aria-hidden="true" />
               </button>
             )}
-
-            <div className="flex items-center justify-between px-2 pt-2 text-xs text-text-muted border-t border-border-subtle">
-              <span>Active agents</span>
-              <span className="font-mono text-text">
-                {agentCount === null ? 'Loading…' : `${agentCount} ready`}
-              </span>
-            </div>
           </div>
         </div>
       )}

@@ -24,9 +24,15 @@ class TestChatMultiAgent:
         # The endpoint names the served default explicitly, and exactly one
         # model in the matrix is flagged as the default. The two must agree.
         assert data["active_default"] == "gemma4:31b"
+        assert data["default_model"] == data["active_default"]
+        assert data["defaultModel"] == data["active_default"]
         defaults = [m for m in data["models"] if m["isDefault"]]
         assert len(defaults) == 1
         assert defaults[0]["id"] == data["active_default"]
+        for m in data["models"]:
+            for field in ("badge", "description"):
+                val = m.get(field) or ""
+                assert not any(ord(ch) > 0x2000 for ch in val), f"non-ASCII icon in {m['id']}.{field}: {val!r}"
 
         first_model = data["models"][0]
         assert "id" in first_model

@@ -3,11 +3,7 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 import { ChatModelSelector, type ChatModelSelectorProps } from '../ChatModelSelector';
-import {
-  ChatAgentSquadSelector,
-  type ChatAgentSquadSelectorProps,
-  SPECIALIST_AGENTS,
-} from '../ChatAgentSquadSelector';
+import { ChatStylePopover } from '../ChatStylePopover';
 import {
   ParallelAgentStreamCard,
   type ParallelAgentStreamCardProps,
@@ -18,14 +14,6 @@ import {
   type MemoryDrawerPayload,
   type MemoryItem,
 } from '../ChatMemoryDrawer';
-import {
-  ChatSubpagesNav,
-  AgentSquadsView,
-  ModelMatrixView,
-  type ChatSubpagesNavProps,
-  type AgentSquadsViewProps,
-  type ModelMatrixViewProps,
-} from '../ChatSubpages';
 import type { ModelOption, ParallelAgentOutput } from '../types';
 
 // Mock react-markdown and remark-gfm
@@ -116,8 +104,6 @@ describe('Chat Enterprise UI Components', () => {
       onSelectModel: jest.fn(),
       availableModels: SAMPLE_MODELS,
       isLoading: false,
-      temperature: 0.7,
-      onTemperatureChange: jest.fn(),
     };
 
     it('renders active model details without noisy temperature suffix on the trigger', () => {
@@ -195,27 +181,6 @@ describe('Chat Enterprise UI Components', () => {
       expect(screen.queryByTestId('chat-model-selector-popover')).not.toBeInTheDocument();
     });
 
-    it('handles temperature changes through slider and presets', () => {
-      const onTemperatureChange = jest.fn();
-      render(<ChatModelSelector {...defaultProps} onTemperatureChange={onTemperatureChange} />);
-
-      fireEvent.click(screen.getByTestId('chat-model-selector-trigger'));
-
-      const slider = screen.getByLabelText('Temperature slider');
-      fireEvent.change(slider, { target: { value: '0.45' } });
-      expect(onTemperatureChange).toHaveBeenCalledWith(0.45);
-
-      // Preset buttons
-      fireEvent.click(screen.getByRole('button', { name: 'Precise (0.2)' }));
-      expect(onTemperatureChange).toHaveBeenCalledWith(0.2);
-
-      fireEvent.click(screen.getByRole('button', { name: 'Balanced (0.7)' }));
-      expect(onTemperatureChange).toHaveBeenCalledWith(0.7);
-
-      fireEvent.click(screen.getByRole('button', { name: 'Creative (0.9)' }));
-      expect(onTemperatureChange).toHaveBeenCalledWith(0.9);
-    });
-
     it('closes popover on outside mousedown click', () => {
       render(
         <div>
@@ -233,80 +198,48 @@ describe('Chat Enterprise UI Components', () => {
   });
 
   // =========================================================================
-  // 2. ChatAgentSquadSelector
+  // 2. ChatStylePopover (temperature / response style)
   // =========================================================================
-  describe('ChatAgentSquadSelector', () => {
-    const defaultProps: ChatAgentSquadSelectorProps = {
-      selectedSquad: ['resume'],
-      onToggleAgent: jest.fn(),
-      onSelectSquad: jest.fn(),
-    };
+  describe('ChatStylePopover', () => {
+    it('opens upward dialog, applies style presets and slider changes, and restores focus on Escape', () => {
+      const onTemperatureChange = jest.fn();
+      render(<ChatStylePopover temperature={0.7} onTemperatureChange={onTemperatureChange} />);
 
-    it('renders specialist agent squad header, descriptions, and all 5 specialist agents', () => {
-      render(<ChatAgentSquadSelector {...defaultProps} />);
+      const trigger = screen.getByTestId('chat-style-popover-trigger');
+      expect(trigger).toHaveAttribute('aria-label', 'Response style: Balanced');
+      fireEvent.click(trigger);
 
-      expect(screen.getByText(/specialist agent squad/i)).toBeInTheDocument();
+      expect(screen.getByTestId('chat-style-popover')).toBeInTheDocument();
+      const slider = screen.getByLabelText('Temperature slider');
+      fireEvent.change(slider, { target: { value: '0.45' } });
+      expect(onTemperatureChange).toHaveBeenCalledWith(0.45);
 
-      SPECIALIST_AGENTS.forEach((agent) => {
-        expect(screen.getByText(agent.name)).toBeInTheDocument();
-        expect(screen.getByTestId(`squad-agent-toggle-${agent.id}`)).toBeInTheDocument();
-      });
+      fireEvent.click(screen.getByRole('button', { name: /Precise/i }));
+      expect(onTemperatureChange).toHaveBeenCalledWith(0.2);
+
+      fireEvent.click(screen.getByRole('button', { name: /Creative/i }));
+      expect(onTemperatureChange).toHaveBeenCalledWith(0.9);
+
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByTestId('chat-style-popover')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
     });
 
-    it('displays parallel execution badge only when more than one agent is selected', () => {
-      const { rerender } = render(
-        <ChatAgentSquadSelector {...defaultProps} selectedSquad={['resume']} />,
+    it('closes on outside mousedown click', () => {
+      render(
+        <div>
+          <div data-testid="outside-style">Outside</div>
+          <ChatStylePopover temperature={0.2} onTemperatureChange={jest.fn()} />
+        </div>,
       );
-      expect(screen.queryByText(/parallel mode/i)).not.toBeInTheDocument();
 
-      rerender(<ChatAgentSquadSelector {...defaultProps} selectedSquad={['resume', 'ats']} />);
-      expect(screen.getByText(/Parallel \(2\)/i)).toBeInTheDocument();
+      const trigger = screen.getByTestId('chat-style-popover-trigger');
+      expect(trigger).toHaveAttribute('aria-label', 'Response style: Precise');
+      fireEvent.click(trigger);
+      expect(screen.getByTestId('chat-style-popover')).toBeInTheDocument();
 
-      rerender(
-        <ChatAgentSquadSelector
-          {...defaultProps}
-          selectedSquad={['resume', 'ats', 'job_search']}
-        />,
-      );
-      expect(screen.getByText(/Parallel \(3\)/i)).toBeInTheDocument();
-    });
-
-    it('triggers onToggleAgent when clicking individual agent cards', () => {
-      const onToggleAgent = jest.fn();
-      render(<ChatAgentSquadSelector {...defaultProps} onToggleAgent={onToggleAgent} />);
-
-      const atsButton = screen.getByTestId('squad-agent-toggle-ats');
-      fireEvent.click(atsButton);
-
-      expect(onToggleAgent).toHaveBeenCalledTimes(1);
-      expect(onToggleAgent).toHaveBeenCalledWith('ats');
-    });
-
-    it('activates preset squads when clicking preset buttons', () => {
-      const onSelectSquad = jest.fn();
-      render(<ChatAgentSquadSelector {...defaultProps} onSelectSquad={onSelectSquad} />);
-
-      // Preset: ATS & Resume Duo
-      fireEvent.click(screen.getByRole('button', { name: 'ATS & Resume Duo' }));
-      expect(onSelectSquad).toHaveBeenCalledWith(['ats', 'resume']);
-
-      // Preset: Job Hunt Blitz
-      fireEvent.click(screen.getByRole('button', { name: 'Job Hunt Blitz' }));
-      expect(onSelectSquad).toHaveBeenCalledWith(['job_search', 'career', 'application']);
-
-      // Preset: Campaign Squad
-      fireEvent.click(screen.getByRole('button', { name: 'Campaign Squad' }));
-      expect(onSelectSquad).toHaveBeenCalledWith([
-        'planning',
-        'job_search',
-        'resume',
-        'ats',
-        'slack',
-      ]);
-
-      // Preset: Single agent (Auto)
-      fireEvent.click(screen.getByRole('button', { name: 'Single agent (Auto)' }));
-      expect(onSelectSquad).toHaveBeenCalledWith([]);
+      fireEvent.mouseDown(screen.getByTestId('outside-style'));
+      expect(screen.queryByTestId('chat-style-popover')).not.toBeInTheDocument();
     });
   });
 
@@ -486,7 +419,7 @@ describe('Chat Enterprise UI Components', () => {
       expect(screen.getByTestId('memory-item-mem-2')).toBeInTheDocument();
     });
 
-    it('injects context and closes drawer when "+ Inject Context" is clicked', () => {
+    it('injects context and closes drawer when "Add to chat" is clicked', () => {
       const onRecallContext = jest.fn();
       const onClose = jest.fn();
       mockSwrData = { memories: mockMemories };
@@ -500,7 +433,7 @@ describe('Chat Enterprise UI Components', () => {
         />,
       );
 
-      const injectButtons = screen.getAllByRole('button', { name: /\+ Add to chat/i });
+      const injectButtons = screen.getAllByRole('button', { name: /^Add to chat$/i });
       fireEvent.click(injectButtons[0]);
 
       expect(onRecallContext).toHaveBeenCalledTimes(1);
@@ -512,81 +445,7 @@ describe('Chat Enterprise UI Components', () => {
   });
 
   // =========================================================================
-  // 5. ChatSubpages (ChatSubpagesNav, AgentSquadsView, ModelMatrixView)
-  // =========================================================================
-  describe('ChatSubpages Navigation and Views', () => {
-    it('renders subpage navigation tabs and fires onTabChange', () => {
-      const onTabChange = jest.fn();
-      render(<ChatSubpagesNav activeTab="stream" onTabChange={onTabChange} />);
-
-      const tabs = screen.getAllByRole('tab');
-      expect(tabs).toHaveLength(4);
-
-      expect(screen.getByTestId('subpage-tab-stream')).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByTestId('subpage-tab-squads')).toHaveAttribute('aria-selected', 'false');
-
-      fireEvent.click(screen.getByTestId('subpage-tab-squads'));
-      expect(onTabChange).toHaveBeenCalledWith('squads');
-
-      fireEvent.click(screen.getByTestId('subpage-tab-models'));
-      expect(onTabChange).toHaveBeenCalledWith('models');
-
-      fireEvent.click(screen.getByTestId('subpage-tab-memory'));
-      expect(onTabChange).toHaveBeenCalledWith('memory');
-    });
-
-    it('renders AgentSquadsView with toggle buttons and squad status', () => {
-      const onToggleAgent = jest.fn();
-      render(
-        <AgentSquadsView
-          selectedSquad={['resume']}
-          onToggleAgent={onToggleAgent}
-          onSelectSquad={jest.fn()}
-        />,
-      );
-
-      expect(screen.getByText('Specialist agent squads')).toBeInTheDocument();
-      expect(screen.getByText('Active in squad')).toBeInTheDocument();
-
-      const removeBtn = screen.getByRole('button', { name: 'Remove' });
-      fireEvent.click(removeBtn);
-      expect(onToggleAgent).toHaveBeenCalledWith('resume');
-
-      const addBtn = screen.getAllByRole('button', { name: 'Add to squad' })[0];
-      fireEvent.click(addBtn);
-      expect(onToggleAgent).toHaveBeenCalled();
-    });
-
-    it('renders ModelMatrixView with pricing, tiers, and model selection', () => {
-      const onSelectModel = jest.fn();
-      render(
-        <ModelMatrixView
-          availableModels={SAMPLE_MODELS}
-          selectedModel="gpt-4o"
-          onSelectModel={onSelectModel}
-          temperature={0.7}
-          onTemperatureChange={jest.fn()}
-        />,
-      );
-
-      expect(screen.getByText('Models')).toBeInTheDocument();
-      expect(screen.getByText('GPT-4o')).toBeInTheDocument();
-      expect(screen.getByText('Claude 3.5 Sonnet')).toBeInTheDocument();
-      expect(screen.getByText('Gemini 1.5 Pro')).toBeInTheDocument();
-
-      // Selected model shows "Default model" and "Selected"
-      expect(screen.getByText('Default model')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Selected' })).toBeInTheDocument();
-
-      // Select Claude
-      const selectClaudeBtn = screen.getAllByRole('button', { name: 'Select' })[0];
-      fireEvent.click(selectClaudeBtn);
-      expect(onSelectModel).toHaveBeenCalled();
-    });
-  });
-
-  // =========================================================================
-  // 6. Negative Controls & Boundary Invariants (Honesty Mandate)
+  // 5. Negative Controls & Boundary Invariants (Honesty Mandate)
   // =========================================================================
   describe('Negative Controls & Boundary Invariants', () => {
     it('ChatModelSelector gracefully falls back when availableModels list is empty', () => {
@@ -595,8 +454,6 @@ describe('Chat Enterprise UI Components', () => {
           selectedModel="custom-llm"
           onSelectModel={jest.fn()}
           availableModels={[]}
-          temperature={0.5}
-          onTemperatureChange={jest.fn()}
         />,
       );
 
@@ -617,8 +474,6 @@ describe('Chat Enterprise UI Components', () => {
           selectedModel="minimal-model"
           onSelectModel={jest.fn()}
           availableModels={[minimalModel]}
-          temperature={0.7}
-          onTemperatureChange={jest.fn()}
         />,
       );
 

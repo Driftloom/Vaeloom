@@ -2,15 +2,11 @@
 
 import React from 'react';
 import type { LoadState } from './chat-api';
-import type { SlashCommand } from './types';
 
 export interface ChatEmptyStateProps {
-  commands: SlashCommand[];
   commandsState: LoadState;
   commandsError?: string;
-  onPickCommand: (trigger: string, agent: string) => void;
   onSend: (text: string) => void;
-  activeAgent?: string;
 }
 
 const STARTERS = [

@@ -12,10 +12,7 @@ import {
 } from '@vaeloom/ui-kit';
 import { useSafeRouter } from '@/hooks/useSafeRouter';
 import type { SkillRow } from './SkillCard';
-import {
-  SPECIALIST_AGENTS,
-  type SpecialistAgentDef,
-} from '@/components/chat/ChatAgentSquadSelector';
+import { SPECIALIST_AGENTS, type SpecialistAgentDef } from '@/components/chat/squad-presets';
 
 interface SkillIntegrationBarProps {
   row: SkillRow;
