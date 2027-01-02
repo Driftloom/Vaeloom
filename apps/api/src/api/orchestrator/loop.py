@@ -445,6 +445,7 @@ class AgentRequest:
         temperature: float | None = 0.7,
         pinned_skill: str | None = None,
         reasoning_effort: str | None = None,
+        provider: str | None = None,
     ):
         self.agent = agent
         self.id = request_id
@@ -467,6 +468,7 @@ class AgentRequest:
         # the user did not pin a skill.
         self.pinned_skill = pinned_skill
         self.reasoning_effort = reasoning_effort
+        self.provider = provider
 
     def _derive_agent_name(self) -> str:
         name = type(self.agent).__name__
@@ -1280,6 +1282,8 @@ async def _try_react_loop(
     pinned_skill: str | None = None,
     temperature: float | None = None,
     reasoning_effort: str | None = None,
+    model: str | None = None,
+    provider: str | None = None,
 ) -> dict[str, Any] | None:
     """Attempt dynamic LLM-driven tool calling with AgentCard prompt and schema contracts.
 
@@ -1350,8 +1354,8 @@ async def _try_react_loop(
     # still build honest terminal cards.
     prompt_manifest: dict[str, Any] = {"compiler": "prompt_compiler/v1", "compiled": False}
     try:
-        _rec.model_name = getattr(settings, "llm_model", "")
-        _rec.model_provider = getattr(settings, "llm_provider", "")
+        _rec.model_name = model or getattr(settings, "llm_model", "")
+        _rec.model_provider = provider or getattr(settings, "llm_provider", "")
     except Exception:
         pass
 
@@ -1732,6 +1736,7 @@ async def _try_react_loop(
             # was a no-op. `_rec.model_name` already falls back to
             # settings.llm_model (see _rec setup above).
             _req_model = _rec.model_name or getattr(settings, "llm_model", None)
+            _req_provider = provider or None
             _req_temp = temperature if temperature is not None else (getattr(settings, "llm_temperature", 0.7) or 0.7)
             _req_effort = reasoning_effort
             try:
@@ -1739,6 +1744,7 @@ async def _try_react_loop(
                     messages=messages, tools=tool_schemas,
                     model=_req_model,
                     temperature=_req_temp,
+                    provider_override=_req_provider,
                     user_id=user_id, workspace_id=workspace_id, db=db,
                     correlation_id=corr,
                     reasoning_effort=_req_effort,
@@ -1773,6 +1779,7 @@ async def _try_react_loop(
                             messages=messages, tools=tool_schemas,
                             model=_req_model,
                             temperature=_req_temp,
+                            provider_override=_req_provider,
                             user_id=user_id, workspace_id=workspace_id, db=db,
                             correlation_id=corr,
                             reasoning_effort=_req_effort,
@@ -2691,6 +2698,8 @@ async def _act_phase_inner(plan: dict[str, Any], request: AgentRequest, on_token
                 pinned_skill=getattr(request, "pinned_skill", None),
                 temperature=getattr(request, "temperature", None),
                 reasoning_effort=getattr(request, "reasoning_effort", None),
+                model=getattr(request, "model", None),
+                provider=getattr(request, "provider", None),
             )
             if react_result is not None:
                 logger.info(f"ACT: ReAct loop succeeded for {agent_name}")

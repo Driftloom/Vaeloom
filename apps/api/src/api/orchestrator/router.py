@@ -111,7 +111,8 @@ class UserRequest:
     def __init__(self, request_id: str, message: str, workspace_id: str, preferred_agent: str | None = None,
                  user_id: str | None = None, tenant_id: str | None = None, correlation_id: str | None = None,
                  model: str | None = None, temperature: float | None = 0.7, agent_names: list[str] | None = None,
-                 pinned_skill: str | None = None, reasoning_effort: str | None = None):
+                 pinned_skill: str | None = None, reasoning_effort: str | None = None,
+                 provider: str | None = None):
         self.id = request_id
         self.message = message
         self.workspace_id = workspace_id
@@ -129,6 +130,7 @@ class UserRequest:
         # and consumed by the ReAct skill seam; None when nothing was pinned.
         self.pinned_skill = pinned_skill
         self.reasoning_effort = reasoning_effort
+        self.provider = provider
 
 
 # ── Muse §7 capability-aware selection ─────────────────────────────
@@ -865,8 +867,10 @@ async def handle(request: UserRequest) -> dict[str, Any]:
         tenant_id=request.tenant_id,
         correlation_id=getattr(request, "correlation_id", None) or request.id,
         model=getattr(request, "model", None),
+        provider=getattr(request, "provider", None),
         temperature=getattr(request, "temperature", 0.7) or 0.7,
         pinned_skill=getattr(request, "pinned_skill", None),
+        reasoning_effort=getattr(request, "reasoning_effort", None),
     )
     loop_start = time.monotonic()
     # P1c: OTel span per orchestrator dispatch

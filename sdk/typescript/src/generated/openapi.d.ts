@@ -7819,6 +7819,8 @@ export interface components {
             agentNames?: string[] | null;
             /** Model */
             model?: string | null;
+            /** Provider */
+            provider?: string | null;
             /**
              * Temperature
              * @default 0.7

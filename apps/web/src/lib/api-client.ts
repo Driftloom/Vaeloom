@@ -691,6 +691,7 @@ export interface ChatMessage {
   agentName?: string;
   agentNames?: string[];
   model?: string;
+  provider?: string;
   temperature?: number;
   reasoningEffort?: string;
   maxTokens?: number;

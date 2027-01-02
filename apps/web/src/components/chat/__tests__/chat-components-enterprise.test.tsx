@@ -172,7 +172,7 @@ describe('Chat Enterprise UI Components', () => {
       fireEvent.click(optionClaude);
 
       expect(onSelectModel).toHaveBeenCalledTimes(1);
-      expect(onSelectModel).toHaveBeenCalledWith('claude-3-5-sonnet-20241022');
+      expect(onSelectModel).toHaveBeenCalledWith('claude-3-5-sonnet-20241022', 'anthropic');
       expect(screen.queryByTestId('chat-model-selector-popover')).not.toBeInTheDocument();
     });
 

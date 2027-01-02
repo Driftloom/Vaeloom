@@ -51,7 +51,8 @@ export interface ChatComposerProps {
   defaultSquadOpen?: boolean;
   catalog?: CatalogAgent[];
   selectedModel?: string;
-  onSelectModel?: (modelId: string) => void;
+  selectedProvider?: string;
+  onSelectModel?: (modelId: string, provider?: string) => void;
   availableModels?: ModelOption[];
   providers?: ProviderConnectionInfo[];
   modelsLoading?: boolean;
@@ -138,6 +139,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
     defaultSquadOpen = false,
     catalog,
     selectedModel,
+    selectedProvider,
     onSelectModel,
     availableModels,
     providers,
@@ -410,8 +412,11 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
   }, [mentionTargets, selectedAgent]);
 
   const activeModelOption = useMemo(
-    () => availableModels?.find((m) => m.id === selectedModel),
-    [availableModels, selectedModel],
+    () =>
+      availableModels?.find(
+        (m) => m.id === selectedModel && (!selectedProvider || m.provider === selectedProvider),
+      ) ?? availableModels?.find((m) => m.id === selectedModel),
+    [availableModels, selectedModel, selectedProvider],
   );
   const isAutoAgent = !selectedAgent || selectedAgent === 'auto';
 
@@ -753,6 +758,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
               {onSelectModel && availableModels && (
                 <ChatModelSelector
                   selectedModel={selectedModel ?? ''}
+                  selectedProvider={selectedProvider}
                   onSelectModel={onSelectModel}
                   availableModels={availableModels}
                   providers={providers}

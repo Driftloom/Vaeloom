@@ -296,7 +296,8 @@ export interface ChatStore {
   clearThread: (id: string) => void;
   copyMessage: (messageId: string) => Promise<void>;
   selectedModel: string;
-  setSelectedModel: (v: string) => void;
+  selectedProvider: string;
+  setSelectedModel: (v: string, provider?: string) => void;
   availableModels: ModelOption[];
   providers: ProviderConnectionInfo[];
   modelsLoading: boolean;
@@ -343,6 +344,7 @@ export function useChatStore(workspaceId: string): ChatStore {
   const [localOnlyNotice, setLocalOnlyNotice] = useState<string | null>(null);
 
   const [selectedModel, setSelectedModelState] = useState<string>('');
+  const [selectedProvider, setSelectedProviderState] = useState<string>('');
   const [selectedSquad, setSelectedSquadState] = useState<string[]>([]);
   const [temperature, setTemperatureState] = useState<number>(0.7);
   const [reasoningEffort, setReasoningEffortState] = useState<ReasoningEffort>('auto');
@@ -356,6 +358,8 @@ export function useChatStore(workspaceId: string): ChatStore {
 
   const selectedModelRef = useRef(selectedModel);
   selectedModelRef.current = selectedModel;
+  const selectedProviderRef = useRef(selectedProvider);
+  selectedProviderRef.current = selectedProvider;
   const selectedSquadRef = useRef(selectedSquad);
   selectedSquadRef.current = selectedSquad;
   const temperatureRef = useRef(temperature);
@@ -366,6 +370,7 @@ export function useChatStore(workspaceId: string): ChatStore {
   const persistPrefs = useCallback(
     (next: {
       model: string;
+      provider?: string;
       temperature: number;
       squad: string[];
       reasoningEffort: ReasoningEffort;
@@ -383,11 +388,15 @@ export function useChatStore(workspaceId: string): ChatStore {
   );
 
   const setSelectedModel = useCallback(
-    (model: string) => {
+    (model: string, provider?: string) => {
       selectedModelRef.current = model;
       setSelectedModelState(model);
+      const nextProvider = provider ?? '';
+      selectedProviderRef.current = nextProvider;
+      setSelectedProviderState(nextProvider);
       persistPrefs({
         model,
+        ...(nextProvider ? { provider: nextProvider } : {}),
         temperature: temperatureRef.current,
         squad: selectedSquadRef.current,
         reasoningEffort: reasoningEffortRef.current,
@@ -402,6 +411,7 @@ export function useChatStore(workspaceId: string): ChatStore {
       setTemperatureState(temp);
       persistPrefs({
         model: selectedModelRef.current,
+        ...(selectedProviderRef.current ? { provider: selectedProviderRef.current } : {}),
         temperature: temp,
         squad: selectedSquadRef.current,
         reasoningEffort: reasoningEffortRef.current,
@@ -416,6 +426,7 @@ export function useChatStore(workspaceId: string): ChatStore {
       setReasoningEffortState(effort);
       persistPrefs({
         model: selectedModelRef.current,
+        ...(selectedProviderRef.current ? { provider: selectedProviderRef.current } : {}),
         temperature: temperatureRef.current,
         squad: selectedSquadRef.current,
         reasoningEffort: effort,
@@ -430,6 +441,7 @@ export function useChatStore(workspaceId: string): ChatStore {
       setSelectedSquadState(squad);
       persistPrefs({
         model: selectedModelRef.current,
+        ...(selectedProviderRef.current ? { provider: selectedProviderRef.current } : {}),
         temperature: temperatureRef.current,
         squad,
         reasoningEffort: reasoningEffortRef.current,
@@ -446,6 +458,7 @@ export function useChatStore(workspaceId: string): ChatStore {
       if (!raw) return;
       const parsed = JSON.parse(raw) as {
         model?: unknown;
+        provider?: unknown;
         temperature?: unknown;
         squad?: unknown;
         reasoningEffort?: unknown;
@@ -453,6 +466,10 @@ export function useChatStore(workspaceId: string): ChatStore {
       if (typeof parsed.model === 'string' && parsed.model.trim()) {
         selectedModelRef.current = parsed.model;
         setSelectedModelState(parsed.model);
+      }
+      if (typeof parsed.provider === 'string' && parsed.provider.trim()) {
+        selectedProviderRef.current = parsed.provider;
+        setSelectedProviderState(parsed.provider);
       }
       if (
         typeof parsed.temperature === 'number' &&
@@ -867,18 +884,33 @@ export function useChatStore(workspaceId: string): ChatStore {
     if (nextModels.length === 0) {
       selectedModelRef.current = '';
       setSelectedModelState('');
+      selectedProviderRef.current = '';
+      setSelectedProviderState('');
       return;
     }
     const current = selectedModelRef.current;
-    if (current && nextModels.some((m) => m.id === current)) {
-      return;
+    const currentProvider = selectedProviderRef.current;
+    if (current) {
+      const exactMatch = currentProvider
+        ? nextModels.find((m) => m.id === current && m.provider === currentProvider)
+        : nextModels.find((m) => m.id === current);
+      if (exactMatch) {
+        if (!currentProvider && exactMatch.provider) {
+          selectedProviderRef.current = exactMatch.provider;
+          setSelectedProviderState(exactMatch.provider);
+        }
+        return;
+      }
     }
-    const preferred =
-      (res.defaultModel && nextModels.some((m) => m.id === res.defaultModel)
-        ? res.defaultModel
-        : nextModels[0]?.id) ?? '';
+    const preferredEntry =
+      (res.defaultModel ? nextModels.find((m) => m.id === res.defaultModel) : undefined) ??
+      nextModels[0];
+    const preferred = preferredEntry?.id ?? '';
+    const preferredProvider = preferredEntry?.provider ?? '';
     selectedModelRef.current = preferred;
     setSelectedModelState(preferred);
+    selectedProviderRef.current = preferredProvider;
+    setSelectedProviderState(preferredProvider);
   }, []);
 
   const loadModels = useCallback(
@@ -1794,6 +1826,7 @@ export function useChatStore(workspaceId: string): ChatStore {
             agentForCall,
             agentNames: isMultiAgentSquad ? selectedSquadRef.current : undefined,
             model: selectedModelRef.current,
+            provider: selectedProviderRef.current || undefined,
             temperature: temperatureRef.current,
             reasoningEffort: reasoningEffortRef.current,
             signal: controller.signal,
@@ -1981,6 +2014,7 @@ export function useChatStore(workspaceId: string): ChatStore {
     clearThread,
     copyMessage,
     selectedModel,
+    selectedProvider,
     setSelectedModel,
     availableModels,
     providers,
@@ -2024,6 +2058,7 @@ interface StreamedArgs {
   agentForCall?: string;
   agentNames?: string[];
   model?: string;
+  provider?: string;
   temperature?: number;
   reasoningEffort?: ReasoningEffort;
   signal: AbortSignal;
@@ -2039,6 +2074,7 @@ async function runStreamedTurn(args: StreamedArgs): Promise<void> {
     agentForCall,
     agentNames,
     model,
+    provider,
     temperature,
     reasoningEffort,
     signal,
@@ -2056,6 +2092,7 @@ async function runStreamedTurn(args: StreamedArgs): Promise<void> {
         agentName: agentForCall,
         agentNames,
         model,
+        ...(provider ? { provider } : {}),
         temperature,
         reasoningEffort,
       },

@@ -296,12 +296,116 @@ async def test_discovery_cache_and_invalidation(monkeypatch):
     s = _empty_settings(openai_api_key="sk-cache-test")
 
     await mds.discover_models_payload(settings=s)
-    first_count = sum(1 for u in calls if "api.openai.com" in u)
+    from urllib.parse import urlparse
+
+    first_count = sum(1 for u in calls if urlparse(u).hostname == "api.openai.com")
     assert first_count == 1
 
     await mds.discover_models_payload(settings=s)
-    assert sum(1 for u in calls if "api.openai.com" in u) == 1
+    assert sum(1 for u in calls if urlparse(u).hostname == "api.openai.com") == 1
 
     mds.invalidate_model_discovery_cache("openai")
     await mds.discover_models_payload(settings=s)
-    assert sum(1 for u in calls if "api.openai.com" in u) == 2
+    assert sum(1 for u in calls if urlparse(u).hostname == "api.openai.com") == 2
+
+
+def test_pricing_requires_explicit_zero_for_free_and_preserves_dynamic_sentinel():
+    or_dyn = mds._index_openrouter_entry({"id": "openrouter/auto", "pricing": {"prompt": "0", "completion": "-1"}})
+    assert or_dyn["is_free"] is False
+    assert or_dyn["cost_per_1k_output"] is None
+    assert or_dyn["pricing_present"] is True
+
+    # Stale cached metadata must not overwrite explicit dynamic/unknown "-1" pricing.
+    stale_meta = {
+        "openrouter:openrouter/auto": {
+            "cost_per_1k_input": 0.001,
+            "cost_per_1k_output": 0.002,
+            "pricing_known": True,
+            "is_free": False,
+        }
+    }
+    enriched = mds._enrich_model("openrouter", {"id": "openrouter/auto", **or_dyn}, stale_meta)
+    assert enriched["costPer1kInput"] is not None
+    assert enriched["costPer1kOutput"] is None
+    assert enriched["isFree"] is False
+
+    or_both_neg = mds._index_openrouter_entry({"id": "openrouter/dyn", "pricing": {"prompt": "-1", "completion": "-1"}})
+    enriched_neg = mds._enrich_model("openrouter", {"id": "openrouter/dyn", **or_both_neg}, stale_meta)
+    assert enriched_neg["pricingKnown"] is False
+    assert enriched_neg["costPer1kInput"] is None
+    assert enriched_neg["isFree"] is False
+
+    md_idx = mds._index_models_dev_payload(
+        {"p": {"models": {"m-zero-only-in": {"id": "m-zero-only-in", "cost": {"input": 0}}}}}
+    )
+    assert md_idx["p:m-zero-only-in"]["is_free"] is False
+
+
+def test_mistral_and_ollama_chat_filters():
+    assert mds._is_chat_capable("mistral", "mistral-embed", {"capabilities": {"completion_chat": False}}) is False
+    assert mds._is_chat_capable("mistral", "mistral-small-latest", {"capabilities": {"completion_chat": True}}) is True
+    assert mds._is_chat_capable("ollama", "nomic-embed-text-embedding", {}) is False
+    assert mds._is_chat_capable("ollama", "llama3.2", {}) is True
+
+
+def test_ollama_uses_provider_scoped_llm_api_key_fallback():
+    creds = mds._resolve_platform_credentials(
+        _empty_settings(llm_provider="ollama", llm_api_key="ol-scoped-key", ollama_base_url="https://ollama.com")
+    )
+    assert "ollama" in creds
+    assert creds["ollama"]["api_key"] == "ol-scoped-key"
+
+
+@pytest.mark.asyncio
+async def test_failed_metadata_refresh_retains_previous_index(monkeypatch):
+    mds._metadata_cache = None
+    mds._metadata_sources["models_dev"] = {}
+    mds._metadata_sources["openrouter"] = {}
+
+    ok_routes = {
+        "https://models.dev/api.json": _fake_resp(
+            200, {"openai": {"models": {"gpt-4o": {"id": "gpt-4o", "limit": {"context": 128000}}}}}
+        ),
+        "https://openrouter.ai/api/v1/models": _fake_resp(200, {"data": []}),
+    }
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **k: _FakeAsyncClient(ok_routes))
+    first = await mds._load_metadata_index(force=True)
+    assert "openai:gpt-4o" in first
+
+    fail_routes = {
+        "https://models.dev/api.json": _fake_resp(503, {}),
+        "https://openrouter.ai/api/v1/models": _fake_resp(503, {}),
+    }
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **k: _FakeAsyncClient(fail_routes))
+    after_fail = await mds._load_metadata_index(force=True)
+    assert "openai:gpt-4o" in after_fail
+    assert mds._metadata_cache is not None
+    assert mds._metadata_cache[1] == mds._METADATA_CACHE_TTL_ERR_S
+
+
+@pytest.mark.live_provider
+@pytest.mark.asyncio
+async def test_openrouter_only_user_provider_override_routes_to_openrouter(monkeypatch):
+    from api.services.llm_service import LLMService
+
+    svc = LLMService()
+    seen: list[tuple[str, str]] = []
+
+    async def _fake_resolve(self, provider, user_id=None, workspace_id=None, db=None, explicit_key=None):
+        seen.append(("resolve", provider))
+        return ("openrouter", "sk-or-only") if provider == "openrouter" else (provider, "")
+
+    async def _fake_openai(self, messages, model, temperature, max_tokens, api_key=None, provider="openai", **kwargs):
+        seen.append(("call", f"{provider}:{model}:{api_key}"))
+        return {"content": "ok", "model": model, "usage": {}}
+
+    monkeypatch.setattr(LLMService, "_resolve_api_key", _fake_resolve)
+    monkeypatch.setattr(LLMService, "_openai_completion", _fake_openai)
+
+    out = await svc.generate_completion(
+        [{"role": "user", "content": "hi"}],
+        model="google/gemini-2.5-flash",
+        provider_override="openrouter",
+    )
+    assert out["content"] == "ok"
+    assert ("call", "openrouter:google/gemini-2.5-flash:sk-or-only") in seen

@@ -679,6 +679,33 @@ class LLMService:
             pass
         return None, None, None
 
+    async def _resolve_provider_base_url(
+        self,
+        provider: str,
+        *,
+        user_id: str | None = None,
+        workspace_id: str | None = None,
+        db=None,
+    ) -> str | None:
+        """Look up the caller's BYOK base_url for an explicitly selected provider."""
+        if provider not in ("custom", "ollama") or db is None or not user_id:
+            return None
+        try:
+            from .provider_key_service import provider_key_service
+
+            rows = await provider_key_service.list_for_user(db, user_id, workspace_id)
+            ws_str = str(workspace_id) if workspace_id else None
+            ordered = sorted(
+                (r for r in rows if r.is_active and r.provider.lower() == provider),
+                key=lambda r: 0 if (r.workspace_id is not None and str(r.workspace_id) == ws_str) else 1,
+            )
+            for row in ordered:
+                if row.base_url:
+                    return row.base_url
+        except Exception:
+            pass
+        return None
+
     @retry(
         stop=(stop_after_attempt(3) | stop_after_delay(_RETRY_SPAN_S)),
         wait=wait_exponential(multiplier=0.5, min=0.5, max=10),
@@ -818,7 +845,8 @@ class LLMService:
         corr_id = correlation_id or f"llm-{int(start * 1000)}"
 
         for hop, candidate_model in enumerate(fallback_candidates):
-            candidate_provider = provider_override or _infer_provider_from_model(candidate_model)
+            hop_override = provider_override if hop == 0 else None
+            candidate_provider = hop_override or _infer_provider_from_model(candidate_model)
             # Capability-aware: skip candidates that cannot hold the request
             # (context-window preservation) or cannot generate (embeddings).
             _ccfg = MODEL_CATALOG.get(candidate_model)
@@ -849,11 +877,13 @@ class LLMService:
             custom_prov, custom_key, custom_base_url = await self._resolve_model_byok_route(
                 candidate_model, user_id=user_id, workspace_id=workspace_id, db=db
             )
-            if custom_prov and custom_key and not provider_override and not api_key_override:
+            if custom_prov and custom_key and not hop_override and not api_key_override:
                 candidate_provider = custom_prov
                 _prov, effective_key = custom_prov, custom_key
             else:
-                custom_base_url = None
+                custom_base_url = await self._resolve_provider_base_url(
+                    candidate_provider, user_id=user_id, workspace_id=workspace_id, db=db
+                ) if hop_override else None
                 _prov, effective_key = await self._resolve_api_key(
                     candidate_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
                 )
@@ -1216,7 +1246,8 @@ class LLMService:
         _tool_start = time.monotonic()
         corr_id = correlation_id or f"llm-tool-{int(_tool_start * 1000)}"
         for hop, candidate_model in enumerate(candidates):
-            candidate_provider = provider_override or _infer_provider_from_model(candidate_model)
+            hop_override = provider_override if hop == 0 else None
+            candidate_provider = hop_override or _infer_provider_from_model(candidate_model)
             # Capability-aware: context-window preservation (tool-capable only
             # already enforced by candidate construction + embedding exclusion).
             _ccfg = _CAT.get(candidate_model)
@@ -1243,11 +1274,13 @@ class LLMService:
             custom_prov, custom_key, custom_base_url = await self._resolve_model_byok_route(
                 candidate_model, user_id=user_id, workspace_id=workspace_id, db=db
             )
-            if custom_prov and custom_key and not provider_override and not api_key_override:
+            if custom_prov and custom_key and not hop_override and not api_key_override:
                 candidate_provider = custom_prov
                 _prov, effective_key = custom_prov, custom_key
             else:
-                custom_base_url = None
+                custom_base_url = await self._resolve_provider_base_url(
+                    candidate_provider, user_id=user_id, workspace_id=workspace_id, db=db
+                ) if hop_override else None
                 _prov, effective_key = await self._resolve_api_key(
                     candidate_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
                 )
@@ -1517,7 +1550,9 @@ class LLMService:
             inferred_provider = custom_prov
             _prov, effective_key = custom_prov, custom_key
         else:
-            custom_base_url = None
+            custom_base_url = await self._resolve_provider_base_url(
+                inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db
+            ) if provider_override else None
             _prov, effective_key = await self._resolve_api_key(
                 inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db,
                 explicit_key=api_key_override
@@ -1734,7 +1769,9 @@ class LLMService:
             inferred_provider = custom_prov
             _prov, effective_key = custom_prov, custom_key
         else:
-            custom_base_url = None
+            custom_base_url = await self._resolve_provider_base_url(
+                inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db
+            ) if provider_override else None
             _prov, effective_key = await self._resolve_api_key(
                 inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
             )

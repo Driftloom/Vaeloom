@@ -185,8 +185,13 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
   );
 
   const activeModelOption = useMemo(
-    () => store.availableModels.find((m) => m.id === store.selectedModel),
-    [store.availableModels, store.selectedModel],
+    () =>
+      store.availableModels.find(
+        (m) =>
+          m.id === store.selectedModel &&
+          (!store.selectedProvider || m.provider === store.selectedProvider),
+      ) ?? store.availableModels.find((m) => m.id === store.selectedModel),
+    [store.availableModels, store.selectedModel, store.selectedProvider],
   );
   const contextMaxTokens = activeModelOption?.maxTokens ?? undefined;
 
@@ -319,6 +324,7 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
           defaultSquadOpen={paramSquad === 'open'}
           catalog={store.catalog}
           selectedModel={store.selectedModel}
+          selectedProvider={store.selectedProvider}
           onSelectModel={store.setSelectedModel}
           availableModels={store.availableModels}
           providers={store.providers}

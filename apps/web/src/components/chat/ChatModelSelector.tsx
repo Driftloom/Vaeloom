@@ -17,7 +17,8 @@ import type { ModelOption, ModelTier, ProviderConnectionInfo } from './types';
 
 export interface ChatModelSelectorProps {
   selectedModel: string;
-  onSelectModel: (modelId: string) => void;
+  selectedProvider?: string;
+  onSelectModel: (modelId: string, provider?: string) => void;
   availableModels?: ModelOption[];
   models?: ModelOption[];
   providers?: ProviderConnectionInfo[];
@@ -82,6 +83,7 @@ function formatInputPer1m(model: ModelOption): string | null {
 
 export function ChatModelSelector({
   selectedModel,
+  selectedProvider,
   onSelectModel,
   availableModels = [],
   models,
@@ -107,7 +109,12 @@ export function ChatModelSelector({
 
   const safeModels = useMemo(() => models ?? availableModels ?? [], [models, availableModels]);
   const hasModels = safeModels.length > 0;
-  const activeModel = safeModels.find((m) => m.id === selectedModel) ?? safeModels[0];
+  const activeModel =
+    safeModels.find(
+      (m) => m.id === selectedModel && (!selectedProvider || m.provider === selectedProvider),
+    ) ??
+    safeModels.find((m) => m.id === selectedModel) ??
+    safeModels[0];
   const byokHref = workspaceId ? `/workspace/${workspaceId}/settings?tab=byok` : '/settings';
 
   useEffect(() => {
@@ -198,7 +205,8 @@ export function ChatModelSelector({
     : null;
 
   const renderModelOption = (model: ModelOption) => {
-    const isSelected = model.id === selectedModel;
+    const isSelected =
+      model.id === selectedModel && (!selectedProvider || model.provider === selectedProvider);
     const contextLabel = formatContext(model.maxTokens);
     const priceLabel = formatInputPer1m(model);
 
@@ -209,7 +217,7 @@ export function ChatModelSelector({
         role="option"
         aria-selected={isSelected}
         onClick={() => {
-          onSelectModel(model.id);
+          onSelectModel(model.id, model.provider);
           setIsOpen(false);
           triggerRef.current?.focus();
         }}
@@ -365,7 +373,7 @@ export function ChatModelSelector({
 
           {hasModels ? (
             <>
-              {safeModels.length > 5 && (
+              {(safeModels.length > 5 || searchQuery.trim().length > 0) && (
                 <div className="relative mb-2 shrink-0">
                   <SearchIcon
                     size={13}

@@ -89,7 +89,55 @@ test.describe('files', () => {
 });
 
 test.describe('chat', () => {
+  // CI runs without a live upstream LLM key (e.g. Groq returns 401), so the
+  // production zero-key gate rightly disables Send. Stub only `/agents/models`
+  // with a connected test model so these specs can exercise transcript, rail,
+  // delete confirmation, and stop-streaming flows against the real API/UI.
+  async function stubConnectedModels(page: import('@playwright/test').Page) {
+    await page.route('**/api/v1/agents/models*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          models: [
+            {
+              id: 'e2e-chat-model',
+              name: 'E2E Chat Model',
+              provider: 'openai',
+              tier: 'balanced',
+              maxTokens: 128000,
+              supportsReasoningEffort: false,
+              supportsTools: true,
+              pricingKnown: false,
+              isFree: false,
+              isDefault: true,
+              isActive: true,
+              status: 'ready',
+              healthStatus: 'ready',
+            },
+          ],
+          providers: [
+            {
+              id: 'openai',
+              label: 'OpenAI',
+              status: 'connected',
+              source: 'user',
+              modelCount: 1,
+              error: null,
+              checkedAt: new Date().toISOString(),
+            },
+          ],
+          total: 1,
+          connectedProviderCount: 1,
+          defaultModel: 'e2e-chat-model',
+          fetchedAt: new Date().toISOString(),
+        }),
+      });
+    });
+  }
+
   test('send message and see it rendered in the transcript', async ({ page }) => {
+    await stubConnectedModels(page);
     const wsId = await login(page);
     await gotoWorkspace(page, wsId, '/chat');
     await expect(page.getByRole('heading', { level: 1, name: 'Chat' })).toBeVisible({
@@ -166,6 +214,7 @@ test.describe('chat', () => {
   });
 
   test('stop control replaces send during streaming', async ({ page }) => {
+    await stubConnectedModels(page);
     const wsId = await login(page);
     await gotoWorkspace(page, wsId, '/chat');
     await expect(page.getByRole('heading', { level: 1, name: 'Chat' })).toBeVisible({

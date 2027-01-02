@@ -24314,6 +24314,11 @@ components:
           - type: string
           - type: 'null'
           title: Model
+        provider:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Provider
         temperature:
           anyOf:
           - type: number

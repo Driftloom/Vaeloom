@@ -23,7 +23,7 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
 export function ChatSessionInspectorPopover({
   totalTokens = 0,
-  maxTokens = 32768,
+  maxTokens,
   modelId,
   modelName,
   durableMode,
@@ -38,11 +38,18 @@ export function ChatSessionInspectorPopover({
   const popoverRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  const safeMax = Math.max(1, maxTokens);
-  const pct = Math.min(100, Math.max(0, Math.round((totalTokens / safeMax) * 100)));
+  const hasKnownLimit = typeof maxTokens === 'number' && maxTokens > 0;
+  const safeMax = hasKnownLimit ? maxTokens : 0;
+  const pct = hasKnownLimit
+    ? Math.min(100, Math.max(0, Math.round((totalTokens / safeMax) * 100)))
+    : 0;
   const strokeOffset = RING_CIRCUMFERENCE * (1 - pct / 100);
   const ringStrokeClass =
-    pct >= 75 ? 'text-error' : pct >= 60 ? 'text-warning' : 'text-text-secondary';
+    hasKnownLimit && pct >= 75
+      ? 'text-error'
+      : hasKnownLimit && pct >= 60
+        ? 'text-warning'
+        : 'text-text-secondary';
 
   useEffect(() => {
     if (!open) return;
@@ -84,7 +91,11 @@ export function ChatSessionInspectorPopover({
             ? 'border-border-strong bg-surface-200 text-text'
             : 'border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-text'
         }`}
-        title={`Context window ${pct}% used (${totalTokens.toLocaleString()} / ${safeMax.toLocaleString()} tokens)`}
+        title={
+          hasKnownLimit
+            ? `Context window ${pct}% used (${totalTokens.toLocaleString()} / ${safeMax.toLocaleString()} tokens)`
+            : 'Context window limit unknown for this model'
+        }
       >
         <svg className="h-4 w-4 -rotate-90 shrink-0" viewBox="0 0 16 16" aria-hidden="true">
           <circle
@@ -96,20 +107,24 @@ export function ChatSessionInspectorPopover({
             strokeWidth="2"
             className="text-border-strong"
           />
-          <circle
-            cx="8"
-            cy="8"
-            r={RING_RADIUS}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeDasharray={RING_CIRCUMFERENCE}
-            strokeDashoffset={strokeOffset}
-            strokeLinecap="round"
-            className={ringStrokeClass}
-          />
+          {hasKnownLimit && (
+            <circle
+              cx="8"
+              cy="8"
+              r={RING_RADIUS}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeDasharray={RING_CIRCUMFERENCE}
+              strokeDashoffset={strokeOffset}
+              strokeLinecap="round"
+              className={ringStrokeClass}
+            />
+          )}
         </svg>
-        <span className="hidden text-xs tabular-nums sm:inline">{pct}%</span>
+        <span className="hidden text-xs tabular-nums sm:inline">
+          {hasKnownLimit ? `${pct}%` : '—'}
+        </span>
       </button>
 
       {open && (
@@ -138,7 +153,7 @@ export function ChatSessionInspectorPopover({
             <div className="rounded-lg border border-border-subtle bg-surface-100 p-2">
               <ContextWindowGauge
                 totalTokens={totalTokens}
-                maxTokens={safeMax}
+                maxTokens={hasKnownLimit ? safeMax : undefined}
                 modelId={modelId}
                 onCompact={onCompact}
                 isCompacting={isCompacting}

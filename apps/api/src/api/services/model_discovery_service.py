@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import logging
+import secrets
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -48,11 +50,16 @@ _DEFAULT_OLLAMA_CLOUD_URL = "https://ollama.com"
 _PROVIDER_CACHE_TTL_OK_S = 900.0
 _PROVIDER_CACHE_TTL_ERR_S = 60.0
 _METADATA_CACHE_TTL_S = 86_400.0
+_METADATA_CACHE_TTL_ERR_S = 60.0
 _FETCH_TIMEOUT_S = 6.0
+
+# Per-process HMAC key so cache keys avoid storing raw API keys or plain SHA-256 digests.
+_CACHE_HMAC_KEY = secrets.token_bytes(32)
 
 # Module-level bounded caches.
 _provider_cache: dict[tuple[str, str, str], tuple[float, list[dict[str, Any]], str, str | None, str]] = {}
-_metadata_cache: tuple[float, dict[str, dict[str, Any]]] | None = None
+_metadata_cache: tuple[float, float, dict[str, dict[str, Any]]] | None = None
+_metadata_sources: dict[str, dict[str, dict[str, Any]]] = {"models_dev": {}, "openrouter": {}}
 
 # Non-chat model ID substrings to exclude from chat pickers.
 _NON_CHAT_TOKENS: tuple[str, ...] = (
@@ -109,7 +116,7 @@ def invalidate_model_discovery_cache(provider: str | None = None) -> None:
 def _key_fingerprint(api_key: str) -> str:
     if not api_key:
         return "nokey"
-    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12]
+    return hmac.new(_CACHE_HMAC_KEY, api_key.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
 
 
 def _now_iso() -> str:
@@ -126,6 +133,10 @@ def _is_chat_capable(provider: str, model_id: str, raw: dict[str, Any] | None = 
             return False
     if provider == "groq" and raw and raw.get("active") is False:
         return False
+    if provider == "mistral" and raw:
+        caps = raw.get("capabilities")
+        if isinstance(caps, dict) and caps.get("completion_chat") is False:
+            return False
     return not any(tok in mid for tok in _NON_CHAT_TOKENS)
 
 
@@ -183,13 +194,15 @@ def _index_openrouter_entry(item: dict[str, Any]) -> dict[str, Any]:
     param_list = [str(p) for p in params] if isinstance(params, list) else None
     ctx = item.get("context_length")
     max_tokens = int(ctx) if isinstance(ctx, (int, float)) and ctx > 0 else None
-    is_free = bool(in_free and (out_free or out_cost is None))
+    pricing_present = "pricing" in item and isinstance(item.get("pricing"), dict)
+    is_free = bool(in_free and out_free)
     return {
         "name": str(item.get("name") or "").strip() or None,
         "description": str(item.get("description") or "").strip() or None,
         "max_tokens": max_tokens,
         "cost_per_1k_input": in_cost,
         "cost_per_1k_output": out_cost,
+        "pricing_present": pricing_present,
         "pricing_known": in_cost is not None,
         "is_free": is_free,
         "supports_reasoning_effort": _infer_reasoning_flag(mid, param_list),
@@ -225,7 +238,7 @@ def _index_models_dev_payload(payload: dict[str, Any]) -> dict[str, dict[str, An
                 "cost_per_1k_input": in_cost,
                 "cost_per_1k_output": out_cost,
                 "pricing_known": in_cost is not None,
-                "is_free": in_cost == 0.0 and (out_cost is None or out_cost == 0.0),
+                "is_free": in_cost == 0.0 and out_cost == 0.0,
                 "supports_reasoning_effort": bool(meta.get("reasoning")) if "reasoning" in meta else None,
                 "supports_tools": bool(meta.get("tool_call")) if "tool_call" in meta else None,
             }
@@ -241,10 +254,9 @@ async def _load_metadata_index(force: bool = False) -> dict[str, dict[str, Any]]
     """
     global _metadata_cache
     now = time.monotonic()
-    if not force and _metadata_cache is not None and (now - _metadata_cache[0]) < _METADATA_CACHE_TTL_S:
-        return _metadata_cache[1]
+    if not force and _metadata_cache is not None and (now - _metadata_cache[0]) < _metadata_cache[1]:
+        return _metadata_cache[2]
 
-    merged: dict[str, dict[str, Any]] = {}
     async with httpx.AsyncClient(timeout=_FETCH_TIMEOUT_S) as client:
         results = await asyncio.gather(
             client.get("https://models.dev/api.json"),
@@ -253,26 +265,43 @@ async def _load_metadata_index(force: bool = False) -> dict[str, dict[str, Any]]
         )
 
     models_dev_resp, openrouter_resp = results
+    loaded_any = False
+
     if isinstance(models_dev_resp, httpx.Response) and models_dev_resp.status_code == 200:
         try:
-            merged.update(_index_models_dev_payload(models_dev_resp.json()))
+            parsed_md = _index_models_dev_payload(models_dev_resp.json())
+            if parsed_md:
+                _metadata_sources["models_dev"] = parsed_md
+                loaded_any = True
         except Exception as exc:
             logger.debug("models.dev metadata parse skipped: %s", exc)
+
     if isinstance(openrouter_resp, httpx.Response) and openrouter_resp.status_code == 200:
         try:
+            parsed_or: dict[str, dict[str, Any]] = {}
             data = openrouter_resp.json().get("data") or []
             for item in data:
                 if isinstance(item, dict) and item.get("id"):
                     mid = str(item["id"]).strip()
                     idx = _index_openrouter_entry(item)
-                    merged[f"openrouter:{mid}".lower()] = idx
-                    merged.setdefault(mid.lower(), idx)
+                    parsed_or[f"openrouter:{mid}".lower()] = idx
+                    parsed_or.setdefault(mid.lower(), idx)
                     if "/" in mid:
-                        merged.setdefault(mid.split("/", 1)[1].lower(), idx)
+                        parsed_or.setdefault(mid.split("/", 1)[1].lower(), idx)
+            if parsed_or:
+                _metadata_sources["openrouter"] = parsed_or
+                loaded_any = True
         except Exception as exc:
             logger.debug("OpenRouter metadata parse skipped: %s", exc)
 
-    _metadata_cache = (now, merged)
+    merged: dict[str, dict[str, Any]] = {}
+    merged.update(_metadata_sources["models_dev"])
+    merged.update(_metadata_sources["openrouter"])
+
+    if not loaded_any and _metadata_cache is not None and _metadata_cache[2]:
+        merged = _metadata_cache[2]
+    ttl = _METADATA_CACHE_TTL_S if loaded_any else _METADATA_CACHE_TTL_ERR_S
+    _metadata_cache = (now, ttl, merged)
     return merged
 
 
@@ -292,18 +321,27 @@ def _enrich_model(
 
     name = raw.get("name") or enriched.get("name") or mid
     max_tokens = raw.get("max_tokens") if raw.get("max_tokens") is not None else enriched.get("max_tokens")
-    in_cost = (
-        raw.get("cost_per_1k_input")
-        if raw.get("cost_per_1k_input") is not None
-        else enriched.get("cost_per_1k_input")
-    )
-    out_cost = (
-        raw.get("cost_per_1k_output")
-        if raw.get("cost_per_1k_output") is not None
-        else enriched.get("cost_per_1k_output")
-    )
-    pricing_known = bool(raw.get("pricing_known") or enriched.get("pricing_known"))
-    is_free = bool(raw.get("is_free") if raw.get("pricing_known") else enriched.get("is_free", False))
+    raw_pricing_present = bool(raw.get("pricing_present"))
+    if raw_pricing_present:
+        # Provider explicitly supplied pricing (including dynamic/unknown "-1" sentinels);
+        # never overwrite explicit unknown prices with older cached catalog metadata.
+        in_cost = raw.get("cost_per_1k_input")
+        out_cost = raw.get("cost_per_1k_output")
+        pricing_known = bool(raw.get("pricing_known"))
+        is_free = bool(raw.get("is_free")) if pricing_known else False
+    else:
+        in_cost = (
+            raw.get("cost_per_1k_input")
+            if raw.get("cost_per_1k_input") is not None
+            else enriched.get("cost_per_1k_input")
+        )
+        out_cost = (
+            raw.get("cost_per_1k_output")
+            if raw.get("cost_per_1k_output") is not None
+            else enriched.get("cost_per_1k_output")
+        )
+        pricing_known = bool(raw.get("pricing_known") or enriched.get("pricing_known"))
+        is_free = bool(raw.get("is_free") if raw.get("pricing_known") else enriched.get("is_free", False))
     supports_reasoning = (
         bool(raw["supports_reasoning_effort"])
         if raw.get("supports_reasoning_effort") is not None
@@ -512,14 +550,14 @@ async def _fetch_provider_models_uncached(
                     resp = await client.get(f"{root.rstrip('/')}/api/tags", headers=headers)
                     if resp.status_code == 200:
                         items = resp.json().get("models") or []
-                        models = [
-                            {
-                                "id": str(it.get("name") or it.get("model") or "").strip(),
-                                "is_custom": False,
-                            }
-                            for it in items
-                            if isinstance(it, dict) and (it.get("name") or it.get("model"))
-                        ]
+                        models = []
+                        for it in items:
+                            if not isinstance(it, dict):
+                                continue
+                            mid = str(it.get("name") or it.get("model") or "").strip()
+                            if not _is_chat_capable("ollama", mid, it):
+                                continue
+                            models.append({"id": mid, "is_custom": False})
                         return models, "connected", None
                     # Fallback to OpenAI-compatible /v1/models for proxies/Ollama Cloud.
                     v1_url = f"{clean_base.rstrip('/')}/models" if clean_base.endswith("/v1") else f"{clean_base.rstrip('/')}/v1/models"
@@ -616,6 +654,8 @@ def _resolve_platform_credentials(settings: Any) -> dict[str, dict[str, Any]]:
         creds[llm_prov] = {"api_key": llm_key, "base_url": None, "source": "platform", "custom_models": []}
 
     ollama_key = (getattr(settings, "ollama_api_key", "") or "").strip()
+    if not ollama_key and llm_prov == "ollama" and llm_key:
+        ollama_key = llm_key
     ollama_url = (getattr(settings, "ollama_base_url", "") or "").strip().rstrip("/")
     if ollama_key:
         creds["ollama"] = {
@@ -665,9 +705,15 @@ async def discover_models_payload(
                     decrypted = provider_key_service.decrypt(row)
                 except Exception:
                     continue
+                effective_base_url = row.base_url
+                if prov == "ollama" and not (effective_base_url or "").strip():
+                    effective_base_url = (
+                        (getattr(settings, "ollama_base_url", "") or "").strip().rstrip("/")
+                        or _DEFAULT_OLLAMA_CLOUD_URL
+                    )
                 resolved[prov] = {
                     "api_key": decrypted,
-                    "base_url": row.base_url,
+                    "base_url": effective_base_url,
                     "source": "workspace" if is_ws else "user",
                     "custom_models": list(row.custom_models or []),
                 }

@@ -144,7 +144,7 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       // Click on Groq GPT-OSS
       const groqOption = screen.getByTestId('model-option-openai/gpt-oss-120b');
       fireEvent.click(groqOption);
-      expect(handleSelectModel).toHaveBeenCalledWith('openai/gpt-oss-120b');
+      expect(handleSelectModel).toHaveBeenCalledWith('openai/gpt-oss-120b', 'groq');
 
       // Open dedicated Style popover for temperature slider (tucked inside Advanced in User mode)
       fireEvent.click(screen.getByTestId('chat-style-popover-trigger'));
