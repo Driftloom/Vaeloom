@@ -374,9 +374,10 @@ class ModelRouter:
                     cognitive_role=caps.get("cognitive_role") or (existing.cognitive_role if existing else "system2"),
                     supports_reasoning_effort=supports_reasoning,
                     is_platform_managed=bool(
-                        caps["is_platform_managed"]
-                        if "is_platform_managed" in caps
-                        else (existing.is_platform_managed if existing else False)
+                        caps.get(
+                            "is_platform_managed",
+                            existing.is_platform_managed if existing else False,
+                        )
                     ),
                     description=caps.get("description") or (existing.description if existing else ""),
                     metadata=caps,

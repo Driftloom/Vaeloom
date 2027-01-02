@@ -1278,6 +1278,8 @@ async def _try_react_loop(
     state: Any | None = None,
     tenant_id: str | None = None,
     pinned_skill: str | None = None,
+    temperature: float | None = None,
+    reasoning_effort: str | None = None,
 ) -> dict[str, Any] | None:
     """Attempt dynamic LLM-driven tool calling with AgentCard prompt and schema contracts.
 
@@ -1730,8 +1732,8 @@ async def _try_react_loop(
             # was a no-op. `_rec.model_name` already falls back to
             # settings.llm_model (see _rec setup above).
             _req_model = _rec.model_name or getattr(settings, "llm_model", None)
-            _req_temp = request.temperature if request.temperature is not None else (getattr(settings, "llm_temperature", 0.7) or 0.7)
-            _req_effort = getattr(request, "reasoning_effort", None)
+            _req_temp = temperature if temperature is not None else (getattr(settings, "llm_temperature", 0.7) or 0.7)
+            _req_effort = reasoning_effort
             try:
                 async for evt in llm_service.generate_completion_with_tools_stream(
                     messages=messages, tools=tool_schemas,
@@ -2687,6 +2689,8 @@ async def _act_phase_inner(plan: dict[str, Any], request: AgentRequest, on_token
                 state=state,
                 tenant_id=getattr(request, "tenant_id", None),
                 pinned_skill=getattr(request, "pinned_skill", None),
+                temperature=getattr(request, "temperature", None),
+                reasoning_effort=getattr(request, "reasoning_effort", None),
             )
             if react_result is not None:
                 logger.info(f"ACT: ReAct loop succeeded for {agent_name}")

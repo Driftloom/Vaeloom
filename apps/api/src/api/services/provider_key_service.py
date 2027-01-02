@@ -11,7 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import settings
 from ..models.schema import ProviderKey
 from ..services.encryption import decrypt_value, encrypt_value
-from ..utils.url_guard import UrlBlockedError, _ip_is_allowed, assert_public_http_url, is_blocked_host
+from ..utils.url_guard import (
+    UrlBlockedError,
+    _ip_is_allowed,
+    assert_public_http_url,
+    is_blocked_host,
+)
 
 SUPPORTED_PROVIDERS = {"openai", "anthropic", "google", "mistral", "cohere", "azure", "openrouter", "groq", "ollama", "custom"}
 _LOCAL_ENVS = frozenset({"development", "dev", "local", "test", "testing"})
