@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import hmac
 import logging
 import secrets
 import time
@@ -53,8 +52,8 @@ _METADATA_CACHE_TTL_S = 86_400.0
 _METADATA_CACHE_TTL_ERR_S = 60.0
 _FETCH_TIMEOUT_S = 6.0
 
-# Per-process HMAC key so cache keys avoid storing raw API keys or plain SHA-256 digests.
-_CACHE_HMAC_KEY = secrets.token_bytes(32)
+# Per-process salt for scrypt cache-key fingerprints so raw API keys are never stored in dict keys.
+_CACHE_SALT = secrets.token_bytes(16)
 
 # Module-level bounded caches.
 _provider_cache: dict[tuple[str, str, str], tuple[float, list[dict[str, Any]], str, str | None, str]] = {}
@@ -116,7 +115,14 @@ def invalidate_model_discovery_cache(provider: str | None = None) -> None:
 def _key_fingerprint(api_key: str) -> str:
     if not api_key:
         return "nokey"
-    return hmac.new(_CACHE_HMAC_KEY, api_key.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
+    return hashlib.scrypt(
+        api_key.encode("utf-8"),
+        salt=_CACHE_SALT,
+        n=2**14,
+        r=8,
+        p=1,
+        dklen=16,
+    ).hex()[:12]
 
 
 def _now_iso() -> str:
@@ -615,7 +621,8 @@ async def _fetch_provider_models(
     *,
     refresh: bool = False,
 ) -> tuple[list[dict[str, Any]], str, str | None, str]:
-    cache_key = (provider, (base_url or "").rstrip("/"), _key_fingerprint(api_key))
+    fingerprint = await asyncio.to_thread(_key_fingerprint, api_key)
+    cache_key = (provider, (base_url or "").rstrip("/"), fingerprint)
     now = time.monotonic()
     if not refresh and cache_key in _provider_cache:
         ts, models, status, err, checked_at = _provider_cache[cache_key]
