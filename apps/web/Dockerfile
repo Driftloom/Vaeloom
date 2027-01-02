@@ -1,4 +1,4 @@
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 
 RUN apk add --no-cache libc6-compat
 
@@ -35,7 +35,7 @@ ENV NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
 
 RUN cd apps/web && pnpm next build --no-lint
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 
 # Patch base OS packages and strip bundled package managers not needed to run
 # the standalone Next.js server (`node apps/web/server.js`).
