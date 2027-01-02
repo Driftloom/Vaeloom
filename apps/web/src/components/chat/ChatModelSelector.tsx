@@ -19,6 +19,7 @@ export interface ChatModelSelectorProps {
   isLoading?: boolean;
   temperature: number;
   onTemperatureChange: (temp: number) => void;
+  defaultOpen?: boolean;
 }
 
 const TIER_LABELS: Record<ModelTier, string> = {
@@ -51,11 +52,16 @@ export function ChatModelSelector({
   isLoading = false,
   temperature,
   onTemperatureChange,
+  defaultOpen = false,
 }: ChatModelSelectorProps): React.JSX.Element {
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [filterTier, setFilterTier] = useState<ModelTier | 'all'>('all');
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (defaultOpen) setIsOpen(true);
+  }, [defaultOpen]);
 
   const safeModels = models ?? availableModels ?? [];
   const activeModel = safeModels.find((m) => m.id === selectedModel) ??
@@ -164,18 +170,15 @@ export function ChatModelSelector({
         ref={triggerRef}
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-100 px-2.5 py-1 text-xs font-medium text-text hover:bg-surface-hover hover:border-border-strong transition-colors motion-reduce:transition-none focus:outline-hidden focus:ring-1 focus:ring-action"
+        className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg border border-border bg-surface-100 px-1.5 sm:px-2.5 py-1 text-xs font-medium text-text hover:bg-surface-hover hover:border-border-strong transition-colors motion-reduce:transition-none focus:outline-hidden focus:ring-1 focus:ring-action"
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-label={`Select model: ${activeModel.name}`}
         data-testid="chat-model-selector-trigger"
       >
         <TierIcon tier={activeModel.tier} className="text-text-muted shrink-0" />
-        <span className="font-medium text-text truncate max-w-[100px] sm:max-w-[150px]">
+        <span className="font-medium text-text truncate max-w-[72px] sm:max-w-[160px]">
           {activeModel.name}
-        </span>
-        <span className="hidden font-mono text-[10px] text-text-dim tabular-nums sm:inline">
-          T:{temperature.toFixed(1)}
         </span>
         <ChevronDownIcon
           size={12}

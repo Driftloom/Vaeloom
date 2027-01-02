@@ -120,7 +120,7 @@ describe('Chat Enterprise UI Components', () => {
       onTemperatureChange: jest.fn(),
     };
 
-    it('renders active model details, tier label, and temperature indicator', () => {
+    it('renders active model details without noisy temperature suffix on the trigger', () => {
       render(<ChatModelSelector {...defaultProps} />);
 
       const trigger = screen.getByTestId('chat-model-selector-trigger');
@@ -129,7 +129,7 @@ describe('Chat Enterprise UI Components', () => {
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
       expect(screen.getByText('GPT-4o')).toBeInTheDocument();
-      expect(screen.getByText('T:0.7')).toBeInTheDocument();
+      expect(screen.queryByText('T:0.7')).not.toBeInTheDocument();
     });
 
     it('opens popover dialog on trigger button click and allows closing', () => {
@@ -356,11 +356,12 @@ describe('Chat Enterprise UI Components', () => {
       expect(atsCard).toHaveTextContent('Identified 8 missing hard skills and 94% parseability.');
     });
 
-    it('renders error status badge when specialist status is error', () => {
+    it('renders error status badge and truthful fallback copy instead of analyzing placeholder', () => {
       const errorOutputs: Record<string, ParallelAgentOutput> = {
         job_search: {
-          agentName: 'job_search',
+          agent: 'job_search',
           status: 'error',
+          tokens: '',
           error: 'Rate limit reached',
         },
       };
@@ -369,6 +370,8 @@ describe('Chat Enterprise UI Components', () => {
 
       const card = screen.getByTestId('parallel-stream-card-job_search');
       expect(card).toHaveTextContent('Error');
+      expect(card).toHaveTextContent('Rate limit reached');
+      expect(card).not.toHaveTextContent('Analyzing request…');
     });
 
     it('renders combined summary card when synthesisText is provided', () => {
@@ -599,7 +602,6 @@ describe('Chat Enterprise UI Components', () => {
 
       // Should not throw or crash; displays custom-llm as active
       expect(screen.getByText('custom-llm')).toBeInTheDocument();
-      expect(screen.getByText('T:0.5')).toBeInTheDocument();
     });
 
     it('ChatModelSelector safely renders models with missing optional metadata fields', () => {

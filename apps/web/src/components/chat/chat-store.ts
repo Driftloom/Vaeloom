@@ -198,6 +198,7 @@ const migratedMarkerKey = (workspaceId: string): string => `vaeloom.chat.migrate
  * disclosed outbox rather than a second copy of the transcript.
  */
 const pendingKey = (workspaceId: string): string => `vaeloom.chat.pending.${workspaceId}`;
+const prefsKey = (workspaceId: string): string => `vaeloom.chat.prefs.${workspaceId}`;
 
 export type MigrationState =
   | { state: 'idle' }
@@ -345,6 +346,8 @@ export interface ChatStore {
   /** Server-side load state for the conversation list. */
   conversationsState: LoadState;
   conversationsError?: string;
+  loadErrorStatus?: number;
+  durableUnavailable: boolean;
   /** Messages written locally that the server has not confirmed. */
   unsyncedCount: number;
   /** Last sync failure, or `null` when nothing is outstanding. */
@@ -418,9 +421,10 @@ export function useChatStore(workspaceId: string): ChatStore {
   const [migration, setMigration] = useState<MigrationState>({ state: 'idle' });
   const [localOnlyNotice, setLocalOnlyNotice] = useState<string | null>(null);
 
-  const [selectedModel, setSelectedModel] = useState<string>('gemma4:31b');
-  const [selectedSquad, setSelectedSquad] = useState<string[]>([]);
-  const [temperature, setTemperature] = useState<number>(0.7);
+  const [selectedModel, setSelectedModelState] = useState<string>('gemma4:31b');
+  const [selectedSquad, setSelectedSquadState] = useState<string[]>([]);
+  const [temperature, setTemperatureState] = useState<number>(0.7);
+  const [durableUnavailable, setDurableUnavailable] = useState(false);
   const [activeTab, setActiveTab] = useState<ChatTab>('stream');
   const [isMemoryDrawerOpen, setIsMemoryDrawerOpen] = useState(false);
   const [availableModels, setAvailableModels] = useState<ModelOption[]>(DEFAULT_MODELS);
@@ -432,6 +436,93 @@ export function useChatStore(workspaceId: string): ChatStore {
   selectedSquadRef.current = selectedSquad;
   const temperatureRef = useRef(temperature);
   temperatureRef.current = temperature;
+
+  const persistPrefs = useCallback(
+    (next: { model: string; temperature: number; squad: string[] }) => {
+      const ws = workspaceIdRef.current;
+      const store = safeStorage();
+      if (!store || !ws) return;
+      try {
+        store.setItem(prefsKey(ws), JSON.stringify(next));
+      } catch {
+        // Storage quota / privacy mode — non-fatal.
+      }
+    },
+    [],
+  );
+
+  const setSelectedModel = useCallback(
+    (model: string) => {
+      selectedModelRef.current = model;
+      setSelectedModelState(model);
+      persistPrefs({
+        model,
+        temperature: temperatureRef.current,
+        squad: selectedSquadRef.current,
+      });
+    },
+    [persistPrefs],
+  );
+
+  const setTemperature = useCallback(
+    (temp: number) => {
+      temperatureRef.current = temp;
+      setTemperatureState(temp);
+      persistPrefs({
+        model: selectedModelRef.current,
+        temperature: temp,
+        squad: selectedSquadRef.current,
+      });
+    },
+    [persistPrefs],
+  );
+
+  const setSelectedSquad = useCallback(
+    (squad: string[]) => {
+      selectedSquadRef.current = squad;
+      setSelectedSquadState(squad);
+      persistPrefs({
+        model: selectedModelRef.current,
+        temperature: temperatureRef.current,
+        squad,
+      });
+    },
+    [persistPrefs],
+  );
+
+  useEffect(() => {
+    const store = safeStorage();
+    if (!store || !workspaceId) return;
+    try {
+      const raw = store.getItem(prefsKey(workspaceId));
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        model?: unknown;
+        temperature?: unknown;
+        squad?: unknown;
+      };
+      if (typeof parsed.model === 'string' && parsed.model.trim()) {
+        selectedModelRef.current = parsed.model;
+        setSelectedModelState(parsed.model);
+      }
+      if (
+        typeof parsed.temperature === 'number' &&
+        Number.isFinite(parsed.temperature) &&
+        parsed.temperature >= 0 &&
+        parsed.temperature <= 1
+      ) {
+        temperatureRef.current = parsed.temperature;
+        setTemperatureState(parsed.temperature);
+      }
+      if (Array.isArray(parsed.squad)) {
+        const cleanSquad = parsed.squad.filter((x): x is string => typeof x === 'string');
+        selectedSquadRef.current = cleanSquad;
+        setSelectedSquadState(cleanSquad);
+      }
+    } catch {
+      // Ignore corrupt preferences in storage.
+    }
+  }, [workspaceId]);
 
   // Ref mirrors so the async send pipeline always reads current values instead of
   // closing over a stale render (the old `handleSend` had `messages` in its dep
@@ -516,11 +607,15 @@ export function useChatStore(workspaceId: string): ChatStore {
     error: listError,
     isLoading: listLoading,
     mutate: mutateList,
-  } = useSWR<ConversationListPage, Error>(
+  } = useSWR<ConversationListPage, Error & { status?: number }>(
     workspaceId ? conversationsKey(workspaceId) : null,
     async () => {
       const res = await ConversationApi.list(workspaceId, { pageSize: MAX_THREADS });
-      if (!res.ok) throw new Error(res.error);
+      if (!res.ok) {
+        const err = new Error(res.error) as Error & { status?: number };
+        if (typeof res.status === 'number') err.status = res.status;
+        throw err;
+      }
       return res.data;
     },
     { revalidateOnFocus: false },
@@ -535,6 +630,7 @@ export function useChatStore(workspaceId: string): ChatStore {
         ? 'loading'
         : 'ready';
   const conversationsError = listError?.message;
+  const loadErrorStatus = listError?.status;
   const serverTotal = listData?.total ?? 0;
 
   useEffect(() => {
@@ -698,11 +794,16 @@ export function useChatStore(workspaceId: string): ChatStore {
     [patchThread, queuePersist, serverIdFor],
   );
 
-  const toggleSquadAgent = useCallback((agentName: string) => {
-    setSelectedSquad((prev) =>
-      prev.includes(agentName) ? prev.filter((a) => a !== agentName) : [...prev, agentName],
-    );
-  }, []);
+  const toggleSquadAgent = useCallback(
+    (agentName: string) => {
+      const prev = selectedSquadRef.current;
+      const next = prev.includes(agentName)
+        ? prev.filter((a) => a !== agentName)
+        : [...prev, agentName];
+      setSelectedSquad(next);
+    },
+    [setSelectedSquad],
+  );
 
   const pinMessageToMemory = useCallback(
     async (messageId: string): Promise<boolean> => {
@@ -850,6 +951,7 @@ export function useChatStore(workspaceId: string): ChatStore {
           ...(item.agentName ? { agentName: item.agentName } : {}),
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
+          messageCount: item.messageCount,
           messages: [] as ChatMessage[],
         }));
       }
@@ -864,6 +966,7 @@ export function useChatStore(workspaceId: string): ChatStore {
           ...(item.agentName ? { agentName: item.agentName } : {}),
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
+          messageCount: item.messageCount,
           messages: existing?.messages ?? [],
         };
       });
@@ -1265,6 +1368,7 @@ export function useChatStore(workspaceId: string): ChatStore {
       };
       activeIdRef.current = id;
       setActiveId(id);
+      setActiveTab('stream');
       commitThreads((p) => [thread, ...p].slice(0, MAX_THREADS));
       if (agent) setSelectedAgent(agent);
       if (opts?.seedInput) setInput(opts.seedInput);
@@ -1684,6 +1788,9 @@ export function useChatStore(workspaceId: string): ChatStore {
             patchMessage,
             setWorkflowId,
             setRagStatus,
+            onDurableUnavailable: () => {
+              setDurableUnavailable(true);
+            },
             runBuffered: (t, a) => runBufferedTurn({ workspaceId, text: t, agentForCall: a }),
           });
         } else {
@@ -1804,15 +1911,37 @@ export function useChatStore(workspaceId: string): ChatStore {
       if (target?.role === 'user' && reply?.role === 'agent' && reply.replyTo === messageId) {
         drop.add(reply.id);
       }
-      patchThread(threadId, (t) => ({ ...t, messages: t.messages.filter((m) => !drop.has(m.id)) }));
+      const previous = [...existing];
+      patchThread(threadId, (t) => ({
+        ...t,
+        messageCount: Math.max(0, t.messages.length - drop.size),
+        messages: t.messages.filter((m) => !drop.has(m.id)),
+      }));
       for (const id of drop) dropPending(id);
-      // The contract has no per-message DELETE, so the rows survive server-side.
-      // Say so rather than let the rail imply they are gone everywhere.
-      setLocalOnlyNotice(
-        'Deleted messages are removed in this tab only — the API has no per-message delete endpoint yet, so other devices still show them.',
-      );
+      if (!isServerBacked(threadId)) return;
+      const serverId = serverIdFor(threadId);
+      void Promise.all(
+        [...drop].map((id) => ConversationApi.deleteMessage(workspaceIdRef.current, serverId, id)),
+      ).then((results) => {
+        if (!mountedRef.current) return;
+        const failed = results.find((r) => !r.ok && r.status !== 404 && !r.aborted);
+        if (failed && !failed.ok) {
+          patchThread(threadId, (t) => ({
+            ...t,
+            messageCount: previous.length,
+            messages: previous,
+          }));
+          toast({
+            tone: 'error',
+            title: 'Could not delete message',
+            detail: failed.error,
+          });
+          return;
+        }
+        void mutateListRef.current?.();
+      });
     },
-    [patchThread, dropPending],
+    [patchThread, dropPending, isServerBacked, serverIdFor, toast],
   );
 
   return {
@@ -1835,6 +1964,8 @@ export function useChatStore(workspaceId: string): ChatStore {
     attachment,
     conversationsState,
     ...(conversationsError ? { conversationsError } : {}),
+    ...(typeof loadErrorStatus === 'number' ? { loadErrorStatus } : {}),
+    durableUnavailable,
     unsyncedCount: pending.length,
     syncError,
     isOffline,
@@ -2211,6 +2342,7 @@ interface DurableArgs extends StreamedArgs {
   isStopped: () => boolean;
   setWorkflowId: (id: string | null) => void;
   setRagStatus: (s: string | null) => void;
+  onDurableUnavailable?: () => void;
   runBuffered: (text: string, agent: string | undefined) => Promise<StreamAccumulator>;
 }
 async function runDurableTurn(args: DurableArgs): Promise<void> {
@@ -2301,15 +2433,14 @@ async function runDurableTurn(args: DurableArgs): Promise<void> {
     const { message } = errorInfo(err);
     const lower = message.toLowerCase();
     const temporalDown =
+      (err as { status?: number })?.status === 503 ||
       lower.includes('503') ||
       lower.includes('temporal is disabled') ||
       lower.includes('temporal client unavailable');
     if (!temporalDown) throw err;
 
-    // Temporal is unavailable. Fall back to the direct chat path — and keep the
-    // user's Durable preference. The old code called setDurableMode(false) here,
-    // silently unchecking a box the user had explicitly ticked, for the rest of
-    // the session, with no explanation.
+    // Temporal is unavailable: disclose honestly in Session controls and fall back.
+    args.onDurableUnavailable?.();
     const acc = await runBuffered(text, agentForCall);
     finalize(patchMessage, threadId, agentMessageId, acc);
   }

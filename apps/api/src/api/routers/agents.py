@@ -723,7 +723,7 @@ async def chat_stream(
                     from ..orchestrator.supervisor import run_supervisor_stream
                     yield f"event: supervisor_start\ndata: {json.dumps({'message': 'Executing parallel agent squad', 'agents': dto.agentNames, 'mode': 'parallel'})}\n\n"
                     async for sup_evt in run_supervisor_stream(
-                        full_message,
+                        residual,
                         dto.workspaceId,
                         req_id,
                         user_id=str(_uid) if _uid else None,
@@ -732,12 +732,16 @@ async def chat_stream(
                         model=dto.model,
                         temperature=dto.temperature,
                     ):
-                        yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}))}\n\n"
+                        yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}), default=str)}\n\n"
                         if sup_evt.get("event") == "done":
                             return
                     return
                 except Exception as e:
-                    yield f"event: supervisor_error\ndata: {json.dumps({'message': str(e), 'fallback': 'single-agent'})}\n\n"
+                    logger.exception("Forced squad execution failed: %s", type(e).__name__)
+                    yield f"event: supervisor_error\ndata: {json.dumps({'message': 'Selected squad could not finish this request.'}, default=str)}\n\n"
+                    yield f"event: error\ndata: {json.dumps({'message': 'Selected squad could not finish this request.'}, default=str)}\n\n"
+                    yield "event: done\ndata: {}\n\n"
+                    return
 
             # ── Supervisor multi-agent fast-path (before single-agent classification) ──
             # If message looks like a multi-intent complex goal and no explicit agent forced,
@@ -746,10 +750,10 @@ async def chat_stream(
                 try:
                     from ..orchestrator.supervisor import is_multi_agent_request as _is_multi
                     from ..orchestrator.supervisor import run_supervisor_stream
-                    if _is_multi(full_message):
+                    if _is_multi(residual):
                         yield f"event: supervisor_start\ndata: {json.dumps({'message': 'Complex multi-step goal detected — delegating to specialist team'})}\n\n"
                         async for sup_evt in run_supervisor_stream(
-                            full_message,
+                            residual,
                             dto.workspaceId,
                             req_id,
                             user_id=str(_uid) if _uid else None,
@@ -757,7 +761,7 @@ async def chat_stream(
                             model=dto.model,
                             temperature=dto.temperature,
                         ):
-                            yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}))}\n\n"
+                            yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}), default=str)}\n\n"
                             if sup_evt.get("event") == "done":
                                 # QA gate for supervisor output
                                 final = sup_evt.get("data", {})
@@ -782,7 +786,7 @@ async def chat_stream(
             else:
                 from api.orchestrator.router import route_intent_and_plan
                 agent_name, confidence, plan = await route_intent_and_plan(
-                    full_message,
+                    residual,
                     workspace_id=str(dto.workspaceId) if dto.workspaceId else None,
                 )
             yield f"event: intent\ndata: {json.dumps({'agent': agent_name, 'confidence': confidence, 'request_id': req_id})}\n\n"
@@ -813,7 +817,8 @@ async def chat_stream(
                             {"role": "system", "content": conv_system},
                             {"role": "user", "content": residual},
                         ],
-                        temperature=0.7,
+                        model=dto.model,
+                        temperature=dto.temperature if dto.temperature is not None else 0.7,
                         max_tokens=512,
                     )
                     conv_content = conv_resp.get("content", "").strip()
@@ -895,7 +900,7 @@ async def chat_stream(
                 correlation_id=req_id,
                 execution_plan=plan,
                 model=dto.model,
-                temperature=dto.temperature or 0.7,
+                temperature=dto.temperature if dto.temperature is not None else 0.7,
                 pinned_skill=pinned_skill,
             )
 

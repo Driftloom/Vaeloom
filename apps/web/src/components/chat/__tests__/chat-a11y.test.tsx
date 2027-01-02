@@ -815,13 +815,30 @@ describe('ChatThreadRail', () => {
     expect(screen.queryByRole('button', { name: /^Standup notes/ })).not.toBeInTheDocument();
   });
 
-  it('prints no agent count while the count is unknown', () => {
+  it('omits static agent count filler from the rail', () => {
     renderRail({ agentCount: null });
 
     const rail = screen.getByRole('complementary', { name: 'Conversations' });
-    expect(rail).toHaveTextContent('Loading agents…');
-    // "0" or a stale number would read as a real measurement of the catalogue.
+    expect(rail.textContent ?? '').not.toMatch(/Loading agents…/);
     expect(rail.textContent ?? '').not.toMatch(/\d+\s+agents/);
+  });
+
+  it('shows the server messageCount before a thread body is hydrated', () => {
+    renderRail({
+      threads: [
+        {
+          id: 't-remote',
+          title: 'Persisted thread',
+          createdAt: '2026-09-22T08:00:00.000Z',
+          updatedAt: '2026-09-22T08:00:00.000Z',
+          messageCount: 6,
+          messages: [],
+        },
+      ],
+      activeId: 't-remote',
+    });
+
+    expect(screen.getByText(/6 messages/)).toBeInTheDocument();
   });
 });
 
@@ -891,7 +908,7 @@ describe('ChatHeader', () => {
     );
   });
 
-  it('prints no agent count while the count is unknown and the real one when it lands', () => {
+  it('keeps agent count and QA gate clutter out of the compact header bar', () => {
     const { rerender, container } = render(
       <ChatHeader
         workspaceId="ws-abcd1234"
@@ -906,7 +923,7 @@ describe('ChatHeader', () => {
       />,
     );
 
-    expect(screen.getByText('Loading agents…')).toBeInTheDocument();
+    expect(screen.queryByText('Loading agents…')).not.toBeInTheDocument();
     expect(container.textContent ?? '').not.toMatch(/\d+\s+agents/);
 
     rerender(
@@ -922,10 +939,7 @@ describe('ChatHeader', () => {
         onNewChat={jest.fn()}
       />,
     );
-    // Count only. The header used to hardcode "· QA gate" on every render; the
-    // backend never reports gate state here, so that string asserted a capability
-    // the data did not support. Asserted absent so it cannot creep back in.
-    expect(screen.getByText('7 agents')).toBeInTheDocument();
+    expect(container.textContent ?? '').not.toMatch(/\d+\s+agents/);
     expect(screen.queryByText(/QA gate/)).not.toBeInTheDocument();
   });
 });
@@ -980,8 +994,10 @@ describe('ChatEmptyState', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'What can you do?' }));
-    expect(onSend).toHaveBeenCalledWith('What can you do here? Which agents are available to me?');
+    fireEvent.click(screen.getByRole('button', { name: 'Review my resume' }));
+    expect(onSend).toHaveBeenCalledWith(
+      'Review my master resume and suggest concrete improvements.',
+    );
   });
 
   it('names no real company in its built-in copy', () => {
@@ -999,7 +1015,7 @@ describe('ChatEmptyState', () => {
     expect(container.textContent ?? '').not.toMatch(REAL_COMPANY);
   });
 
-  it('offers a command chip only when the backend actually published commands', () => {
+  it('keeps the empty screen free of the static slash-command wall even when commands are published', () => {
     render(
       <ChatEmptyState
         commands={COMMANDS}
@@ -1009,7 +1025,7 @@ describe('ChatEmptyState', () => {
       />,
     );
 
-    const group = screen.getByRole('group', { name: 'Agent commands' });
-    expect(within(group).getByRole('button', { name: /\/organize/ })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Agent commands' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button')).toHaveLength(3);
   });
 });

@@ -225,6 +225,31 @@ async def clear_messages(
     return Response(status_code=204)
 
 
+@router.delete("/{conversation_id}/messages/{message_id}", status_code=204)
+async def delete_message(
+    workspace_id: str,
+    conversation_id: str,
+    message_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: dict = Depends(get_current_user),
+):
+    """Delete a single message by UUID or client_id inside the conversation."""
+    if not current_user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    await authorize_workspace(db, workspace_id, caller_id(current_user))
+
+    from ..services.conversation_service import conversation_service
+
+    ws_uuid, conv_uuid = _uuid_pair(workspace_id, conversation_id)
+    await conversation_service.delete_message(
+        db=db,
+        workspace_id=ws_uuid,
+        conversation_id=conv_uuid,
+        message_id=message_id,
+    )
+    return Response(status_code=204)
+
+
 @router.post(
     "/{conversation_id}/messages/{message_id}/pin-memory",
     status_code=201,

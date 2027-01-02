@@ -10,6 +10,7 @@ export interface ChatSessionInspectorPopoverProps {
   modelId: string;
   durableMode: boolean;
   onDurableModeChange: (v: boolean) => void;
+  durableUnavailable?: boolean;
   onCompact?: () => void;
   isCompacting?: boolean;
   onToggleMemoryDrawer?: () => void;
@@ -28,6 +29,7 @@ export function ChatSessionInspectorPopover({
   modelId,
   durableMode,
   onDurableModeChange,
+  durableUnavailable = false,
   onCompact,
   isCompacting = false,
   onToggleMemoryDrawer,
@@ -128,18 +130,27 @@ export function ChatSessionInspectorPopover({
 
           {/* Operational Settings */}
           <div className="space-y-3 pt-1 border-t border-border-subtle">
-            <label className="flex items-center justify-between cursor-pointer rounded-lg p-2 hover:bg-surface-hover transition-colors">
+            <label
+              className={`flex items-center justify-between rounded-lg p-2 transition-colors ${
+                durableUnavailable
+                  ? 'opacity-60 cursor-not-allowed'
+                  : 'cursor-pointer hover:bg-surface-hover'
+              }`}
+            >
               <div className="pr-2">
                 <div className="text-xs font-medium text-text">Keep running across refreshes</div>
                 <div className="text-xs text-text-muted">
-                  Saves longer runs server-side so you can reload safely.
+                  {durableUnavailable
+                    ? 'Background workflow service is unavailable right now.'
+                    : 'Saves longer runs server-side so you can reload safely.'}
                 </div>
               </div>
               <input
                 type="checkbox"
-                checked={durableMode}
+                checked={durableUnavailable ? false : durableMode}
+                disabled={durableUnavailable}
                 onChange={(e) => onDurableModeChange(e.target.checked)}
-                className="h-4 w-4 rounded accent-action cursor-pointer"
+                className="h-4 w-4 rounded accent-action cursor-pointer disabled:cursor-not-allowed"
                 aria-label="Durable Mode"
               />
             </label>

@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { ConfirmationDialog } from '@vaeloom/ui-kit';
+import { ConfirmationDialog, ErrorState } from '@vaeloom/ui-kit';
 import { ExecutionTimeline } from '@/components/execution/ExecutionTimeline';
 import { useRealtime } from '@/components/providers/RealtimeProvider';
 import { useChatAutoScroll } from '@/hooks/useChatAutoScroll';
@@ -11,27 +12,12 @@ import { ChatEmptyState } from './ChatEmptyState';
 import { ChatHeader } from './ChatHeader';
 import { ChatMessageList } from './ChatMessageList';
 import { ChatThreadRail } from './ChatThreadRail';
-import { ChatSubpagesNav, AgentSquadsView, ModelMatrixView } from './ChatSubpages';
-import { MemoryVaultExplorer } from './MemoryVaultExplorer';
 import { ChatMemoryDrawer } from './ChatMemoryDrawer';
 import { useChatStore } from './chat-store';
 import { useWorkspaceCapabilities } from '@/hooks/useWorkspace';
 import { getAgentForSkill } from '@/components/capabilities/skills/SkillIntegrationBar';
 import { MAX_INPUT_LENGTH, type ChatSkill, type MentionTarget } from './types';
 
-/**
- * Chat composition shell.
- *
- * This file used to be 2,063 lines holding the transcript, the composer, the
- * thread rail, the send pipeline and two parallel API pathways. State and data
- * moved into `chat-store.ts` + `sse.ts`; presentation moved into the sibling
- * components. What is left is layout and wiring.
- *
- * The structural fixes live in the store, not here: `threads` is the single
- * source of truth (the old component kept a second `messages` array that
- * diverged on every streamed token), and telemetry is reported rather than
- * invented.
- */
 export function ChatWindow({ workspaceId }: { workspaceId: string }) {
   const store = useChatStore(workspaceId);
   const searchParams = useSearchParams();
@@ -40,7 +26,8 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
   const paramPrompt = searchParams?.get('prompt');
   const paramAgent = searchParams?.get('agent');
   const paramSkill = searchParams?.get('skill');
-  const paramTab = searchParams?.get('tab');
+  const paramSquad = searchParams?.get('squad');
+  const paramModels = searchParams?.get('models');
   const [activeSkill, setActiveSkill] = useState<string | null>(null);
   const [pendingPrefill, setPendingPrefill] = useState<{
     prompt: string;
@@ -65,18 +52,10 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
       }));
   }, [rawSkills]);
 
-  // Mobile drawer. Defaults closed: the old component defaulted it open, so a
-  // phone loaded /chat behind an 82%-width thread list with no close button.
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-
-  useEffect(() => {
-    if (paramTab === 'squads' || paramTab === 'models' || paramTab === 'memory') {
-      store.setActiveTab(paramTab);
-    }
-  }, [paramTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Deep-link integration from Documents Hub / Detail page
   useEffect(() => {
@@ -92,9 +71,7 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     }
   }, [docName, docId, store.catalogState]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Deep-link integration from Skills & Capabilities Hub (?skill=... or ?agent=...).
-  // A prefill never silently destroys a draft: when one exists, the user
-  // confirms the replacement first (T4(a) — prefill-overwrite with confirm).
+  // Deep-link integration from Skills & Capabilities Hub (?skill=... or ?agent=...)
   useEffect(() => {
     const signature = `${paramSkill ?? ''}|${paramPrompt ?? ''}|${paramAgent ?? ''}`;
     if (paramSkill) {
@@ -187,7 +164,6 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     return [...agentTargets, ...skillTargets];
   }, [canonicalAgents, store.commands, enabledSkills]);
 
-  /** Tailwind bg-* class per agent, taken from the backend palette via the command list. */
   const agentColors = useMemo(() => {
     const map: Record<string, string> = {};
     for (const c of store.commands) {
@@ -196,11 +172,6 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     return map;
   }, [store.commands]);
 
-  /* `ChatMessageItem` is memoised, so every callback that reaches it must keep its
-     identity across renders — an inline arrow here re-renders the entire transcript
-     on each streamed token, which is the exact cost the memo boundary removes. The
-     store's own actions are already `useCallback`-stable; only the three that need
-     a different signature need wrapping. */
   const { copyMessage, decideProposal, send } = store;
 
   const handleSend = useCallback((text?: string) => void send(text), [send]);
@@ -238,6 +209,34 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     return Math.max(0, Math.ceil(totalChars / 3.8));
   }, [store.messages]);
 
+  // Refuse to render stuck "Loading…" chrome or fallback models for an unowned workspace.
+  if (
+    store.conversationsState === 'error' &&
+    (store.loadErrorStatus === 403 || store.loadErrorStatus === 404)
+  ) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-background px-6">
+        <div className="max-w-md w-full space-y-4 text-center">
+          <ErrorState
+            title={
+              store.loadErrorStatus === 403
+                ? 'Access denied to this workspace'
+                : 'Workspace not found'
+            }
+            message={
+              store.loadErrorStatus === 403
+                ? 'Your signed-in account does not have permission to open this workspace.'
+                : 'This workspace no longer exists or the URL is incorrect.'
+            }
+          />
+          <Link href="/workspace" className="btn-secondary btn-sm inline-flex">
+            Go to your workspaces
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-full w-full overflow-hidden bg-background">
       <ChatThreadRail
@@ -252,8 +251,6 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
         onRename={store.renameThread}
         onDelete={store.deleteThread}
         onClear={store.clearThread}
-        agentCount={agentCount}
-        commandsAvailable={store.commandsState === 'ready' ? store.commands.length : null}
       />
 
       <div className="flex min-w-0 flex-1 flex-col bg-background">
@@ -263,6 +260,7 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
           agentCount={agentCount}
           durableMode={store.durableMode}
           onDurableModeChange={store.setDurableMode}
+          durableUnavailable={store.durableUnavailable}
           connectionStatus={connectionStatus}
           drawerOpen={drawerOpen}
           onToggleDrawer={() => setDrawerOpen((v) => !v)}
@@ -272,9 +270,13 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
           selectedModel={store.selectedModel}
           onSelectModel={store.setSelectedModel}
           availableModels={store.availableModels}
+          defaultModelsOpen={paramModels === 'open'}
           temperature={store.temperature}
           onTemperatureChange={store.setTemperature}
           selectedSquad={store.selectedSquad}
+          onToggleSquadAgent={store.toggleSquadAgent}
+          onSelectSquad={store.setSelectedSquad}
+          defaultSquadOpen={paramSquad === 'open'}
           onToggleMemoryDrawer={() => store.setIsMemoryDrawerOpen(true)}
           contextTotalTokens={contextTotalTokens}
           contextMaxTokens={contextMaxTokens}
@@ -282,131 +284,68 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
           isCompacting={store.isCompacting}
         />
 
-        <ChatSubpagesNav activeTab={store.activeTab} onTabChange={store.setActiveTab} />
-
-        {store.activeTab === 'stream' && (
-          <div
-            id="panel-stream"
-            role="tabpanel"
-            aria-labelledby="tab-stream"
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              {store.workflowId && (
-                <div className="mx-auto w-full max-w-[768px] shrink-0 px-4 pt-4 md:px-6">
-                  <ExecutionTimeline
-                    workflowId={store.workflowId}
-                    agentName={store.selectedAgent !== 'auto' ? store.selectedAgent : undefined}
-                    ragStatus={store.ragStatus}
-                  />
-                </div>
-              )}
-
-              <ChatMessageList
-                messages={store.messages}
-                busy={store.busy}
-                agentColors={agentColors}
-                scrollRef={scrollRef}
-                onScroll={handleScroll}
-                showNewMessages={showNewMessages}
-                scrollToNewest={() => scrollToBottom('smooth')}
-                emptyState={
-                  <ChatEmptyState
-                    commands={store.commands}
-                    commandsState={store.commandsState}
-                    {...(store.commandsError ? { commandsError: store.commandsError } : {})}
-                    onPickCommand={handlePickCommand}
-                    onSend={(text) => void store.send(text)}
-                    activeAgent={store.selectedAgent}
-                  />
-                }
-                onCopy={handleCopy}
-                onRetry={store.retry}
-                onEdit={store.editUserMessage}
-                onDelete={store.deleteMessage}
-                onDecide={handleDecide}
-                onSend={handleSend}
-                onPinToMemory={store.pinMessageToMemory}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {store.workflowId && (
+            <div className="mx-auto w-full max-w-[768px] shrink-0 px-4 pt-4 md:px-6">
+              <ExecutionTimeline
+                workflowId={store.workflowId}
+                agentName={store.selectedAgent !== 'auto' ? store.selectedAgent : undefined}
+                ragStatus={store.ragStatus}
               />
             </div>
+          )}
 
-            <ChatComposer
-              value={store.input}
-              onChange={store.setInput}
-              onSubmit={handleSend}
-              onStop={store.stop}
-              busy={store.busy}
-              commands={store.commands}
-              commandsState={store.commandsState}
-              {...(store.commandsError ? { commandsError: store.commandsError } : {})}
-              mentionTargets={mentionTargets}
-              selectedAgent={store.selectedAgent}
-              onSelectAgent={store.setSelectedAgent}
-              attachment={store.attachment}
-              onAttachment={store.setAttachment}
-              maxLength={MAX_INPUT_LENGTH}
-              persistenceError={store.persistenceError}
-              inputRef={inputRef}
-              selectedSquad={store.selectedSquad}
-              onToggleSquadAgent={store.toggleSquadAgent}
-              enabledSkills={enabledSkills}
-              activeSkill={activeSkill}
-              onActiveSkillChange={setActiveSkill}
-              showQuickPills={store.messages.length > 0}
-            />
-          </div>
-        )}
+          <ChatMessageList
+            messages={store.messages}
+            busy={store.busy}
+            agentColors={agentColors}
+            scrollRef={scrollRef}
+            onScroll={handleScroll}
+            showNewMessages={showNewMessages}
+            scrollToNewest={() => scrollToBottom('smooth')}
+            emptyState={
+              <ChatEmptyState
+                commands={store.commands}
+                commandsState={store.commandsState}
+                {...(store.commandsError ? { commandsError: store.commandsError } : {})}
+                onPickCommand={handlePickCommand}
+                onSend={(text) => void store.send(text)}
+                activeAgent={store.selectedAgent}
+              />
+            }
+            onCopy={handleCopy}
+            onRetry={store.retry}
+            onEdit={store.editUserMessage}
+            onDelete={store.deleteMessage}
+            onDecide={handleDecide}
+            onSend={handleSend}
+            onPinToMemory={store.pinMessageToMemory}
+          />
+        </div>
 
-        {store.activeTab === 'squads' && (
-          <div
-            id="panel-squads"
-            role="tabpanel"
-            aria-labelledby="tab-squads"
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <AgentSquadsView
-              selectedSquad={store.selectedSquad}
-              onToggleAgent={store.toggleSquadAgent}
-              onSelectSquad={store.setSelectedSquad}
-              onActivateSquad={() => store.setActiveTab('stream')}
-            />
-          </div>
-        )}
-
-        {store.activeTab === 'models' && (
-          <div
-            id="panel-models"
-            role="tabpanel"
-            aria-labelledby="tab-models"
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <ModelMatrixView
-              availableModels={store.availableModels}
-              selectedModel={store.selectedModel}
-              onSelectModel={store.setSelectedModel}
-              temperature={store.temperature}
-              onTemperatureChange={store.setTemperature}
-            />
-          </div>
-        )}
-
-        {store.activeTab === 'memory' && (
-          <div
-            id="panel-memory"
-            role="tabpanel"
-            aria-labelledby="tab-memory"
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            <MemoryVaultExplorer
-              workspaceId={workspaceId}
-              onCiteMemory={(citation) => {
-                store.setInput(store.input ? `${store.input}\n\n${citation}` : citation);
-                store.setActiveTab('stream');
-              }}
-              onOpenVaultDrawer={() => store.setIsMemoryDrawerOpen(true)}
-            />
-          </div>
-        )}
+        <ChatComposer
+          value={store.input}
+          onChange={store.setInput}
+          onSubmit={handleSend}
+          onStop={store.stop}
+          busy={store.busy}
+          commands={store.commands}
+          commandsState={store.commandsState}
+          {...(store.commandsError ? { commandsError: store.commandsError } : {})}
+          mentionTargets={mentionTargets}
+          selectedAgent={store.selectedAgent}
+          onSelectAgent={store.setSelectedAgent}
+          attachment={store.attachment}
+          onAttachment={store.setAttachment}
+          maxLength={MAX_INPUT_LENGTH}
+          persistenceError={store.persistenceError}
+          inputRef={inputRef}
+          selectedSquad={store.selectedSquad}
+          onToggleSquadAgent={store.toggleSquadAgent}
+          enabledSkills={enabledSkills}
+          activeSkill={activeSkill}
+          onActiveSkillChange={setActiveSkill}
+        />
 
         <ChatMemoryDrawer
           isOpen={store.isMemoryDrawerOpen}

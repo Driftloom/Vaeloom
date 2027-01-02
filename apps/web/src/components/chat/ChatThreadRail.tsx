@@ -25,8 +25,8 @@ export interface ChatThreadRailProps {
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onClear: (id: string) => void;
-  agentCount: number | null;
-  commandsAvailable: number | null;
+  agentCount?: number | null;
+  commandsAvailable?: number | null;
 }
 
 const DESKTOP_MEDIA = '(min-width: 768px)';
@@ -94,8 +94,6 @@ export function ChatThreadRail({
   onRename,
   onDelete,
   onClear,
-  agentCount,
-  commandsAvailable,
 }: ChatThreadRailProps): React.JSX.Element {
   const railRef = useRef<HTMLElement | null>(null);
   const openRowRef = useRef<HTMLLIElement | null>(null);
@@ -289,12 +287,6 @@ export function ChatThreadRail({
           </div>
         </div>
 
-        <div className="border-b border-border/40 px-3 py-2">
-          <p className="text-2xs text-text-dim">
-            {agentCount === null ? 'Loading agents…' : `${agentCount} agents available`}
-          </p>
-        </div>
-
         {threads.length > 0 && (
           <div className="border-b border-border/40 px-3 py-2">
             <input
@@ -346,7 +338,9 @@ export function ChatThreadRail({
                         <span className="block truncate text-sm text-text">{t.title}</span>
                         <span className="mt-0.5 block truncate text-2xs text-text-dim">
                           {stamp.length > 0 ? `${stamp} · ` : ''}
-                          {messageCountLabel(t.messages.length)}
+                          {messageCountLabel(
+                            t.messages.length > 0 ? t.messages.length : (t.messageCount ?? 0),
+                          )}
                         </span>
                       </button>
                       <button
@@ -470,17 +464,6 @@ export function ChatThreadRail({
               })}
             </ul>
           )}
-        </div>
-
-        <div className="border-t border-border/40 p-3">
-          <p className="text-2xs text-text-dim">
-            {commandsAvailable === null
-              ? 'Loading commands…'
-              : `${commandsAvailable} commands available`}
-          </p>
-          <p className="mt-1 text-2xs leading-relaxed text-text-dim">
-            BYOK → <span className="font-mono text-text">Settings → API Keys</span>
-          </p>
         </div>
       </aside>
     </>

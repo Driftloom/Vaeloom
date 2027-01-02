@@ -66,6 +66,7 @@ jest.mock('../conversation-api', () => ({
     remove: jest.fn(),
     clearMessages: jest.fn(),
     appendMessage: jest.fn(),
+    deleteMessage: jest.fn(),
   },
 }));
 
@@ -85,6 +86,7 @@ const convRename = ConversationApi.rename as unknown as jest.Mock;
 const convRemove = ConversationApi.remove as unknown as jest.Mock;
 const convClear = ConversationApi.clearMessages as unknown as jest.Mock;
 const convAppend = ConversationApi.appendMessage as unknown as jest.Mock;
+const convDeleteMessage = ConversationApi.deleteMessage as unknown as jest.Mock;
 
 const WORKSPACE = 'ws-1';
 const STORAGE_KEY = `vaeloom.threads.${WORKSPACE}`;
@@ -226,6 +228,17 @@ function installFakeServer(): void {
     found.messageCount = 0;
     return { ok: true as const, data: null };
   });
+  convDeleteMessage.mockImplementation(
+    async (_ws: string, conversationId: string, messageId: string) => {
+      const found = server.get(conversationId);
+      if (!found) return { ok: false as const, error: 'not found', status: 404 };
+      const idx = found.messages.findIndex((m) => m.id === messageId || m.clientId === messageId);
+      if (idx < 0) return { ok: false as const, error: 'not found', status: 404 };
+      found.messages.splice(idx, 1);
+      found.messageCount = found.messages.length;
+      return { ok: true as const, data: null };
+    },
+  );
 }
 
 /** Seed server-side history, the way a real workspace that already has rows looks. */
@@ -1488,9 +1501,7 @@ describe('useChatStore', () => {
       expect(result.current.messages.map((m) => m.id)).toEqual(['a1']);
     });
 
-    it('says the delete is local-only, because the contract has no per-message delete', async () => {
-      // Claiming the message was deleted everywhere when it was not is exactly the
-      // fabricated-confidence class of defect this refactor removed.
+    it('persists deletes to the server instead of marking them local-only', async () => {
       seedThread(
         [
           msg({ id: 'u1', role: 'user', text: 'q1' }),
@@ -1500,12 +1511,37 @@ describe('useChatStore', () => {
       );
 
       const { result } = await renderStore();
-      act(() => {
+      await act(async () => {
         result.current.deleteMessage('u1');
       });
+      await settleFlush();
 
-      expect(result.current.persistenceError).toContain('this tab only');
-      expect(result.current.persistenceError).toContain('no per-message delete endpoint');
+      expect(convDeleteMessage).toHaveBeenCalledWith(WORKSPACE, 'cv-1', 'u1');
+      expect(convDeleteMessage).toHaveBeenCalledWith(WORKSPACE, 'cv-1', 'a1');
+      expect(result.current.persistenceError).toBeNull();
+      expect(server.get('cv-1')?.messages).toHaveLength(0);
+    });
+
+    it('rolls back and toasts when the server refuses a message delete', async () => {
+      seedThread(
+        [
+          msg({ id: 'u1', role: 'user', text: 'q1' }),
+          msg({ id: 'a1', role: 'agent', text: 'a1', replyTo: 'u1' }),
+        ],
+        'cv-1',
+      );
+      convDeleteMessage.mockResolvedValue({ ok: false as const, error: '500 boom', status: 500 });
+
+      const { result } = await renderStore();
+      await act(async () => {
+        result.current.deleteMessage('u1');
+      });
+      await settleFlush();
+
+      expect(result.current.messages.map((m) => m.id)).toEqual(['u1', 'a1']);
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({ tone: 'error', title: 'Could not delete message' }),
+      );
     });
   });
 
@@ -2045,6 +2081,32 @@ describe('useChatStore', () => {
       // queued — which is why this asserts absence of the cap message rather than
       // a null syncError.
       expect(result.current.syncError).not.toMatch(/unsent messages queued/);
+    });
+  });
+
+  describe('chat preferences persistence', () => {
+    it('restores model, temperature, and squad across remount without overwriting storage with defaults', async () => {
+      const first = await renderStore();
+      act(() => {
+        first.result.current.setSelectedModel('gpt-oss-120b');
+        first.result.current.setTemperature(0.2);
+        first.result.current.setSelectedSquad(['ats', 'resume']);
+      });
+      first.unmount();
+
+      const second = await renderStore();
+      expect(second.result.current.selectedModel).toBe('gpt-oss-120b');
+      expect(second.result.current.temperature).toBe(0.2);
+      expect(second.result.current.selectedSquad).toEqual(['ats', 'resume']);
+      second.unmount();
+
+      // Ensure hydration itself did not overwrite localStorage back to defaults.
+      const stored = JSON.parse(localStorage.getItem(`vaeloom.chat.prefs.${WORKSPACE}`) ?? '{}');
+      expect(stored).toEqual({
+        model: 'gpt-oss-120b',
+        temperature: 0.2,
+        squad: ['ats', 'resume'],
+      });
     });
   });
 });

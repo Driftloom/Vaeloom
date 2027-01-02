@@ -171,7 +171,9 @@ export function ParallelAgentStreamCard({
                 {output.tokens ? (
                   <ChatMarkdown>{output.tokens}</ChatMarkdown>
                 ) : output.summary ? (
-                  <p className="text-text italic">{output.summary}</p>
+                  <p className="text-text">{output.summary}</p>
+                ) : output.status === 'error' ? (
+                  <p className="text-error-fg">{output.error || 'Could not complete this step.'}</p>
                 ) : (
                   <p className="text-text-dim italic text-[11px]">Analyzing request…</p>
                 )}

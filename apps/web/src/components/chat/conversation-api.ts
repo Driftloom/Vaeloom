@@ -645,6 +645,24 @@ export const ConversationApi = {
     }
   },
 
+  /** `DELETE /conversations/{id}/messages/{messageId}` → 204. Accepts UUID or client_id. */
+  async deleteMessage(
+    workspaceId: string,
+    conversationId: string,
+    messageId: string,
+    signal?: AbortSignal,
+  ): Promise<ApiResult<null>> {
+    try {
+      await api.delete<void>(
+        `${base(workspaceId)}/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
+        signal ? { signal } : undefined,
+      );
+      return apiOk(null);
+    } catch (err) {
+      return failure<null>(err, 'Could not delete the message.');
+    }
+  },
+
   /**
    * `POST /conversations/{id}/messages` → 201.
    *

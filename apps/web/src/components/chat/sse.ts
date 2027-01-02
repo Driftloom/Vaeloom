@@ -569,7 +569,10 @@ function reduceEvent(
         ...next.parallelOutputs,
         [agent]: {
           ...existing,
-          tokens: existing.tokens + tok,
+          tokens:
+            existing.tokens && (tok === existing.tokens || existing.tokens.endsWith(tok))
+              ? existing.tokens
+              : existing.tokens + tok,
           status: 'streaming' as const,
         },
       };
@@ -604,7 +607,12 @@ function reduceEvent(
       const agent = str(data['agent']) ?? 'specialist';
       const isOk =
         data['status'] === 'success' || data['status'] === 'done' || data['status'] === 'completed';
-      const summary = str(data['summary']) ?? str(data['result']);
+      const rawResult = data['result'];
+      const nestedSummary =
+        rawResult && typeof rawResult === 'object' && !Array.isArray(rawResult)
+          ? str((rawResult as Record<string, unknown>)['summary'])
+          : undefined;
+      const summary = str(data['summary']) ?? nestedSummary ?? str(rawResult);
       const existing = next.parallelOutputs[agent] ?? {
         agent,
         status: 'streaming' as const,

@@ -528,41 +528,6 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
           </div>
         )}
 
-        {showQuickPills && value.trim().length === 0 && (
-          <div className="mb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs">
-            {[
-              {
-                label: 'Tailor resume',
-                prompt: '/tailor-resume Staff Distributed Systems Engineer',
-              },
-              {
-                label: 'Audit ATS score',
-                prompt: '/ats-audit Evaluate ATS parseability and keywords',
-              },
-              {
-                label: 'Find jobs',
-                prompt: '/job-radar Senior Full-Stack Engineer remote',
-              },
-              {
-                label: 'STAR prep',
-                prompt: '/star-prep Conflict resolution with engineering leadership',
-              },
-            ].map((pill) => (
-              <button
-                key={pill.label}
-                type="button"
-                onClick={() => {
-                  onChange(pill.prompt);
-                  textareaRef.current?.focus();
-                }}
-                className="shrink-0 rounded-full border border-border bg-surface-100 px-3 py-1 text-xs text-text-secondary hover:border-border-strong hover:bg-surface-hover hover:text-text transition-colors"
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
-        )}
-
         <div
           className={`flex items-end gap-2 rounded-[24px] border bg-surface px-2 py-2 transition-colors motion-reduce:transition-none ${
             dragOver ? 'border-primary ring-2 ring-primary/20' : 'border-border/50'
@@ -690,29 +655,25 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
               is dropped from the accessibility tree, so `aria-describedby` would
               resolve to nothing on a phone. */}
           <div id={hintId} className="text-xs text-text-dim">
-            <span className="hidden sm:inline">
-              <span aria-hidden="true">⏎</span> send
-              <span className="sr-only">Enter sends your message.</span>
-              {' · '}
-              <span aria-hidden="true">⇧⏎</span> newline
-              <span className="sr-only">Shift plus Enter inserts a line break.</span>
-              {' · '}
-              <span className="font-mono">@</span> agents · <span className="font-mono">/</span>{' '}
-              commands
+            <span className="sr-only">
+              Enter sends your message. Shift plus Enter inserts a line break. Type @ to mention an
+              agent or / to run a command.
             </span>
           </div>
-          <span
-            aria-live={nearLimit ? 'polite' : undefined}
-            className={`shrink-0 font-mono text-xs ${
-              nearLimit || length >= maxLength * 0.9
-                ? 'text-error-fg'
-                : length >= maxLength * 0.75
-                  ? 'text-warning-fg'
-                  : 'text-text-dim'
-            }`}
-          >
-            ~{Math.max(0, Math.ceil(length / 3.8))} tok · {length}/{maxLength}
-          </span>
+          {(length > 0 || nearLimit) && (
+            <span
+              aria-live={nearLimit ? 'polite' : undefined}
+              className={`shrink-0 font-mono text-xs tabular-nums ${
+                nearLimit || length >= maxLength * 0.9
+                  ? 'text-error-fg'
+                  : length >= maxLength * 0.75
+                    ? 'text-warning-fg'
+                    : 'text-text-dim'
+              }`}
+            >
+              ~{Math.max(0, Math.ceil(length / 3.8))} tok · {length}/{maxLength}
+            </span>
+          )}
         </div>
 
         {/* The stop button is a shape, not a state announcement. */}

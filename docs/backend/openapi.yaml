@@ -1983,6 +1983,61 @@ paths:
         '429': *id001
       security:
       - BearerAuth: []
+  /api/v1/workspaces/{workspace_id}/conversations/{conversation_id}/messages/{message_id}:
+    delete:
+      tags:
+      - conversations
+      summary: Delete Message
+      description: Delete a single message by UUID or client_id inside the conversation.
+      operationId: delete_message_api_v1_workspaces__workspace_id__conversations__conversation_id__messages__message_id__delete
+      parameters:
+      - name: workspace_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Workspace Id
+      - name: conversation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Conversation Id
+      - name: message_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Message Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
   /api/v1/workspaces/{workspace_id}/conversations/{conversation_id}/messages/{message_id}/pin-memory:
     post:
       tags:

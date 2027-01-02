@@ -482,7 +482,7 @@ html.high-contrast,
   }
 
   ::selection {
-    @apply bg-primary/30 text-text;
+    @apply bg-primary/25;
   }
 
   :focus-visible {

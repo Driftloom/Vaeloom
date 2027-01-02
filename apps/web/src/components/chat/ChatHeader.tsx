@@ -1,8 +1,9 @@
 import type { JSX } from 'react';
-import { ChevronRightIcon, UsersIcon } from '@vaeloom/ui-kit';
+import { ChevronRightIcon } from '@vaeloom/ui-kit';
 import type { ModelOption } from './types';
 import { ChatModelSelector } from './ChatModelSelector';
 import { ChatSessionInspectorPopover } from './ChatSessionInspectorPopover';
+import { ChatSquadPopover } from './ChatSquadPopover';
 
 export interface ChatHeaderProps {
   workspaceId: string;
@@ -10,6 +11,7 @@ export interface ChatHeaderProps {
   agentCount: number | null;
   durableMode: boolean;
   onDurableModeChange: (v: boolean) => void;
+  durableUnavailable?: boolean;
   connectionStatus: string | undefined;
   drawerOpen: boolean;
   onToggleDrawer: () => void;
@@ -19,9 +21,13 @@ export interface ChatHeaderProps {
   selectedModel?: string;
   onSelectModel?: (modelId: string) => void;
   availableModels?: ModelOption[];
+  defaultModelsOpen?: boolean;
   temperature?: number;
   onTemperatureChange?: (temp: number) => void;
   selectedSquad?: string[];
+  onToggleSquadAgent?: (agentId: string) => void;
+  onSelectSquad?: (squad: string[]) => void;
+  defaultSquadOpen?: boolean;
   onToggleMemoryDrawer?: () => void;
   contextTotalTokens?: number;
   contextMaxTokens?: number;
@@ -40,6 +46,7 @@ export function ChatHeader({
   agentCount,
   durableMode,
   onDurableModeChange,
+  durableUnavailable = false,
   connectionStatus,
   drawerOpen,
   onToggleDrawer,
@@ -49,9 +56,13 @@ export function ChatHeader({
   selectedModel,
   onSelectModel,
   availableModels,
+  defaultModelsOpen = false,
   temperature = 0.7,
   onTemperatureChange,
   selectedSquad = [],
+  onToggleSquadAgent,
+  onSelectSquad,
+  defaultSquadOpen = false,
   onToggleMemoryDrawer,
   contextTotalTokens,
   contextMaxTokens,
@@ -68,9 +79,9 @@ export function ChatHeader({
   const isAuto = agentName === 'auto';
 
   return (
-    <div className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-1.5 sm:gap-3 border-b border-border/60 px-2.5 sm:px-5 bg-surface">
+    <div className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-1 sm:gap-3 border-b border-border-subtle px-2.5 sm:px-5 bg-surface">
       {/* Identity & Navigation Zone */}
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2 overflow-hidden">
+      <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
         <button
           type="button"
           onClick={onToggleDrawer}
@@ -110,42 +121,38 @@ export function ChatHeader({
           · {workspaceId.slice(0, 8)}
         </span>
 
-        {/* Resilient Agent Badge: hidden on narrow 375px so controls never overflow */}
-        <span
-          className={`hidden sm:inline-flex min-w-[4.25rem] max-w-[10rem] items-center gap-1.5 truncate rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors shrink-0 ${
-            isAuto
-              ? 'border-border bg-surface-100 text-text-secondary'
-              : 'border-action/60 bg-action/15 text-text'
-          }`}
-          title={`Active Agent: ${isAuto ? 'Auto' : agentName}`}
-        >
+        {!isAuto && (
           <span
-            aria-hidden="true"
-            className={`h-1.5 w-1.5 shrink-0 rounded-full ${isAuto ? 'bg-text-dim' : 'bg-action'}`}
-          />
-          <span className="truncate">{isAuto ? 'Auto' : agentName}</span>
-        </span>
-
-        {selectedSquad.length > 1 && (
-          <span className="hidden md:inline-flex items-center gap-1 rounded-full border border-border bg-surface-200 px-2 py-0.5 text-xs text-text shrink-0">
-            <UsersIcon size={12} aria-hidden="true" />
-            <span>Squad: {selectedSquad.length}</span>
+            className="hidden sm:inline-flex min-w-0 max-w-[10rem] items-center gap-1.5 truncate rounded-full border border-border-strong bg-surface-100 px-2.5 py-0.5 text-xs font-medium text-text shrink-0"
+            title={`Active Agent: ${agentName}`}
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-domain-chat" />
+            <span className="truncate">{agentName}</span>
           </span>
         )}
 
         {connectionStatus !== undefined && (
           <span
-            className="hidden lg:inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-100 px-2 py-0.5 text-xs whitespace-nowrap"
+            className="hidden lg:inline-flex shrink-0 items-center gap-1.5 px-1.5 py-0.5 text-xs whitespace-nowrap"
             title={`Realtime: ${connectionStatus}`}
           >
             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusDot}`} />
-            <span className="sr-only 2xl:not-sr-only text-text-secondary">{connectionStatus}</span>
+            <span className="sr-only 2xl:not-sr-only text-text-dim">{connectionStatus}</span>
           </span>
         )}
       </div>
 
-      {/* Action Zone: Model Selector, Session Inspector Popover, New Chat */}
-      <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
+      {/* Action Zone: Squad, Model, Session Controls, New Chat */}
+      <div className="flex min-w-0 shrink-0 items-center gap-1 sm:gap-2">
+        {onToggleSquadAgent && onSelectSquad && (
+          <ChatSquadPopover
+            selectedSquad={selectedSquad}
+            onToggleAgent={onToggleSquadAgent}
+            onSelectSquad={onSelectSquad}
+            defaultOpen={defaultSquadOpen}
+          />
+        )}
+
         {selectedModel && onSelectModel && availableModels && (
           <ChatModelSelector
             selectedModel={selectedModel}
@@ -153,12 +160,9 @@ export function ChatHeader({
             availableModels={availableModels}
             temperature={temperature}
             onTemperatureChange={onTemperatureChange ?? (() => {})}
+            defaultOpen={defaultModelsOpen}
           />
         )}
-
-        <span className="hidden text-xs text-text-muted 2xl:inline whitespace-nowrap shrink-0">
-          {agentCount === null ? 'Loading agents…' : `${agentCount} agents`}
-        </span>
 
         <ChatSessionInspectorPopover
           totalTokens={contextTotalTokens}
@@ -166,6 +170,7 @@ export function ChatHeader({
           modelId={selectedModel ?? 'default'}
           durableMode={durableMode}
           onDurableModeChange={onDurableModeChange}
+          durableUnavailable={durableUnavailable}
           onCompact={onCompact}
           isCompacting={isCompacting}
           onToggleMemoryDrawer={onToggleMemoryDrawer}
