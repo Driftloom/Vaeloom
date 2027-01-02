@@ -51,12 +51,12 @@ class ConversationAgent(BaseAgent):
                 "proposals": [],
                 "questions": [],
                 "action_chips": [
-                    "📄 Resume Studio",
-                    "🔍 Find Target Roles",
-                    "📊 ATS Health Audit",
-                    "📅 Calendar & Deadlines",
-                    "🧠 Memory Notes",
-                    "🔄 Sync Vault",
+                    "Resume studio",
+                    "Find target roles",
+                    "ATS audit",
+                    "Calendar and deadlines",
+                    "Search my notes",
+                    "Sync vault",
                 ],
             },
         }
