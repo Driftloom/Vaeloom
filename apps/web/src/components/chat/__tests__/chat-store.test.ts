@@ -2085,7 +2085,12 @@ describe('useChatStore', () => {
   });
 
   describe('chat preferences persistence', () => {
-    it('restores model, temperature, reasoningEffort, and squad across remount without overwriting storage with defaults', async () => {
+    it('restores model, temperature, reasoningEffort, and squad across remount when model exists in live list', async () => {
+      (agentApi.listModels as jest.Mock).mockResolvedValueOnce({
+        models: [{ id: 'gpt-oss-120b', name: 'GPT-OSS 120B', provider: 'groq', tier: 'fast' }],
+        total: 1,
+        defaultModel: 'gpt-oss-120b',
+      });
       const first = await renderStore();
       act(() => {
         first.result.current.setSelectedModel('gpt-oss-120b');
@@ -2095,6 +2100,11 @@ describe('useChatStore', () => {
       });
       first.unmount();
 
+      (agentApi.listModels as jest.Mock).mockResolvedValueOnce({
+        models: [{ id: 'gpt-oss-120b', name: 'GPT-OSS 120B', provider: 'groq', tier: 'fast' }],
+        total: 1,
+        defaultModel: 'gpt-oss-120b',
+      });
       const second = await renderStore();
       expect(second.result.current.selectedModel).toBe('gpt-oss-120b');
       expect(second.result.current.temperature).toBe(0.2);
@@ -2110,6 +2120,20 @@ describe('useChatStore', () => {
         reasoningEffort: 'high',
         squad: ['ats', 'resume'],
       });
+    });
+
+    it('clears selectedModel honestly with zero fake fallback models when API returns empty', async () => {
+      (agentApi.listModels as jest.Mock).mockResolvedValueOnce({
+        models: [],
+        providers: [{ id: 'openai', label: 'OpenAI', status: 'missing_key', modelCount: 0 }],
+        total: 0,
+        defaultModel: null,
+      });
+      const view = await renderStore();
+      expect(view.result.current.availableModels).toEqual([]);
+      expect(view.result.current.selectedModel).toBe('');
+      expect(view.result.current.providers).toHaveLength(1);
+      view.unmount();
     });
   });
 });

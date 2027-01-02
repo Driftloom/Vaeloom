@@ -3486,9 +3486,68 @@ paths:
       tags:
       - agents
       summary: Get Models
-      description: Return dynamic foundation model matrix from the single registry
-        plus BYOK keys.
+      description: Discover live chat models from configured provider credentials
+        (platform + BYOK).
       operationId: get_models_api_v1_agents_models_get
+      parameters:
+      - name: workspace_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Workspace Id
+      - name: refresh
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Refresh
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                title: Response Get Models Api V1 Agents Models Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Unauthorized — missing or invalid Bearer JWT access token.
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                  title:
+                    type: string
+                  status:
+                    type: integer
+                  detail:
+                    type: string
+                required:
+                - detail
+        '429': *id001
+      security:
+      - BearerAuth: []
+  /api/v1/agents/models/refresh:
+    post:
+      tags:
+      - agents
+      summary: Refresh Models
+      description: Bypass cache and re-query every configured provider's live /models
+        endpoint.
+      operationId: refresh_models_api_v1_agents_models_refresh_post
       parameters:
       - name: workspace_id
         in: query
@@ -3506,7 +3565,7 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-                title: Response Get Models Api V1 Agents Models Get
+                title: Response Refresh Models Api V1 Agents Models Refresh Post
         '422':
           description: Validation Error
           content:

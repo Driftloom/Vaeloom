@@ -188,7 +188,7 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
     () => store.availableModels.find((m) => m.id === store.selectedModel),
     [store.availableModels, store.selectedModel],
   );
-  const contextMaxTokens = activeModelOption?.maxTokens ?? 32768;
+  const contextMaxTokens = activeModelOption?.maxTokens ?? undefined;
 
   const contextTotalTokens = useMemo(() => {
     const lastMsgWithUsage = [...store.messages].reverse().find((m) => m.tokenUsage?.totalTokens);
@@ -278,6 +278,12 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
                 commandsError={store.commandsState === 'error' ? store.commandsError : undefined}
                 commandsState={store.commandsState}
                 onSend={(text) => void store.send(text)}
+                workspaceId={workspaceId}
+                hasModels={store.availableModels.length > 0}
+                modelsLoading={store.modelsLoading}
+                modelsError={store.modelsError}
+                providers={store.providers}
+                onRefreshModels={() => void store.refreshModels()}
               />
             }
             onCopy={handleCopy}
@@ -315,6 +321,11 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
           selectedModel={store.selectedModel}
           onSelectModel={store.setSelectedModel}
           availableModels={store.availableModels}
+          providers={store.providers}
+          modelsLoading={store.modelsLoading}
+          modelsError={store.modelsError}
+          modelsFetchedAt={store.modelsFetchedAt}
+          onRefreshModels={() => void store.refreshModels()}
           defaultModelsOpen={paramModels === 'open'}
           temperature={store.temperature}
           onTemperatureChange={store.setTemperature}

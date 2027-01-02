@@ -588,166 +588,21 @@ class ModelRouter:
 model_router = ModelRouter()
 
 # Curated chat model IDs exposed by default in GET /api/v1/agents/models.
-# Additional user/workspace custom_models from provider_keys (OpenRouter,
-# custom OpenAI-compatible endpoints, etc.) are merged dynamically.
-_DEFAULT_CHAT_MODEL_IDS: tuple[str, ...] = (
-    "gemma4:31b",
-    "typesafe-ai/jev",
-    "openai/gpt-oss-120b",
-    "gemini-3.5-flash",
-    "gemini-2.5-pro",
-    "gpt-4o",
-    "o3-mini",
-    "claude-3-5-sonnet-20241022",
-    "claude-3-7-sonnet-20250219",
-)
-
-
 async def build_model_catalog_payload(
     *,
     settings: Any,
     db: AsyncSession | None = None,
     user_id: str | None = None,
     workspace_id: str | None = None,
+    refresh: bool = False,
 ) -> dict[str, Any]:
-    """Build the unified live model matrix from the single registry plus BYOK keys."""
-    ws_str = str(workspace_id) if workspace_id else None
-    user_keys_by_provider: dict[str, dict[str, Any]] = {}
-    custom_entries: list[dict[str, Any]] = []
+    """Delegate to live provider discovery (zero hardcoded fake chat models)."""
+    from .model_discovery_service import discover_models_payload
 
-    if db is not None and user_id:
-        try:
-            from .provider_key_service import provider_key_service
-
-            rows = await provider_key_service.list_for_user(db, str(user_id), ws_str)
-            # Workspace-scoped keys win over user-global keys for the same provider.
-            for row in rows:
-                if not row.is_active:
-                    continue
-                prov = row.provider.lower()
-                is_ws = row.workspace_id is not None and str(row.workspace_id) == ws_str
-                existing = user_keys_by_provider.get(prov)
-                if existing is None or is_ws:
-                    user_keys_by_provider[prov] = {
-                        "has_key": True,
-                        "source": "workspace" if is_ws else "user",
-                        "base_url": row.base_url,
-                        "custom_models": list(row.custom_models or []),
-                    }
-        except Exception as exc:
-            logger.debug("build_model_catalog_payload: provider key lookup skipped: %s", exc)
-
-    system_ready: dict[str, bool] = {
-        "ollama": bool(getattr(settings, "ollama_api_key", None) or getattr(settings, "ollama_base_url", None)),
-        "typesafe": bool(getattr(settings, "jev_api_key", None)),
-        "groq": bool(
-            getattr(settings, "groq_api_key", None)
-            or (getattr(settings, "llm_provider", None) == "groq" and getattr(settings, "llm_api_key", None))
-        ),
-        "google": bool(getattr(settings, "gemini_api_key", None)),
-        "openai": bool(getattr(settings, "openai_api_key", None)),
-        "anthropic": bool(getattr(settings, "anthropic_api_key", None)),
-        "openrouter": bool(getattr(settings, "openrouter_api_key", None)),
-        "mistral": bool(getattr(settings, "mistral_api_key", None)),
-    }
-
-    default_id = "gemma4:31b"
-    seen_ids: set[str] = set()
-    models: list[dict[str, Any]] = []
-
-    for model_id in _DEFAULT_CHAT_MODEL_IDS:
-        cfg = MODEL_CATALOG.get(model_id)
-        if not cfg:
-            continue
-        seen_ids.add(model_id)
-        prov = cfg.provider
-        has_sys = system_ready.get(prov, False)
-        has_user = prov in user_keys_by_provider
-
-        if cfg.cognitive_role == "byok":
-            status = "ready" if (has_sys or has_user) else "byok_required"
-            badge = "Active (BYOK)" if has_user else ("Platform ready" if has_sys else "BYOK required")
-            desc = (
-                cfg.description
-                if (has_sys or has_user)
-                else f"Requires your {prov.capitalize()} API key. Add it in Workspace Settings."
-            )
-            is_platform = has_sys and not has_user
-        else:
-            status = "ready" if (has_sys or has_user) else "degraded"
-            badge = "Fast routing" if cfg.cognitive_role == "system1" else "Platform ready"
-            desc = cfg.description
-            is_platform = True
-
-        models.append(
-            {
-                "id": cfg.name,
-                "name": cfg.display_name or cfg.name,
-                "provider": prov,
-                "tier": cfg.tier,
-                "maxTokens": cfg.max_tokens,
-                "costPer1kInput": cfg.cost_per_1k_input,
-                "costPer1kOutput": cfg.cost_per_1k_output,
-                "status": status,
-                "healthStatus": status,
-                "health_status": status,
-                "systemRole": cfg.cognitive_role,
-                "cognitiveRole": cfg.cognitive_role,
-                "supportsReasoningEffort": cfg.supports_reasoning_effort,
-                "isPlatformManaged": is_platform,
-                "isDefault": cfg.name == default_id,
-                "isActive": cfg.name == default_id,
-                "badge": badge,
-                "description": desc,
-            }
-        )
-
-    # Append user/workspace configured custom models (OpenRouter, custom Astra/OpenAI-compatible, etc.).
-    for prov, meta in user_keys_by_provider.items():
-        for mid in meta.get("custom_models") or []:
-            if not mid or mid in seen_ids:
-                continue
-            seen_ids.add(mid)
-            known = MODEL_CATALOG.get(mid)
-            reasoning = infer_reasoning_effort_support(mid)
-            label = "OpenRouter" if prov == "openrouter" else ("Custom" if prov == "custom" else f"{prov.capitalize()} BYOK")
-            custom_entries.append(
-                {
-                    "id": mid,
-                    "name": known.display_name if (known and known.display_name) else mid,
-                    "provider": prov,
-                    "tier": known.tier if known else "powerful",
-                    "maxTokens": known.max_tokens if known else 128000,
-                    "costPer1kInput": known.cost_per_1k_input if known else 0.0,
-                    "costPer1kOutput": known.cost_per_1k_output if known else 0.0,
-                    "status": "ready",
-                    "healthStatus": "ready",
-                    "health_status": "ready",
-                    "systemRole": "byok",
-                    "cognitiveRole": "byok",
-                    "supportsReasoningEffort": reasoning,
-                    "isPlatformManaged": False,
-                    "isDefault": False,
-                    "isActive": False,
-                    "isCustom": True,
-                    "badge": label,
-                    "description": (
-                        f"Configured via your {label} endpoint."
-                        if prov == "custom"
-                        else f"Configured via your {label} API key."
-                    ),
-                }
-            )
-
-    models.extend(custom_entries)
-
-    return {
-        "active_default": default_id,
-        "default_model": default_id,
-        "defaultModel": default_id,
-        "models": models,
-        "total": len(models),
-        "platform_managed_count": sum(1 for m in models if m["isPlatformManaged"]),
-        "byok_required_count": sum(1 for m in models if m["status"] == "byok_required"),
-        "custom_count": len(custom_entries),
-    }
+    return await discover_models_payload(
+        settings=settings,
+        db=db,
+        user_id=user_id,
+        workspace_id=workspace_id,
+        refresh=refresh,
+    )

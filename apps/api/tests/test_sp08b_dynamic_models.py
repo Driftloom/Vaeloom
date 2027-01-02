@@ -109,7 +109,8 @@ class TestDynamicModelCatalogAndRouting:
         assert by_id["astra-1"]["status"] == "ready"
         assert by_id["astra-1"]["supportsReasoningEffort"] is False
         assert by_id["deepseek/deepseek-r1"]["supportsReasoningEffort"] is True
-        assert by_id["o3-mini"]["supportsReasoningEffort"] is True
+        # No OpenAI key configured -> o3-mini must NOT be injected statically
+        assert "o3-mini" not in by_id
 
         route = await LLMService()._resolve_model_byok_route(
             "astra-1", user_id=user_id, workspace_id=ws_id, db=db_session

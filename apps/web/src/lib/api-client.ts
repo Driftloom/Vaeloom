@@ -812,31 +812,52 @@ export const agentApi = {
   schedule(agentId: string, body: ScheduleRequest): Promise<ScheduleResponse> {
     return apiClient.post<ScheduleResponse>(`/agents/${agentId}/schedule`, body);
   },
-  listModels(): Promise<{
+  listModels(params?: { workspace_id?: string; refresh?: boolean }): Promise<{
     models: Array<{
       id: string;
       name: string;
       provider: string;
       tier: string;
-      maxTokens: number;
-      costPer1kInput?: number;
-      costPer1kOutput?: number;
+      maxTokens?: number | null;
+      costPer1kInput?: number | null;
+      costPer1kOutput?: number | null;
+      pricingKnown?: boolean;
+      isFree?: boolean;
       healthStatus?: string;
       status?: string;
       isActive?: boolean;
       isDefault?: boolean;
       supportsReasoningEffort?: boolean;
+      supportsTools?: boolean | null;
       isCustom?: boolean;
       isPlatformManaged?: boolean;
-      cognitiveRole?: string;
-      systemRole?: string;
-      badge?: string;
+      source?: string | null;
       description?: string;
     }>;
+    providers?: Array<{
+      id: string;
+      label: string;
+      status: 'connected' | 'error' | 'missing_key';
+      source?: string | null;
+      modelCount: number;
+      error?: string | null;
+      checkedAt?: string | null;
+    }>;
     total: number;
-    defaultModel: string;
+    connectedProviderCount?: number;
+    defaultModel?: string | null;
+    fetchedAt?: string;
   }> {
-    return apiClient.get('/agents/models');
+    return apiClient.get(
+      '/agents/models',
+      params as Record<string, string | number | boolean | undefined | null>,
+    );
+  },
+  refreshModels(workspaceId?: string) {
+    const query = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
+    return apiClient.post<
+      ReturnType<typeof agentApi.listModels> extends Promise<infer T> ? T : never
+    >(`/agents/models/refresh${query}`);
   },
   chat(body: ChatMessage): Promise<{ reply?: string } & Record<string, unknown>> {
     return apiClient.post('/agents/chat', body);

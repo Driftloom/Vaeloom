@@ -85,10 +85,16 @@ async def seed_registries(db: AsyncSession | None = None) -> dict[str, int]:
                 context_window=config.max_tokens,
                 cost_per_1k_input=config.cost_per_1k_input,
                 cost_per_1k_output=config.cost_per_1k_output,
-                capabilities={"tool_calling": True, "structured_output": True},
+                capabilities={
+                    "display_name": config.display_name,
+                    "cognitive_role": config.cognitive_role,
+                    "supports_reasoning_effort": config.supports_reasoning_effort,
+                    "is_platform_managed": config.is_platform_managed,
+                    "description": config.description,
+                },
                 is_active=True,
-                is_default=(model_name == "gpt-4o-mini"),
-                health_status="healthy",
+                is_default=False,
+                health_status="unconfigured",
             )
             db.add(entry)
             stats["models"] += 1

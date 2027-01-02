@@ -1007,23 +1007,49 @@ async def list_agents(
 @router.get("/models", response_model=dict)
 async def get_models(
     workspace_id: str | None = Query(default=None),
+    refresh: bool = Query(default=False),
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Return dynamic foundation model matrix from the single registry plus BYOK keys."""
+    """Discover live chat models from configured provider credentials (platform + BYOK)."""
     from ..config import settings
-    from ..services.model_router import build_model_catalog_payload
+    from ..services.model_discovery_service import discover_models_payload
 
     user_id = current_user.get("sub") or current_user.get("user_id") if current_user else None
 
     if workspace_id:
         await authorize_workspace(db, workspace_id, caller_id(current_user))
 
-    return await build_model_catalog_payload(
+    return await discover_models_payload(
         settings=settings,
         db=db,
         user_id=str(user_id) if user_id else None,
         workspace_id=str(workspace_id) if workspace_id else None,
+        refresh=refresh,
+    )
+
+
+@router.post("/models/refresh", response_model=dict)
+async def refresh_models(
+    workspace_id: str | None = Query(default=None),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Bypass cache and re-query every configured provider's live /models endpoint."""
+    from ..config import settings
+    from ..services.model_discovery_service import discover_models_payload
+
+    user_id = current_user.get("sub") or current_user.get("user_id") if current_user else None
+
+    if workspace_id:
+        await authorize_workspace(db, workspace_id, caller_id(current_user))
+
+    return await discover_models_payload(
+        settings=settings,
+        db=db,
+        user_id=str(user_id) if user_id else None,
+        workspace_id=str(workspace_id) if workspace_id else None,
+        refresh=True,
     )
 
 

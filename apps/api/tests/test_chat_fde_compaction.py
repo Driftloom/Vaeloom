@@ -85,34 +85,84 @@ class TestChatFDECompaction:
         )
         assert res.status_code == 403, "Cross-workspace access must be denied"
 
-    async def test_get_models_honest_discovery(self, client: AsyncClient):
-        """Honesty verification: default model is gemma4:31b, System 1 is Jev, BYOK models require keys."""
+    async def test_get_models_honest_discovery(self, client: AsyncClient, monkeypatch):
+        """Honesty verification: zero configured keys returns empty list; live provider returns real models."""
+        import httpx
+
+        from api.config import settings
+        from api.services import model_discovery_service as mds
+
         headers = await self._auth_header(client)
         ws = await self._create_workspace(client, headers)
 
-        res = await client.get(
+        monkeypatch.setattr(settings, "openai_api_key", "")
+        monkeypatch.setattr(settings, "anthropic_api_key", "")
+        monkeypatch.setattr(settings, "gemini_api_key", "")
+        monkeypatch.setattr(settings, "groq_api_key", "")
+        monkeypatch.setattr(settings, "ollama_api_key", "")
+        monkeypatch.setattr(settings, "ollama_base_url", "https://ollama.com")
+        monkeypatch.setattr(settings, "llm_api_key", "")
+        mds.invalidate_model_discovery_cache()
+
+        res_empty = await client.get(
             f"/api/v1/agents/models?workspace_id={ws}",
+            headers=headers,
+        )
+        assert res_empty.status_code == 200
+        empty_data = res_empty.json()
+        assert empty_data["models"] == []
+        assert empty_data["connectedProviderCount"] == 0
+        assert empty_data["active_default"] is None
+        assert all(p["status"] == "missing_key" for p in empty_data["providers"])
+
+        # Configure OpenRouter key via settings and verify live discovery payload.
+        monkeypatch.setattr(settings, "openrouter_api_key", "sk-or-test-key")
+        mds.invalidate_model_discovery_cache()
+        mds._metadata_cache = None
+
+        class _MockClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def get(self, url: str, headers=None, params=None):
+                if url.startswith("https://openrouter.ai/api/v1/models"):
+                    return httpx.Response(
+                        200,
+                        json={
+                            "data": [
+                                {
+                                    "id": "anthropic/claude-3.7-sonnet",
+                                    "name": "Claude 3.7 Sonnet",
+                                    "context_length": 200000,
+                                    "pricing": {"prompt": "0.000003", "completion": "0.000015"},
+                                    "supported_parameters": ["reasoning", "tools"],
+                                }
+                            ]
+                        },
+                    )
+                return httpx.Response(503, json={})
+
+        monkeypatch.setattr(httpx, "AsyncClient", _MockClient)
+        res = await client.get(
+            f"/api/v1/agents/models?workspace_id={ws}&refresh=true",
             headers=headers,
         )
         assert res.status_code == 200
         data = res.json()
-        assert data["active_default"] == "gemma4:31b"
-        models = data["models"]
-        
-        # Verify System 2 default
-        gemma = next(m for m in models if m["id"] == "gemma4:31b")
-        assert gemma["isPlatformManaged"] is True
-        assert gemma["systemRole"] == "system2"
-
-        # Verify System 1 fast highway
-        jev = next(m for m in models if m["id"] == "typesafe-ai/jev")
-        assert jev["systemRole"] == "system1"
-
-        # Verify BYOK models
-        gpt4o = next(m for m in models if m["id"] == "gpt-4o")
-        assert gpt4o["systemRole"] == "byok"
-        claude = next(m for m in models if m["id"] == "claude-3-5-sonnet-20241022")
-        assert claude["systemRole"] == "byok"
+        assert data["connectedProviderCount"] == 1
+        assert len(data["models"]) == 1
+        m = data["models"][0]
+        assert m["id"] == "anthropic/claude-3.7-sonnet"
+        assert m["supportsReasoningEffort"] is True
+        assert m["supportsTools"] is True
+        assert m["pricingKnown"] is True
+        assert m["maxTokens"] == 200000
 
     # ── Unit: Injection Quarantine Boundary ───────────────────────────────────
 

@@ -483,6 +483,24 @@ class LLMService:
             if key:
                 return prov, _guard_key(key)
 
+        elif prov == "openrouter":
+            key = (
+                getattr(settings, "openrouter_api_key", "")
+                or os.environ.get("OPENROUTER_API_KEY", "")
+                or (settings.llm_api_key if settings.llm_provider == "openrouter" or settings.llm_api_key.startswith("sk-or-") else "")
+            )
+            if key:
+                return prov, _guard_key(key)
+
+        elif prov == "mistral":
+            key = (
+                getattr(settings, "mistral_api_key", "")
+                or os.environ.get("MISTRAL_API_KEY", "")
+                or (settings.llm_api_key if settings.llm_provider == "mistral" else "")
+            )
+            if key:
+                return prov, _guard_key(key)
+
         elif prov == "ollama":
             key = (
                 getattr(settings, "ollama_api_key", "")

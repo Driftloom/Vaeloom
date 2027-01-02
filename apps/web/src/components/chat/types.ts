@@ -104,6 +104,18 @@ export type ModelProvider =
   | 'mistral'
   | 'custom';
 export type ModelStatus = 'ready' | 'byok_required' | 'degraded';
+export type ProviderConnectionStatus = 'connected' | 'error' | 'missing_key';
+
+export interface ProviderConnectionInfo {
+  id: string;
+  label: string;
+  status: ProviderConnectionStatus;
+  source?: string | null;
+  modelCount: number;
+  error?: string | null;
+  checkedAt?: string | null;
+}
+
 export type CognitiveSystemRole = 'system1' | 'system2' | 'byok';
 export type ReasoningEffort = 'auto' | 'low' | 'medium' | 'high';
 
@@ -112,9 +124,11 @@ export interface ModelOption {
   name: string;
   provider: ModelProvider | string;
   tier: ModelTier;
-  maxTokens: number;
-  costPer1kInput?: number;
-  costPer1kOutput?: number;
+  maxTokens?: number | null;
+  costPer1kInput?: number | null;
+  costPer1kOutput?: number | null;
+  pricingKnown?: boolean;
+  isFree?: boolean;
   inputCostPer1m?: number;
   outputCostPer1m?: number;
   description?: string;
@@ -126,8 +140,10 @@ export interface ModelOption {
   cognitiveRole?: CognitiveSystemRole;
   systemRole?: CognitiveSystemRole;
   supportsReasoningEffort?: boolean;
+  supportsTools?: boolean | null;
   isCustom?: boolean;
   isPlatformManaged?: boolean;
+  source?: string | null;
   badge?: string;
 }
 

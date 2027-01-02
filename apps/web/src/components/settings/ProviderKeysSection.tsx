@@ -109,12 +109,26 @@ function parseCustomModels(raw: string): string[] {
   return out;
 }
 
-export function ProviderKeysSection({ workspaceId }: { workspaceId?: string }) {
+export function ProviderKeysSection({
+  workspaceId,
+  initialProvider,
+}: {
+  workspaceId?: string;
+  initialProvider?: string;
+}) {
   const [keys, setKeys] = useState<ProviderKeyResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
   const [validating, setValidating] = useState<string | null>(null);
-  const [selectedProvider, setSelectedProvider] = useState<ProviderId>('openai');
+  const [selectedProvider, setSelectedProvider] = useState<ProviderId>(() =>
+    initialProvider && PROVIDERS.some((p) => p.id === initialProvider) ? initialProvider : 'openai',
+  );
+
+  useEffect(() => {
+    if (initialProvider && PROVIDERS.some((p) => p.id === initialProvider)) {
+      setSelectedProvider(initialProvider);
+    }
+  }, [initialProvider]);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [baseUrlInput, setBaseUrlInput] = useState('');
   const [customModelsInput, setCustomModelsInput] = useState('');
@@ -301,9 +315,10 @@ export function ProviderKeysSection({ workspaceId }: { workspaceId?: string }) {
           </div>
           <div>
             <h3 className="text-base font-semibold text-text">Bring Your Own Key (BYOK)</h3>
-            <p className="text-xs text-text-muted mt-1 leading-relaxed max-w-xl">
-              Connect your own LLM credentials and custom model IDs. Keys are Fernet-encrypted at
-              rest and resolved in order: workspace, then user, then platform fallback.
+            <p className="mt-1 text-xs text-text-muted leading-relaxed max-w-xl">
+              Connect your own LLM credentials. Saving a key automatically fetches that
+              provider&apos;s live chat models into Chat. Keys are Fernet-encrypted at rest and
+              resolved in order: workspace, then user, then platform fallback.
             </p>
           </div>
         </div>

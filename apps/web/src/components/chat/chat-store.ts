@@ -37,6 +37,7 @@ import {
   type ModelOption,
   type Proposal,
   type ProposalStatus,
+  type ProviderConnectionInfo,
   type ReasoningEffort,
   type SlashCommand,
   type Thread,
@@ -82,135 +83,6 @@ import {
  * given up. Symmetrically, "saved" is only ever claimed for writes the server
  * confirmed.
  */
-
-const DEFAULT_MODELS: ModelOption[] = [
-  {
-    id: 'gemma4:31b',
-    name: 'Ollama Cloud Gemma 4 31B',
-    provider: 'ollama',
-    tier: 'balanced',
-    maxTokens: 32768,
-    isDefault: true,
-    status: 'ready',
-    systemRole: 'system2',
-    isPlatformManaged: true,
-    badge: 'Platform ready',
-    description: 'Enterprise generative synthesis with context fencing and citation grounding.',
-  },
-  {
-    id: 'typesafe-ai/jev',
-    name: 'TypeSafe AI Jev',
-    provider: 'typesafe',
-    tier: 'fast',
-    maxTokens: 8192,
-    status: 'ready',
-    systemRole: 'system1',
-    isPlatformManaged: true,
-    badge: 'Fast routing',
-    description: 'Sub-50ms deterministic action routing and semantic similarity scoring.',
-  },
-  {
-    id: 'openai/gpt-oss-120b',
-    name: 'Groq GPT-OSS 120B',
-    provider: 'groq',
-    tier: 'fast',
-    maxTokens: 131072,
-    costPer1kInput: 0.00015,
-    costPer1kOutput: 0.0006,
-    status: 'ready',
-    systemRole: 'system2',
-    isPlatformManaged: true,
-    badge: 'Platform ready',
-    description: 'Low-latency inference for responsive agent runs.',
-  },
-  {
-    id: 'gemini-3.5-flash',
-    name: 'Gemini 3.5 Flash',
-    provider: 'google',
-    tier: 'fast',
-    maxTokens: 1000000,
-    costPer1kInput: 0.000075,
-    costPer1kOutput: 0.0003,
-    status: 'ready',
-    systemRole: 'system2',
-    isPlatformManaged: true,
-    badge: 'Platform ready',
-    description: '1M token long-context processing for large document collections.',
-  },
-  {
-    id: 'gemini-2.5-pro',
-    name: 'Gemini 2.5 Pro',
-    provider: 'google',
-    tier: 'powerful',
-    maxTokens: 1000000,
-    costPer1kInput: 0.00125,
-    costPer1kOutput: 0.005,
-    status: 'byok_required',
-    systemRole: 'byok',
-    supportsReasoningEffort: true,
-    isPlatformManaged: false,
-    badge: 'BYOK required',
-    description: 'Deep reasoning over long documents and complex workflows.',
-  },
-  {
-    id: 'gpt-4o',
-    name: 'OpenAI GPT-4o',
-    provider: 'openai',
-    tier: 'powerful',
-    maxTokens: 128000,
-    costPer1kInput: 0.0025,
-    costPer1kOutput: 0.01,
-    status: 'byok_required',
-    systemRole: 'byok',
-    isPlatformManaged: false,
-    badge: 'BYOK required',
-    description: 'Requires your OpenAI API key. Add it in Workspace Settings.',
-  },
-  {
-    id: 'o3-mini',
-    name: 'OpenAI o3-mini',
-    provider: 'openai',
-    tier: 'powerful',
-    maxTokens: 200000,
-    costPer1kInput: 0.0011,
-    costPer1kOutput: 0.0044,
-    status: 'byok_required',
-    systemRole: 'byok',
-    supportsReasoningEffort: true,
-    isPlatformManaged: false,
-    badge: 'BYOK required',
-    description: 'Tunable reasoning effort for structured analysis and code.',
-  },
-  {
-    id: 'claude-3-5-sonnet-20241022',
-    name: 'Claude 3.5 Sonnet',
-    provider: 'anthropic',
-    tier: 'powerful',
-    maxTokens: 200000,
-    costPer1kInput: 0.003,
-    costPer1kOutput: 0.015,
-    status: 'byok_required',
-    systemRole: 'byok',
-    isPlatformManaged: false,
-    badge: 'BYOK required',
-    description: 'Requires your Anthropic API key. Add it in Workspace Settings.',
-  },
-  {
-    id: 'claude-3-7-sonnet-20250219',
-    name: 'Claude 3.7 Sonnet',
-    provider: 'anthropic',
-    tier: 'powerful',
-    maxTokens: 200000,
-    costPer1kInput: 0.003,
-    costPer1kOutput: 0.015,
-    status: 'byok_required',
-    systemRole: 'byok',
-    supportsReasoningEffort: true,
-    isPlatformManaged: false,
-    badge: 'BYOK required',
-    description: 'Supports tunable thinking budget for difficult tasks.',
-  },
-];
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
 
@@ -426,7 +298,11 @@ export interface ChatStore {
   selectedModel: string;
   setSelectedModel: (v: string) => void;
   availableModels: ModelOption[];
+  providers: ProviderConnectionInfo[];
   modelsLoading: boolean;
+  modelsError: string | null;
+  modelsFetchedAt: string | null;
+  refreshModels: () => Promise<void>;
   selectedSquad: string[];
   setSelectedSquad: (v: string[]) => void;
   toggleSquadAgent: (agentName: string) => void;
@@ -466,14 +342,17 @@ export function useChatStore(workspaceId: string): ChatStore {
   const [migration, setMigration] = useState<MigrationState>({ state: 'idle' });
   const [localOnlyNotice, setLocalOnlyNotice] = useState<string | null>(null);
 
-  const [selectedModel, setSelectedModelState] = useState<string>('gemma4:31b');
+  const [selectedModel, setSelectedModelState] = useState<string>('');
   const [selectedSquad, setSelectedSquadState] = useState<string[]>([]);
   const [temperature, setTemperatureState] = useState<number>(0.7);
   const [reasoningEffort, setReasoningEffortState] = useState<ReasoningEffort>('auto');
   const [durableUnavailable, setDurableUnavailable] = useState(false);
   const [isMemoryDrawerOpen, setIsMemoryDrawerOpen] = useState(false);
-  const [availableModels, setAvailableModels] = useState<ModelOption[]>(DEFAULT_MODELS);
+  const [availableModels, setAvailableModels] = useState<ModelOption[]>([]);
+  const [providers, setProviders] = useState<ProviderConnectionInfo[]>([]);
   const [modelsLoading, setModelsLoading] = useState(true);
+  const [modelsError, setModelsError] = useState<string | null>(null);
+  const [modelsFetchedAt, setModelsFetchedAt] = useState<string | null>(null);
 
   const selectedModelRef = useRef(selectedModel);
   selectedModelRef.current = selectedModel;
@@ -979,31 +858,65 @@ export function useChatStore(workspaceId: string): ChatStore {
     }
   }, [patchThread, serverIdFor, toast]);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (typeof agentApi?.listModels !== 'function') {
-      setModelsLoading(false);
+  const applyModelPayload = useCallback((res: Awaited<ReturnType<typeof agentApi.listModels>>) => {
+    const nextModels = Array.isArray(res?.models) ? (res.models as ModelOption[]) : [];
+    setAvailableModels(nextModels);
+    setProviders(Array.isArray(res?.providers) ? res.providers : []);
+    setModelsFetchedAt(res?.fetchedAt ?? null);
+    setModelsError(null);
+    if (nextModels.length === 0) {
+      selectedModelRef.current = '';
+      setSelectedModelState('');
       return;
     }
-    const p = agentApi.listModels();
-    if (!p || typeof p.then !== 'function') {
-      setModelsLoading(false);
+    const current = selectedModelRef.current;
+    if (current && nextModels.some((m) => m.id === current)) {
       return;
     }
-    p.then((res) => {
-      if (cancelled) return;
-      if (res && Array.isArray(res.models) && res.models.length > 0) {
-        setAvailableModels(res.models as ModelOption[]);
-      }
-    })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!cancelled) setModelsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+    const preferred =
+      (res.defaultModel && nextModels.some((m) => m.id === res.defaultModel)
+        ? res.defaultModel
+        : nextModels[0]?.id) ?? '';
+    selectedModelRef.current = preferred;
+    setSelectedModelState(preferred);
   }, []);
+
+  const loadModels = useCallback(
+    async (refresh = false) => {
+      if (typeof agentApi?.listModels !== 'function') {
+        setModelsLoading(false);
+        return;
+      }
+      setModelsLoading(true);
+      try {
+        const res =
+          refresh && typeof agentApi.refreshModels === 'function'
+            ? await agentApi.refreshModels(workspaceIdRef.current || undefined)
+            : await agentApi.listModels({
+                ...(workspaceIdRef.current ? { workspace_id: workspaceIdRef.current } : {}),
+                ...(refresh ? { refresh: true } : {}),
+              });
+        if (!mountedRef.current) return;
+        applyModelPayload(res);
+      } catch (err) {
+        if (!mountedRef.current) return;
+        setAvailableModels([]);
+        setProviders([]);
+        setModelsError(err instanceof Error ? err.message : 'Could not fetch live models.');
+      } finally {
+        if (mountedRef.current) setModelsLoading(false);
+      }
+    },
+    [applyModelPayload],
+  );
+
+  const refreshModels = useCallback(async () => {
+    await loadModels(true);
+  }, [loadModels]);
+
+  useEffect(() => {
+    void loadModels(false);
+  }, [workspaceId, loadModels]);
 
   // ── Derived: the transcript ────────────────────────────────────────────────
   const activeThread = useMemo(
@@ -2070,7 +1983,11 @@ export function useChatStore(workspaceId: string): ChatStore {
     selectedModel,
     setSelectedModel,
     availableModels,
+    providers,
     modelsLoading,
+    modelsError,
+    modelsFetchedAt,
+    refreshModels,
     selectedSquad,
     setSelectedSquad,
     toggleSquadAgent,

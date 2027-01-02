@@ -71,12 +71,18 @@ export default function SettingsPage() {
   const workspaceId = params?.['workspaceId'] as string | undefined;
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<SettingsTab>('autonomy');
+  const [initialProvider, setInitialProvider] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const requested = new URLSearchParams(window.location.search).get('tab');
+    const qs = new URLSearchParams(window.location.search);
+    const requested = qs.get('tab');
     if (requested && VALID_SETTINGS_TABS.includes(requested as SettingsTab)) {
       setActiveTab(requested as SettingsTab);
+    }
+    const prov = qs.get('provider');
+    if (prov) {
+      setInitialProvider(prov.toLowerCase());
     }
   }, []);
 
@@ -559,7 +565,9 @@ export default function SettingsPage() {
           )}
 
           {/* TAB 4: API Keys (BYOK) */}
-          {activeTab === 'byok' && <ProviderKeysSection workspaceId={workspaceId} />}
+          {activeTab === 'byok' && (
+            <ProviderKeysSection workspaceId={workspaceId} initialProvider={initialProvider} />
+          )}
 
           {/* TAB 5: Data & Privacy (GDPR) */}
           {activeTab === 'privacy' && (
