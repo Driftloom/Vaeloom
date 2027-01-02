@@ -1,4 +1,4 @@
-FROM python:3.12-slim AS builder
+FROM python:3.15-slim AS builder
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY src/ src/
@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir setuptools wheel uv \
  && uv pip install --system --no-cache --no-deps --no-build-isolation . \
  && rm -f /tmp/requirements.txt
 
-FROM python:3.12-slim AS runner
+FROM python:3.15-slim AS runner
 WORKDIR /app
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g; s|http://security.debian.org|https://security.debian.org|g' /etc/apt/sources.list.d/debian.sources \
