@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { ZapIcon } from '@vaeloom/ui-kit';
 
 export interface ContextWindowGaugeProps {
   totalTokens: number;
@@ -9,21 +10,6 @@ export interface ContextWindowGaugeProps {
   onCompact?: () => void;
   isCompacting?: boolean;
 }
-
-const ZapIcon: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    aria-hidden="true"
-  >
-    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-  </svg>
-);
 
 const ScissorsIcon: React.FC<{ className?: string }> = ({ className = '' }) => (
   <svg
@@ -64,32 +50,32 @@ export function ContextWindowGauge({
   const safeMax = Math.max(1, maxTokens);
   const pct = Math.min(100, Math.max(0, Math.round((totalTokens / safeMax) * 100)));
 
-  // Color thresholds: <60% green, 60-75% amber, >75% red pulse
+  // Color thresholds: <60% green, 60-75% amber, >75% red
   let colorClass = 'bg-success';
-  let textClass = 'text-success';
-  let badgeBorder = 'border-success/30';
-  let badgeBg = 'bg-success/10';
+  let textClass = 'text-success-fg';
+  let badgeBorder = 'border-border';
+  let badgeBg = 'bg-surface-100';
 
   if (pct >= 75) {
-    colorClass = 'bg-error animate-pulse';
-    textClass = 'text-error';
-    badgeBorder = 'border-error/40';
-    badgeBg = 'bg-error/15';
+    colorClass = 'bg-error';
+    textClass = 'text-error-fg';
+    badgeBorder = 'border-error/30';
+    badgeBg = 'bg-error/10';
   } else if (pct >= 60) {
     colorClass = 'bg-warning';
-    textClass = 'text-warning';
+    textClass = 'text-warning-fg';
     badgeBorder = 'border-warning/30';
     badgeBg = 'bg-warning/10';
   }
 
   return (
     <div
-      className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg border text-xs transition-all ${badgeBorder} ${badgeBg}`}
+      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs transition-colors ${badgeBorder} ${badgeBg}`}
       title={`Context Budget: ${totalTokens.toLocaleString()} / ${safeMax.toLocaleString()} tokens used (${pct}%) on ${modelId}`}
     >
       <div className="flex items-center gap-1.5">
-        <ZapIcon className={`w-3.5 h-3.5 ${textClass}`} />
-        <span className="font-mono text-text font-medium">
+        <ZapIcon size={14} className={textClass} aria-hidden="true" />
+        <span className="font-medium tabular-nums text-text">
           {formatTokens(totalTokens)}
           <span className="text-text-muted">/{formatTokens(safeMax)}</span>
         </span>
@@ -105,12 +91,12 @@ export function ContextWindowGauge({
         aria-label="Context Window Usage"
       >
         <div
-          className={`h-full rounded-full transition-all duration-500 ${colorClass}`}
-          style={{ width: `${Math.max(4, pct)}%` }}
+          className={`h-full w-full origin-left rounded-full transition-transform duration-300 ${colorClass}`}
+          style={{ transform: `scaleX(${Math.max(0.04, pct / 100)})` }}
         />
       </div>
 
-      <span className={`font-mono text-[11px] font-semibold ${textClass}`}>{pct}%</span>
+      <span className={`text-xs font-medium tabular-nums ${textClass}`}>{pct}%</span>
 
       {/* Compaction trigger if available and thread is growing */}
       {onCompact && (
@@ -118,10 +104,10 @@ export function ContextWindowGauge({
           type="button"
           onClick={onCompact}
           disabled={isCompacting}
-          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors border ${
+          className={`flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium transition-colors border ${
             pct >= 60
-              ? 'bg-warning/10 hover:bg-warning/20 text-warning border-warning/30'
-              : 'bg-surface-200 hover:bg-surface-hover text-text-muted hover:text-text border-border'
+              ? 'bg-warning/10 hover:bg-warning/20 text-warning-fg border-warning/30'
+              : 'bg-surface-200 hover:bg-surface-hover text-text-secondary hover:text-text border-border'
           }`}
           title="Compact older conversation turns into episodic memory"
           aria-label="Compact conversation history"

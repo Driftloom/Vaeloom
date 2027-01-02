@@ -186,8 +186,8 @@ describe('ChatComposer — Skills integration', () => {
     expect(within(listbox).getByText('Calculate metrics for resume bullets')).toBeInTheDocument();
     expect(within(listbox).getByText('/skill:ats-audit')).toBeInTheDocument();
 
-    // Verify distinct SKILL badge is rendered for skill commands
-    const skillBadges = within(listbox).getAllByText('SKILL');
+    // Verify distinct Skill badge is rendered for skill commands
+    const skillBadges = within(listbox).getAllByText('Skill');
     expect(skillBadges).toHaveLength(2);
 
     // Disabled skill is NOT listed
@@ -245,8 +245,8 @@ describe('ChatComposer — Skills integration', () => {
     expect(within(listbox).getByText('@resume-quantifier')).toBeInTheDocument();
     expect(within(listbox).getByText('@ats-audit')).toBeInTheDocument();
 
-    // Distinct SKILL badge in mentions popup
-    const skillBadges = within(listbox).getAllByText('SKILL');
+    // Distinct Skill badge in mentions popup
+    const skillBadges = within(listbox).getAllByText('Skill');
     expect(skillBadges).toHaveLength(2);
 
     // Commit skill mention
@@ -257,19 +257,22 @@ describe('ChatComposer — Skills integration', () => {
     expect(screen.getByTestId('active-skill-chip')).toBeInTheDocument();
   });
 
-  it('excludes skills from the agent select dropdown', () => {
+  it('excludes skills from the agent selector popover', () => {
     render(<ComposerHarness />);
 
-    const select = screen.getByLabelText('Active agent');
-    const optionValues = within(select)
+    const trigger = screen.getByLabelText('Active agent');
+    fireEvent.click(trigger);
+    const listbox = screen.getByRole('listbox', { name: 'Choose agent routing' });
+    const optionText = within(listbox)
       .getAllByRole('option')
-      .map((o) => (o as HTMLOptionElement).value);
+      .map((o) => o.textContent ?? '')
+      .join(' | ');
 
-    expect(optionValues).toContain('auto');
-    expect(optionValues).toContain('resume');
-    expect(optionValues).toContain('ats');
-    expect(optionValues).not.toContain('resume-quantifier');
-    expect(optionValues).not.toContain('ats-audit');
+    expect(within(listbox).getByText('Auto')).toBeInTheDocument();
+    expect(optionText).toContain('@resume');
+    expect(optionText).toContain('@ats');
+    expect(optionText).not.toContain('resume-quantifier');
+    expect(optionText).not.toContain('ats-audit');
   });
 });
 
@@ -313,7 +316,7 @@ describe('ChatWindow — Deep-link and Skills loading', () => {
     render(<ChatWindow workspaceId="ws-test" />);
 
     await waitFor(() => {
-      expect((screen.getByLabelText('Active agent') as HTMLSelectElement).value).toBe('resume');
+      expect(screen.getByLabelText('Active agent')).toHaveAttribute('title', 'Routing: @resume');
     });
   });
 
@@ -346,7 +349,7 @@ describe('ChatWindow — Deep-link and Skills loading', () => {
     render(<ChatWindow workspaceId="ws-test" />);
 
     await waitFor(() => {
-      expect((screen.getByLabelText('Active agent') as HTMLSelectElement).value).toBe('auto');
+      expect(screen.getByLabelText('Active agent')).toHaveAttribute('title', 'Routing: Auto');
     });
     expect(screen.getByTestId('active-skill-chip')).toHaveTextContent('/skill:sentiment');
   });

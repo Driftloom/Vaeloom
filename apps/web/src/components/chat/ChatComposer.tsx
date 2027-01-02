@@ -1,11 +1,25 @@
 'use client';
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { ChatSkill, MentionTarget, SlashCommand } from './types';
+import {
+  ArrowUpIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CpuIcon,
+  PlusIcon,
+  SparklesIcon,
+  XIcon,
+  ZapIcon,
+} from '@vaeloom/ui-kit';
+import type { CatalogAgent } from '@/lib/api-client';
+import { ChatModelSelector } from './ChatModelSelector';
+import { ChatSessionInspectorPopover } from './ChatSessionInspectorPopover';
+import { ChatSquadPopover } from './ChatSquadPopover';
+import { ChatStylePopover } from './ChatStylePopover';
+import type { ChatSkill, MentionTarget, ModelOption, SlashCommand } from './types';
 
-/** Auto-grow ceiling. Past this the textarea scrolls instead of growing, so the
- *  composer can never push the transcript off-screen. */
-const MAX_TEXTAREA_PX = 120;
+/** Auto-grow ceiling so the composer can never push the transcript off-screen. */
+const MAX_TEXTAREA_PX = 160;
 
 export interface ChatComposerProps {
   value: string;
@@ -26,6 +40,23 @@ export interface ChatComposerProps {
   inputRef?: React.RefObject<HTMLTextAreaElement | null>;
   selectedSquad?: string[];
   onToggleSquadAgent?: (agentId: string) => void;
+  onSelectSquad?: (squad: string[]) => void;
+  defaultSquadOpen?: boolean;
+  catalog?: CatalogAgent[];
+  selectedModel?: string;
+  onSelectModel?: (modelId: string) => void;
+  availableModels?: ModelOption[];
+  defaultModelsOpen?: boolean;
+  temperature?: number;
+  onTemperatureChange?: (temp: number) => void;
+  durableMode?: boolean;
+  onDurableModeChange?: (v: boolean) => void;
+  durableUnavailable?: boolean;
+  contextTotalTokens?: number;
+  contextMaxTokens?: number;
+  onCompact?: () => void;
+  isCompacting?: boolean;
+  onToggleMemoryDrawer?: () => void;
   enabledSkills?: ChatSkill[];
   activeSkill?: string | null;
   onActiveSkillChange?: (skill: string | null) => void;
@@ -35,9 +66,7 @@ type PopupKind = 'slash' | 'mention';
 
 interface PopupState {
   kind: PopupKind;
-  /** Text typed after the trigger. */
   query: string;
-  /** Index of the trigger char in the committed value: the splice point on commit. */
   start: number;
   activeIndex: number;
 }
@@ -48,15 +77,6 @@ interface TriggerMatch {
   start: number;
 }
 
-/**
- * Resolve an active `/` or `@` trigger, but only when it opens its own token.
- *
- * The previous implementation was purely positional (`lastIndexOf` plus a check
- * that no space followed), so pasting `https://x.com/pricing` opened an empty
- * command palette across the composer and `me@corp.com` opened the agent
- * palette. A trigger is only a trigger at the first character of the current
- * whitespace-delimited token.
- */
 function detectTrigger(v: string): TriggerMatch | null {
   let tokenStart = 0;
   for (let i = v.length - 1; i >= 0; i--) {
@@ -97,8 +117,25 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
     maxLength,
     persistenceError,
     inputRef,
-    selectedSquad,
+    selectedSquad = [],
     onToggleSquadAgent,
+    onSelectSquad,
+    defaultSquadOpen = false,
+    catalog,
+    selectedModel,
+    onSelectModel,
+    availableModels,
+    defaultModelsOpen = false,
+    temperature = 0.7,
+    onTemperatureChange,
+    durableMode = false,
+    onDurableModeChange,
+    durableUnavailable = false,
+    contextTotalTokens = 0,
+    contextMaxTokens,
+    onCompact,
+    isCompacting,
+    onToggleMemoryDrawer,
     enabledSkills = [],
     activeSkill: controlledActiveSkill,
     onActiveSkillChange,
@@ -144,16 +181,15 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
   }, [commands, skillCommands]);
 
   const [popup, setPopup] = useState<PopupState | null>(null);
+  const [agentMenuOpen, setAgentMenuOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  /** Set the moment the turn is handed over, cleared when the run settles, so
-   *  the live region can tell "submitting" apart from "answering". */
   const [awaitingSubmit, setAwaitingSubmit] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const agentMenuRef = useRef<HTMLDivElement | null>(null);
+  const agentTriggerRef = useRef<HTMLButtonElement | null>(null);
 
-  // `React.RefObject.current` is readonly in @types/react 18 and the parent owns
-  // this ref (it focuses it on Cmd+J), so the write needs one widening cast.
   const setTextareaRef = useCallback(
     (el: HTMLTextAreaElement | null) => {
       textareaRef.current = el;
@@ -165,15 +201,33 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const listboxId = `chat-composer-${uid}-listbox`;
   const hintId = `chat-composer-${uid}-hint`;
-  const agentSelectId = `chat-composer-${uid}-agent`;
   const optionId = (i: number): string => `chat-composer-${uid}-option-${i}`;
+
+  useEffect(() => {
+    if (!agentMenuOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (agentMenuRef.current && !agentMenuRef.current.contains(e.target as Node)) {
+        setAgentMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAgentMenuOpen(false);
+        agentTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [agentMenuOpen]);
 
   const popupKind = popup ? popup.kind : null;
   const query = popup ? popup.query : '';
   const lowered = query.toLowerCase();
 
-  // Both fields must be lowercased: the old filter lowercased `desc` but
-  // compared `trigger` raw, so `/ORG` never matched `/organize`.
   const filteredCommands = useMemo(
     () =>
       lowered
@@ -200,16 +254,6 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
   const hasOptions = popup !== null && count > 0;
   const activeIndex = popup ? popup.activeIndex : -1;
   const activeId = hasOptions && activeIndex >= 0 ? optionId(activeIndex) : undefined;
-
-  // An ARIA combobox may only report `expanded`/`aria-controls` when it truly
-  // controls a listbox. The loading/error/empty render is a plain status line
-  // instead, so the combobox stays collapsed and that line announces itself.
-  //
-  // `commandsState` gates this as well as `hasOptions`, matching the precedence
-  // `statusLine` already uses a few lines below and that `ChatEmptyState` uses for
-  // the same data. Without the gate, a retained non-empty `commands` array renders a
-  // stale listbox while a failed load is reported nowhere — the palette looks
-  // authoritative and the user is told nothing.
   const listboxActive = hasOptions && (popup?.kind === 'mention' || commandsState === 'ready');
 
   const statusLine = ((): string | null => {
@@ -226,8 +270,6 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
       ? `${count} ${popup.kind === 'slash' ? 'commands' : 'agents'} available`
       : '';
 
-  // The value can change from outside `handleInput` (edit-and-resend, a clear
-  // from the transcript); a stale popup would then splice at the wrong index.
   useEffect(() => {
     if (!popup) return;
     const t = detectTrigger(value);
@@ -238,8 +280,6 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
     if (awaitingSubmit && !busy) setAwaitingSubmit(false);
   }, [awaitingSubmit, busy]);
 
-  // Auto-grow on every value change, not only on user input: committing a slash
-  // command or a mention also rewrites the text and must resize the field.
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -340,30 +380,31 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
         merged.set(m.name, m.mission);
       }
     }
-    // The parent's selection can outlive the catalog it came from (agent removed
-    // upstream); an unmatched value renders the select as blank.
     if (selectedAgent && !merged.has(selectedAgent)) merged.set(selectedAgent, 'Selected agent');
     return [...merged.entries()].map(([name, mission]) => ({ name, mission }));
   }, [mentionTargets, selectedAgent]);
 
+  const activeModelOption = useMemo(
+    () => availableModels?.find((m) => m.id === selectedModel),
+    [availableModels, selectedModel],
+  );
+  const isAutoAgent = !selectedAgent || selectedAgent === 'auto';
+
   const rowClasses = (isActive: boolean): string =>
     `flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left transition-colors motion-reduce:transition-none ${
-      isActive ? 'bg-primary/10' : 'bg-transparent hover:bg-surface-hover'
+      isActive ? 'bg-surface-hover' : 'bg-transparent hover:bg-surface-hover'
     }`;
 
   const badgeClasses =
-    'flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-hover font-mono text-2xs text-text-secondary';
+    'flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-200 font-mono text-xs text-text-secondary';
 
   return (
-    <div className="shrink-0 border-t border-border/40 bg-background pb-[env(safe-area-inset-bottom,0px)]">
-      {/* Bottom padding must clear the iOS home indicator, otherwise the send
-          button sits underneath it. `env()` has no design-token equivalent, so
-          this arbitrary value is deliberate. */}
-      <div className="mx-auto w-full max-w-[768px] px-4 py-3 md:px-6">
+    <div className="shrink-0 bg-background pb-[env(safe-area-inset-bottom,0px)]">
+      <div className="mx-auto w-full max-w-[768px] px-3 pb-3 pt-1 sm:px-4 md:px-6">
         {persistenceError ? (
           <div
             role="status"
-            className="mb-2 rounded-lg border border-warning/20 bg-warning/10 px-3 py-2 text-xs text-warning"
+            className="mb-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-fg"
           >
             {persistenceError}
           </div>
@@ -374,7 +415,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
         </p>
 
         {popup ? (
-          <div className="mb-2 overflow-hidden rounded-xl border border-border/50 bg-surface shadow-lg">
+          <div className="mb-2 overflow-hidden rounded-xl border border-border bg-surface-elevated shadow-elevated">
             {listboxActive && popup.kind === 'slash' ? (
               <div
                 id={listboxId}
@@ -389,7 +430,6 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                     role="option"
                     aria-selected={i === activeIndex}
                     onMouseDown={(e) => {
-                      // Keep the caret in the textarea; a bare click would blur it.
                       e.preventDefault();
                       commit(i);
                     }}
@@ -397,13 +437,13 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                     className={rowClasses(i === activeIndex)}
                   >
                     {c.isSkill ? (
-                      <span className="flex h-6 px-1.5 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary border border-primary/20 font-mono text-[10px] font-semibold uppercase tracking-wider">
-                        SKILL
+                      <span className="flex h-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface-200 px-1.5 text-xs font-medium text-text">
+                        Skill
                       </span>
                     ) : (
                       <span className={badgeClasses}>{monogram(c.trigger)}</span>
                     )}
-                    <span className="shrink-0 font-mono text-sm text-text">{c.trigger}</span>
+                    <span className="shrink-0 font-mono text-xs text-text">{c.trigger}</span>
                     <span className="truncate text-xs text-text-dim">{c.desc}</span>
                   </div>
                 ))}
@@ -431,13 +471,13 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                     className={rowClasses(i === activeIndex)}
                   >
                     {a.kind === 'skill' ? (
-                      <span className="flex h-6 px-1.5 shrink-0 items-center justify-center rounded-md bg-accent/20 text-accent border border-accent/40 font-mono text-[10px] font-semibold uppercase tracking-wider">
-                        SKILL
+                      <span className="flex h-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface-200 px-1.5 text-xs font-medium text-text">
+                        Skill
                       </span>
                     ) : (
                       <span className={badgeClasses}>{monogram(a.name)}</span>
                     )}
-                    <span className="shrink-0 text-sm text-text">@{a.name}</span>
+                    <span className="shrink-0 text-xs font-medium text-text">@{a.name}</span>
                     <span className="truncate text-xs text-text-dim">{a.mission}</span>
                   </div>
                 ))}
@@ -453,14 +493,14 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
         ) : null}
 
         {activeSkill && (
-          <div className="mb-2 flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] uppercase font-mono text-text-dim">Active Skill:</span>
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-text-muted">Active skill:</span>
             <span
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs bg-primary/10 text-primary border border-primary/30"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-200 px-2.5 py-0.5 text-xs text-text"
               data-testid="active-skill-chip"
             >
-              <span className="font-mono text-2xs">⚡</span>
-              <span className="font-medium font-mono">/skill:{activeSkill}</span>
+              <ZapIcon size={11} className="text-text-muted" aria-hidden="true" />
+              <span className="font-mono font-medium">/skill:{activeSkill}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -471,17 +511,17 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                     onChange(value.slice(`/skill:${activeSkill}`.length));
                   }
                 }}
-                className="hover:opacity-75 text-[10px] ml-0.5"
+                className="ml-0.5 inline-flex items-center hover:opacity-75"
                 aria-label={`Remove active skill ${activeSkill}`}
               >
-                ✕
+                <XIcon size={11} aria-hidden="true" />
               </button>
             </span>
           </div>
         )}
 
         {attachment ? (
-          <div className="mb-2 flex items-center gap-2 rounded-full border border-border/50 bg-surface px-3 py-1.5 text-xs">
+          <div className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-text">
             <span className="truncate">{attachment.name}</span>
             <button
               type="button"
@@ -489,35 +529,28 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
               className="ml-auto rounded p-0.5 text-text-dim transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
               aria-label="Remove attached file"
             >
-              <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
+              <XIcon size={13} aria-hidden="true" />
             </button>
           </div>
         ) : null}
 
-        {selectedSquad && selectedSquad.length > 0 && (
-          <div className="mb-2 flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] uppercase font-mono text-text-dim">Squad:</span>
+        {selectedSquad.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-text-muted">Squad:</span>
             {selectedSquad.map((agentId) => (
               <span
                 key={agentId}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-action/10 text-action border border-action/30"
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-200 px-2 py-0.5 text-xs text-text"
               >
                 <span>@{agentId}</span>
                 {onToggleSquadAgent && (
                   <button
                     type="button"
                     onClick={() => onToggleSquadAgent(agentId)}
-                    className="hover:opacity-75 text-[10px]"
+                    className="inline-flex items-center hover:opacity-75"
                     aria-label={`Remove @${agentId} from squad`}
                   >
-                    ✕
+                    <XIcon size={11} aria-hidden="true" />
                   </button>
                 )}
               </span>
@@ -525,52 +558,18 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
           </div>
         )}
 
-        {value.trim().length === 0 && (
-          <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-            {[
-              {
-                label: '🎯 Tailor Resume',
-                prompt: '/tailor-resume Staff Distributed Systems Engineer',
-              },
-              {
-                label: '🔍 Audit ATS Score',
-                prompt: '/ats-audit Evaluate ATS parseability and keywords',
-              },
-              {
-                label: '💼 Discover Verified Jobs',
-                prompt: '/job-radar Senior Full-Stack Engineer remote',
-              },
-              {
-                label: '💬 Behavioral STAR Prep',
-                prompt: '/star-prep Conflict resolution with engineering leadership',
-              },
-            ].map((pill) => (
-              <button
-                key={pill.label}
-                type="button"
-                onClick={() => {
-                  onChange(pill.prompt);
-                  textareaRef.current?.focus();
-                }}
-                className="shrink-0 rounded-full border border-border/60 bg-surface-100/80 px-2.5 py-1 text-[11px] text-text-dim hover:border-action/50 hover:bg-surface-200 hover:text-text transition-all"
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
-        )}
-
+        {/* Unified Studio Composer Dock */}
         <div
-          className={`flex items-end gap-2 rounded-[24px] border bg-surface px-2 py-2 transition-colors motion-reduce:transition-none ${
-            dragOver ? 'border-primary ring-2 ring-primary/20' : 'border-border/50'
+          className={`rounded-2xl border bg-surface transition-colors motion-reduce:transition-none ${
+            dragOver
+              ? 'border-accent ring-2 ring-accent/20'
+              : 'border-border focus-within:border-border-strong'
           }`}
           onDragOver={(e) => {
             e.preventDefault();
             setDragOver(true);
           }}
           onDragLeave={(e) => {
-            // Drag events fire for every descendant; only clear when the
-            // pointer genuinely leaves the pill.
             if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))
               return;
             setDragOver(false);
@@ -582,11 +581,6 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
             if (f) onAttachment(f);
           }}
         >
-          {/* A real button, not a <label>: the native file input is display:none,
-              so a wrapping <label> exposes no accessible name at all and an
-              aria-label on it is prohibited (WCAG 4.1.2). The button carries the
-              name and drives the hidden input, keeping pointer and keyboard users
-              in the tab order. */}
           <input
             ref={fileInputRef}
             type="file"
@@ -595,140 +589,217 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
             className="hidden"
             onChange={(e) => onAttachment(e.target.files?.[0] ?? null)}
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent text-text-dim transition-colors hover:border-border/50 hover:bg-background hover:text-text motion-reduce:transition-none"
-            aria-label="Attach file"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M12 4v16m8-8H4"
-              />
-            </svg>
-          </button>
-          <textarea
-            ref={setTextareaRef}
-            aria-label="Chat message"
-            role="combobox"
-            aria-expanded={listboxActive}
-            aria-controls={listboxActive ? listboxId : undefined}
-            aria-autocomplete="list"
-            aria-activedescendant={activeId}
-            aria-describedby={hintId}
-            value={value}
-            onChange={(e) => handleInput(e.target.value)}
-            onKeyDown={onKeyDown}
-            onPaste={(e) => {
-              // Deliberately no preventDefault: a clipboard can hold an image
-              // and text at once and dropping the text would lose the words.
-              const f = e.clipboardData.files[0];
-              if (f) onAttachment(f);
-            }}
-            rows={1}
-            maxLength={maxLength}
-            placeholder={
-              selectedAgent === '' || selectedAgent === 'auto'
-                ? 'Ask anything…'
-                : `Message @${selectedAgent}`
-            }
-            className="max-h-[120px] min-h-[24px] flex-1 resize-none bg-transparent py-2 text-sm placeholder:text-text-dim focus:outline-hidden"
-          />
-          <button
-            type="button"
-            aria-label="Voice Input"
-            title="Voice input (transcription coming in Phase 4)"
-            onClick={() => {}}
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent text-text-dim transition-colors hover:border-border/50 hover:bg-background hover:text-text motion-reduce:transition-none"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3z"
-              />
-            </svg>
-          </button>
-          {busy ? (
-            <button
-              type="button"
-              aria-label="Stop generation"
-              title="Stop generating"
-              onClick={onStop}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-error text-error-fg transition-opacity hover:opacity-90 motion-reduce:transition-none"
-            >
-              <span className="h-2.5 w-2.5 rounded-xs bg-current" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label="Send message"
-              onClick={submit}
-              disabled={!canSend}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-action text-action-fg transition-colors hover:bg-action-hover disabled:opacity-40 motion-reduce:transition-none"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2.5}
-                  d="M5 10l7-7m0 0l7 7m-7-7v18"
-                />
-              </svg>
-            </button>
-          )}
-        </div>
 
-        <div className="mt-2 flex items-center justify-between gap-3 sm:justify-center">
-          <label htmlFor={agentSelectId} className="sr-only">
-            Active agent
-          </label>
-          <select
-            id={agentSelectId}
-            value={selectedAgent}
-            onChange={(e) => onSelectAgent(e.target.value)}
-            className="w-32 shrink cursor-pointer rounded-lg border border-border/50 bg-surface-200 px-2 py-1 text-xs text-text transition-colors hover:border-border motion-reduce:transition-none sm:w-auto"
-          >
-            {agentOptions.map((a) => (
-              <option key={a.name} value={a.name}>
-                {a.name === 'auto' ? 'auto' : `@${a.name}`}
-              </option>
-            ))}
-          </select>
-          {/* The wrapper stays rendered at every breakpoint: a `hidden` element
-              is dropped from the accessibility tree, so `aria-describedby` would
-              resolve to nothing on a phone. */}
-          <div id={hintId} className="text-xs text-text-dim">
-            <span className="hidden sm:inline">
-              <span aria-hidden="true">⏎</span> send
-              <span className="sr-only">Enter sends your message.</span>
-              {' · '}
-              <span aria-hidden="true">⇧⏎</span> newline
-              <span className="sr-only">Shift plus Enter inserts a line break.</span>
-              {' · '}
-              <span className="font-mono">@</span> agents · <span className="font-mono">/</span>{' '}
-              commands
-            </span>
+          <div className="px-4 pb-1 pt-3">
+            <textarea
+              ref={setTextareaRef}
+              aria-label="Chat message"
+              role="combobox"
+              aria-expanded={listboxActive}
+              aria-controls={listboxActive ? listboxId : undefined}
+              aria-autocomplete="list"
+              aria-activedescendant={activeId}
+              aria-describedby={hintId}
+              value={value}
+              onChange={(e) => handleInput(e.target.value)}
+              onKeyDown={onKeyDown}
+              onPaste={(e) => {
+                const f = e.clipboardData.files[0];
+                if (f) onAttachment(f);
+              }}
+              rows={1}
+              maxLength={maxLength}
+              placeholder={isAutoAgent ? 'Ask anything…' : `Message @${selectedAgent}`}
+              className="max-h-[160px] min-h-[28px] w-full resize-none bg-transparent text-sm leading-relaxed text-text placeholder:text-text-dim focus:outline-hidden"
+            />
           </div>
-          <span
-            aria-live={nearLimit ? 'polite' : undefined}
-            className={`shrink-0 font-mono text-xs ${
-              nearLimit || length >= maxLength * 0.9
-                ? 'text-error'
-                : length >= maxLength * 0.75
-                  ? 'text-warning'
-                  : 'text-text-dim'
-            }`}
-          >
-            ~{Math.max(0, Math.ceil(length / 3.8))} tok · {length}/{maxLength}
-          </span>
+
+          <div className="flex items-center justify-between gap-1 px-2.5 pb-2.5 pt-1">
+            <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Attach file"
+                title="Attach file"
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent text-text-muted transition-colors hover:border-border hover:bg-surface-hover hover:text-text motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40"
+              >
+                <PlusIcon size={16} aria-hidden="true" />
+              </button>
+
+              {/* Agent / Auto Routing Popover */}
+              <div className="relative inline-flex items-center" ref={agentMenuRef}>
+                <button
+                  ref={agentTriggerRef}
+                  type="button"
+                  onClick={() => setAgentMenuOpen((prev) => !prev)}
+                  aria-haspopup="listbox"
+                  aria-expanded={agentMenuOpen}
+                  aria-label="Active agent"
+                  title={isAutoAgent ? 'Routing: Auto' : `Routing: @${selectedAgent}`}
+                  data-testid="chat-agent-selector-trigger"
+                  className={`inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                    !isAutoAgent || agentMenuOpen
+                      ? 'border-border-strong bg-surface-200 text-text'
+                      : 'border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-text'
+                  }`}
+                >
+                  {isAutoAgent ? (
+                    <SparklesIcon
+                      size={14}
+                      className="shrink-0 text-text-muted"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <CpuIcon size={14} className="shrink-0 text-text-muted" aria-hidden="true" />
+                  )}
+                  <span className="hidden max-w-[96px] truncate whitespace-nowrap xl:inline">
+                    {isAutoAgent ? 'Auto' : `@${selectedAgent}`}
+                  </span>
+                  <ChevronDownIcon
+                    size={12}
+                    className={`hidden text-text-dim transition-transform duration-150 xl:inline ${agentMenuOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+
+                {agentMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="Choose agent routing"
+                    data-testid="chat-agent-selector-popover"
+                    className="fixed left-3 right-3 bottom-24 z-50 max-h-[65vh] overflow-y-auto rounded-xl border border-border bg-surface-elevated p-1.5 shadow-elevated sm:absolute sm:left-0 sm:right-auto sm:bottom-full sm:mb-2 sm:top-auto sm:max-h-72 sm:w-64"
+                  >
+                    {agentOptions.map((a) => {
+                      const active = (isAutoAgent && a.name === 'auto') || selectedAgent === a.name;
+                      return (
+                        <button
+                          key={a.name}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          onClick={() => {
+                            onSelectAgent(a.name);
+                            setAgentMenuOpen(false);
+                            agentTriggerRef.current?.focus();
+                          }}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                            active
+                              ? 'bg-surface-hover text-text'
+                              : 'text-text-secondary hover:bg-surface-hover hover:text-text'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-medium text-text">
+                              {a.name === 'auto' ? 'Auto' : `@${a.name}`}
+                            </div>
+                            <div className="truncate text-xs text-text-dim">{a.mission}</div>
+                          </div>
+                          {active && (
+                            <CheckIcon
+                              size={13}
+                              className="shrink-0 text-text"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {onToggleSquadAgent && onSelectSquad && (
+                <ChatSquadPopover
+                  selectedSquad={selectedSquad}
+                  onToggleAgent={onToggleSquadAgent}
+                  onSelectSquad={onSelectSquad}
+                  catalog={catalog}
+                  defaultOpen={defaultSquadOpen}
+                  placement="up"
+                />
+              )}
+
+              {selectedModel && onSelectModel && availableModels && (
+                <ChatModelSelector
+                  selectedModel={selectedModel}
+                  onSelectModel={onSelectModel}
+                  availableModels={availableModels}
+                  defaultOpen={defaultModelsOpen}
+                  placement="up"
+                />
+              )}
+
+              {onTemperatureChange && (
+                <ChatStylePopover
+                  temperature={temperature}
+                  onTemperatureChange={onTemperatureChange}
+                  placement="up"
+                />
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              {(length > 0 || nearLimit) && (
+                <span
+                  aria-live={nearLimit ? 'polite' : undefined}
+                  className={`hidden whitespace-nowrap font-mono text-xs tabular-nums sm:inline ${
+                    nearLimit
+                      ? 'text-error-fg'
+                      : length >= maxLength * 0.75
+                        ? 'text-warning-fg'
+                        : 'text-text-dim'
+                  }`}
+                >
+                  {length}/{maxLength}
+                </span>
+              )}
+
+              {onDurableModeChange && (
+                <ChatSessionInspectorPopover
+                  totalTokens={contextTotalTokens}
+                  maxTokens={contextMaxTokens}
+                  modelId={selectedModel ?? 'default'}
+                  modelName={activeModelOption?.name}
+                  durableMode={durableMode}
+                  onDurableModeChange={onDurableModeChange}
+                  durableUnavailable={durableUnavailable}
+                  onCompact={onCompact}
+                  isCompacting={isCompacting}
+                  onToggleMemoryDrawer={onToggleMemoryDrawer}
+                  placement="up"
+                />
+              )}
+
+              {busy ? (
+                <button
+                  type="button"
+                  aria-label="Stop generation"
+                  title="Stop generating"
+                  onClick={onStop}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-error text-error-on-solid transition-opacity hover:opacity-90 motion-reduce:transition-none"
+                >
+                  <span className="h-2.5 w-2.5 rounded-xs bg-current" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Send message"
+                  onClick={submit}
+                  disabled={!canSend}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-action text-action-fg transition-colors hover:bg-action-hover disabled:opacity-40 motion-reduce:transition-none"
+                >
+                  <ArrowUpIcon size={16} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* The stop button is a shape, not a state announcement. */}
+        <div id={hintId} className="sr-only">
+          Enter sends your message. Shift plus Enter inserts a line break. Type @ to mention an
+          agent or / to run a command.
+        </div>
+
         <p role="status" className="sr-only">
           {busy ? (awaitingSubmit ? 'Sending your message' : 'The assistant is responding') : ''}
         </p>

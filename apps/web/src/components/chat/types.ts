@@ -229,6 +229,8 @@ export interface Thread {
   agentName?: string;
   createdAt: string;
   updatedAt: string;
+  /** Authoritative count from the conversation list endpoint before messages are loaded. */
+  messageCount?: number;
   messages: ChatMessage[];
 }
 

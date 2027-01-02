@@ -253,5 +253,16 @@ class ResumeAgent(BaseAgent):
             "Complete Profile",
         ]
         if clean_msg:
-            res["result"]["details"] = {"requested_task": clean_msg[:200]}
+            user_task = clean_msg
+            for marker in (
+                "\n\n[Background Context",
+                "[Background Context",
+                "\n\n[Prior step outputs",
+                "[COGNITIVE PRECEDENCE DIRECTIVE]",
+            ):
+                idx = user_task.find(marker)
+                if idx != -1:
+                    user_task = user_task[:idx]
+            if user_task.strip():
+                res["result"]["details"] = {"requested_task": user_task.strip()[:200]}
         return res

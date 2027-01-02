@@ -315,6 +315,33 @@ describe('sse reducer', () => {
       });
     });
 
+    it('skips action_chip proposals so greetings do not render expired approval cards', () => {
+      const acc = fold([
+        'done',
+        {
+          result: {
+            summary: 'Hello! How can I help?',
+            proposals: [
+              { title: 'Review Resume', proposal_type: 'action_chip' },
+              {
+                title: 'Send tailored resume',
+                proposal_type: 'approval',
+                requires_approval: true,
+                approval_id: 'ap-100',
+              },
+            ],
+          },
+        },
+      ]);
+
+      expect(acc.proposals).toHaveLength(1);
+      expect(at(acc.proposals, 0)).toMatchObject({
+        title: 'Send tailored resume',
+        approvalId: 'ap-100',
+        status: 'pending',
+      });
+    });
+
     it('renders all five supervisor events as trace phases', () => {
       const acc = fold(
         ['supervisor_start', { message: 'Decomposing the goal' }],

@@ -2882,16 +2882,14 @@ def _dispatch_agent(agent_type: str, agent: BaseAgent, message: str, request: Ag
         return _dispatch_with_approval(request, agent, "file_organize", _org_handler, payload={"docs": stable_docs})
 
     if agent_type == "ResumeAgent" or registry_key == "resume":
-        # Hydrate from AgentContext if available, else keywords
-        profile_skills = context.profile.get("skills") if (context and hasattr(context, "profile") and isinstance(context.profile, dict)) else None
-        skill_list = profile_skills or keywords or ([message.strip()] if message.strip() else [])
-        profile = {
-            "name": (context.profile.get("name") if context and hasattr(context, "profile") and isinstance(context.profile, dict) else None) or "User",
-            "email": (context.profile.get("email") if context and hasattr(context, "profile") and isinstance(context.profile, dict) else None) or "user@example.com",
-            "education": (context.profile.get("education") if context and hasattr(context, "profile") and isinstance(context.profile, dict) else None) or [],
-            "experience": (context.profile.get("experience") if context and hasattr(context, "profile") and isinstance(context.profile, dict) else None) or [],
-            "skills": skill_list,
-        }
+        # Pass only real profile fields from AgentContext; never fabricate
+        # placeholder identity fields or treat raw prompt tokens as skills.
+        raw_profile = (
+            context.profile
+            if (context and hasattr(context, "profile") and isinstance(context.profile, dict))
+            else {}
+        )
+        profile = {k: v for k, v in raw_profile.items() if v is not None and v != ""}
         return agent.execute(profile)
 
     if agent_type == "ATSAgent" or registry_key == "ats":
@@ -2990,11 +2988,11 @@ def _dispatch_agent(agent_type: str, agent: BaseAgent, message: str, request: Ag
                     "action": "suggest",
                     "confidence": 0.95,
                     "result": {
-                        "summary": "Hello! 👋 I'm your Scheduler Agent. I can help manage calendar events, track deadlines, and detect scheduling conflicts.",
+                        "summary": "Hello! I'm your Scheduler Agent. I can help manage calendar events, track deadlines, and detect scheduling conflicts.",
                         "details": None,
                         "proposals": [],
                         "questions": ["What event or deadline would you like me to schedule?"],
-                        "action_chips": ["📅 View Upcoming Events", "➕ Schedule Interview Prep", "🔍 Check Conflicts"],
+                        "action_chips": ["View upcoming events", "Schedule interview prep", "Check conflicts"],
                     },
                 }
             return _sched_greeting()
@@ -3027,17 +3025,17 @@ def _dispatch_agent(agent_type: str, agent: BaseAgent, message: str, request: Ag
             _farewell_tokens = frozenset(["bye", "goodbye", "see you", "later", "take care", "cya", "ttyl"])
             _thanks_tokens = frozenset(["thanks", "thank you", "thx", "ty", "cheers"])
             if _msg_stripped in _farewell_tokens:
-                _greeting_reply = "Goodbye! 👋 Come back anytime — I'm here whenever you need help."
+                _greeting_reply = "Goodbye! Come back anytime — I'm here whenever you need help."
             elif _msg_stripped in _thanks_tokens:
-                _greeting_reply = "You're welcome! 😊 Is there anything else I can help you with?"
+                _greeting_reply = "You're welcome! Is there anything else I can help you with?"
             else:
                 _greeting_reply = (
-                    "Hello! 👋 I'm your AI assistant. I can help you with:\n\n"
-                    "• 📄 **Resumes** — tailor, score ATS, generate cover letters\n"
-                    "• 🔍 **Job Search** — find roles, research companies, prep interviews\n"
-                    "• 🧠 **Memory** — organize files, extract insights from documents\n"
-                    "• 📅 **Planning** — schedule tasks, set reminders, manage your calendar\n"
-                    "• 💻 **Coding** — review code, solve challenges, suggest improvements\n\n"
+                    "Hello! I can help you with:\n\n"
+                    "- **Resumes** — tailor, score ATS, generate cover letters\n"
+                    "- **Job Search** — find roles, research companies, prep interviews\n"
+                    "- **Memory** — organize files, extract insights from documents\n"
+                    "- **Planning** — schedule tasks, set reminders, manage your calendar\n"
+                    "- **Coding** — review code, solve challenges, suggest improvements\n\n"
                     "What would you like to work on today?"
                 )
             return {

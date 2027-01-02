@@ -353,6 +353,17 @@ async def classify_intent(message: str, workspace_id: str | None = None) -> tupl
     if any(_stripped.startswith(p) for p in _GREETING_PREFIXES):
         logger.info(f"ROUTER_GREETING_PREFIX: query='{message[:50]}' -> conversation (greeting prefix)")
         return "conversation", 0.95
+    _CAPABILITY_QUERIES = (
+        "what can you do",
+        "who are you",
+        "how can you help",
+        "what do you do",
+        "which agents are available",
+        "help me get started",
+    )
+    if any(_stripped.startswith(q) or _stripped == q for q in _CAPABILITY_QUERIES):
+        logger.info(f"ROUTER_CAPABILITY: query='{message[:50]}' -> conversation (capability fast-path)")
+        return "conversation", 0.95
 
     # ── Stage 0b: Psychological containment & emotional distress fast-path ──
     # Expressing burnout, anxiety, feeling overwhelmed, or job search fatigue

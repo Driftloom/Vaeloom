@@ -397,7 +397,6 @@ class TestConversations:
         assert res.status_code == 201
 
         assert (await client.delete(f"{base}/{conv['id']}", headers=headers)).status_code == 204
-
         assert (await client.get(f"{base}/{conv['id']}", headers=headers)).status_code == 404
         # The message row must not survive its parent, or it becomes an orphan
         # holding resume PII that no endpoint can reach or delete.
@@ -411,6 +410,42 @@ class TestConversations:
         )
         assert reuse.status_code == 201
         assert reuse.json()["id"] != conv["id"]
+
+    async def test_delete_single_message_by_uuid_and_client_id(self, client: AsyncClient):
+        headers, workspace_id = await self._auth_and_workspace(client)
+        base = f"/api/v1/workspaces/{workspace_id}/conversations"
+        conv = await self._create(client, headers)
+
+        m1 = await client.post(
+            f"{base}/{conv['id']}/messages",
+            json={"role": "user", "text": "keep me", "client_id": "keep-1"},
+            headers=headers,
+        )
+        m2 = await client.post(
+            f"{base}/{conv['id']}/messages",
+            json={"role": "agent", "text": "drop by uuid", "client_id": "drop-uuid"},
+            headers=headers,
+        )
+        m3 = await client.post(
+            f"{base}/{conv['id']}/messages",
+            json={"role": "agent", "text": "drop by client", "client_id": "drop-client-1"},
+            headers=headers,
+        )
+        assert m1.status_code == 201 and m2.status_code == 201 and m3.status_code == 201
+
+        assert (
+            await client.delete(f"{base}/{conv['id']}/messages/{m2.json()['id']}", headers=headers)
+        ).status_code == 204
+        assert (
+            await client.delete(f"{base}/{conv['id']}/messages/drop-client-1", headers=headers)
+        ).status_code == 204
+        assert (
+            await client.delete(f"{base}/{conv['id']}/messages/nonexistent-id", headers=headers)
+        ).status_code == 404
+
+        after = await client.get(f"{base}/{conv['id']}", headers=headers)
+        assert after.status_code == 200
+        assert [m["client_id"] for m in after.json()["messages"]] == ["keep-1"]
 
     async def test_ordering(self, client: AsyncClient):
         headers, workspace_id = await self._auth_and_workspace(client)

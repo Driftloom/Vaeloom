@@ -327,6 +327,34 @@ class ConversationService:
             await db.delete(row)
         await db.flush()
 
+    async def delete_message(
+        self,
+        db: AsyncSession,
+        workspace_id: uuid.UUID,
+        conversation_id: uuid.UUID,
+        message_id: str,
+    ) -> None:
+        """Delete a single message by server UUID or client_id within a conversation."""
+        conversation = await self.get_conversation(db, workspace_id, conversation_id)
+        try:
+            msg_uuid = uuid.UUID(str(message_id))
+            stmt = select(ChatMessage).where(
+                ChatMessage.id == msg_uuid,
+                ChatMessage.conversation_id == conversation_id,
+            )
+        except (ValueError, TypeError):
+            stmt = select(ChatMessage).where(
+                ChatMessage.client_id == str(message_id),
+                ChatMessage.conversation_id == conversation_id,
+            )
+        row = await db.execute(stmt)
+        message = row.scalar_one_or_none()
+        if message is None:
+            raise HTTPException(status_code=404, detail="Message not found")
+        await db.delete(message)
+        conversation.updated_at = datetime.now(UTC)
+        await db.flush()
+
     async def _message_counts(self, db: AsyncSession, conversation_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
         if not conversation_ids:
             return {}

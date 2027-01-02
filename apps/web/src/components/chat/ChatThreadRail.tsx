@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeftIcon, MoreHorizontalIcon, PlusIcon, XIcon } from '@vaeloom/ui-kit';
 import type { Thread } from './types';
 
 /**
  * Conversation list for the chat route.
  *
- * Doubles as a static rail on ≥md and a modal drawer below it. The drawer is
+ * Doubles as a static rail on ≥lg and a modal drawer below it. The drawer is
  * `open`-controlled by the page, which owns the hamburger — a rail that owned its
  * own open state shipped `useState(true)` and covered the whole chat on first
  * paint at 375px.
@@ -17,16 +18,18 @@ export interface ChatThreadRailProps {
   activeId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  desktopCollapsed?: boolean;
+  onToggleDesktopCollapse?: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onClear: (id: string) => void;
-  agentCount: number | null;
-  commandsAvailable: number | null;
+  agentCount?: number | null;
+  commandsAvailable?: number | null;
 }
 
-const DESKTOP_MEDIA = '(min-width: 768px)';
+const DESKTOP_MEDIA = '(min-width: 1024px)';
 /** Documented hook the page renders on the hamburger; see ChatHeader. */
 const DRAWER_TRIGGER_SELECTOR = '[data-chat-drawer-trigger]';
 const RELATIVE_TICK_MS = 60_000;
@@ -58,7 +61,9 @@ const relativeFormatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'aut
  * `updatedAt` in the future) to "now" instead of rendering "in -4 minutes".
  */
 function formatRelative(iso: string, now: number): string {
-  const then = Date.parse(iso);
+  const normalized =
+    iso && !/(Z|[+-]\d{2}:?\d{2})$/i.test(iso) && iso.includes('T') ? `${iso}Z` : iso;
+  const then = Date.parse(normalized);
   if (Number.isNaN(then)) return '';
   const elapsedMs = Math.max(0, now - then);
   if (elapsedMs < RELATIVE_TICK_MS) return 'now';
@@ -82,13 +87,13 @@ export function ChatThreadRail({
   activeId,
   open,
   onOpenChange,
+  desktopCollapsed = false,
+  onToggleDesktopCollapse,
   onSelect,
   onNew,
   onRename,
   onDelete,
   onClear,
-  agentCount,
-  commandsAvailable,
 }: ChatThreadRailProps): React.JSX.Element {
   const railRef = useRef<HTMLElement | null>(null);
   const openRowRef = useRef<HTMLLIElement | null>(null);
@@ -236,7 +241,7 @@ export function ChatThreadRail({
           aria-hidden="true"
           tabIndex={-1}
           onClick={() => onOpenChange(false)}
-          className="fixed inset-0 z-20 bg-black/30 md:hidden"
+          className="fixed inset-0 z-20 bg-overlay/60 lg:hidden"
         />
       )}
 
@@ -244,49 +249,53 @@ export function ChatThreadRail({
         id="chat-thread-rail"
         ref={railRef}
         aria-label="Conversations"
-        className={`${open ? 'flex' : 'hidden md:flex'} w-[260px] shrink-0 flex-col border-r border-border/40 bg-background max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:w-[82%] max-md:shadow-xl`}
+        className={`${open ? 'flex' : desktopCollapsed ? 'hidden' : 'hidden lg:flex'} w-[248px] shrink-0 flex-col border-r border-border-subtle bg-surface max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:w-[82%] max-lg:max-w-[300px] max-lg:shadow-elevated`}
       >
-        <div className="flex h-12 items-center justify-between border-b border-border/40 px-4">
-          <span className="font-mono text-xs tracking-widest text-text-dim">THREADS</span>
+        <div className="flex h-12 items-center justify-between border-b border-border-subtle px-3.5">
+          <span className="text-xs font-semibold text-text-muted">Threads</span>
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={handleNew}
-              className="rounded-md px-1.5 py-1 text-xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-text-secondary transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
             >
-              ＋ New
+              <PlusIcon size={12} aria-hidden="true" />
+              <span>New</span>
             </button>
+            {onToggleDesktopCollapse && !open && (
+              <button
+                type="button"
+                onClick={onToggleDesktopCollapse}
+                aria-label="Collapse conversations"
+                title="Hide conversations"
+                className="hidden lg:inline-flex items-center justify-center rounded-md p-1 text-text-dim transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
+              >
+                <ChevronLeftIcon size={14} aria-hidden="true" />
+              </button>
+            )}
             {open && (
               <button
                 type="button"
                 data-rail-autofocus=""
                 onClick={closeDrawer}
                 aria-label="Close conversation list"
-                className="-mr-1.5 rounded-md p-1.5 text-text-muted transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none md:hidden"
+                className="-mr-1.5 rounded-md p-1.5 text-text-muted transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none lg:hidden"
               >
-                <span aria-hidden="true" className="text-sm leading-none">
-                  ✕
-                </span>
+                <XIcon size={15} aria-hidden="true" />
               </button>
             )}
           </div>
         </div>
 
-        <div className="border-b border-border/40 px-3 py-2">
-          <p className="text-2xs text-text-dim">
-            {agentCount === null ? 'Loading agents…' : `${agentCount} agents available`}
-          </p>
-        </div>
-
         {threads.length > 0 && (
-          <div className="border-b border-border/40 px-3 py-2">
+          <div className="border-b border-border-subtle px-3 py-2">
             <input
               type="search"
               aria-label="Search conversations"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search conversations"
-              className="w-full rounded-lg border border-border/50 bg-surface-50 px-2.5 py-1.5 text-xs text-text transition-colors placeholder:text-text-dim focus:border-accent focus:outline-hidden"
+              className="w-full rounded-lg border border-border bg-surface-100 px-2.5 py-1.5 text-xs text-text transition-colors placeholder:text-text-dim focus:border-accent focus:outline-hidden"
             />
           </div>
         )}
@@ -298,7 +307,7 @@ export function ChatThreadRail({
               <button
                 type="button"
                 onClick={handleNew}
-                className="mt-3 rounded-full border border-border/50 px-3 py-1.5 text-xs text-text transition-colors hover:bg-surface-hover motion-reduce:transition-none"
+                className="mt-3 rounded-full border border-border px-3 py-1.5 text-xs text-text transition-colors hover:bg-surface-hover motion-reduce:transition-none"
               >
                 New conversation
               </button>
@@ -313,6 +322,7 @@ export function ChatThreadRail({
                 const menuOpen = menuId === key;
                 const menuIdDom = `chat-thread-actions-${key}`;
                 const stamp = now === null ? '' : formatRelative(t.updatedAt || t.createdAt, now);
+                const msgCount = t.messages.length > 0 ? t.messages.length : (t.messageCount ?? 0);
                 return (
                   <li key={key} className="relative" ref={menuOpen ? openRowRef : undefined}>
                     <div className="flex items-stretch gap-0.5">
@@ -322,14 +332,14 @@ export function ChatThreadRail({
                         aria-current={isActive ? 'true' : undefined}
                         className={`min-w-0 flex-1 rounded-lg border px-3 py-2.5 text-left ${
                           isActive
-                            ? 'border-border/50 bg-surface'
+                            ? 'border-border bg-surface-100'
                             : 'border-transparent hover:bg-surface-hover'
                         }`}
                       >
                         <span className="block truncate text-sm text-text">{t.title}</span>
-                        <span className="mt-0.5 block truncate text-2xs text-text-dim">
+                        <span className="mt-0.5 block truncate text-xs text-text-dim">
                           {stamp.length > 0 ? `${stamp} · ` : ''}
-                          {messageCountLabel(t.messages.length)}
+                          {messageCountLabel(msgCount)}
                         </span>
                       </button>
                       <button
@@ -341,18 +351,16 @@ export function ChatThreadRail({
                         aria-label={`Actions for ${t.title}`}
                         aria-expanded={menuOpen}
                         aria-controls={menuIdDom}
-                        className="w-7 shrink-0 rounded-lg text-text-dim transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
+                        className="w-7 shrink-0 inline-flex items-center justify-center rounded-lg text-text-dim transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
                       >
-                        <span aria-hidden="true" className="text-sm leading-none">
-                          ⋯
-                        </span>
+                        <MoreHorizontalIcon size={14} aria-hidden="true" />
                       </button>
                     </div>
 
                     {menuOpen && (
                       <div
                         id={menuIdDom}
-                        className="absolute right-0 top-full z-10 mt-1 w-52 rounded-xl border border-border/50 bg-surface-elevated p-1 shadow-card"
+                        className="absolute right-0 top-full z-10 mt-1 w-52 rounded-xl border border-border bg-surface-elevated p-1 shadow-card"
                       >
                         {renameId === key ? (
                           <div className="p-1">
@@ -373,7 +381,7 @@ export function ChatThreadRail({
                                   cancelRename();
                                 }
                               }}
-                              className="w-full rounded-lg border border-border/50 bg-surface-50 px-2 py-1.5 text-xs text-text focus:border-accent focus:outline-hidden"
+                              className="w-full rounded-lg border border-border bg-surface-100 px-2 py-1.5 text-xs text-text focus:border-accent focus:outline-hidden"
                             />
                             <div className="mt-2 flex justify-end gap-1">
                               <button
@@ -397,10 +405,10 @@ export function ChatThreadRail({
                             <p className="text-xs text-text-secondary">
                               {pending.action === 'delete'
                                 ? `Delete “${t.title}” and its ${messageCountLabel(
-                                    t.messages.length,
+                                    msgCount,
                                   )}? This cannot be undone.`
                                 : `Remove all ${messageCountLabel(
-                                    t.messages.length,
+                                    msgCount,
                                   )} from “${t.title}”? The conversation is kept.`}
                             </p>
                             <div className="mt-2 flex justify-end gap-1">
@@ -417,7 +425,7 @@ export function ChatThreadRail({
                                   pending.action === 'delete' ? 'Confirm delete' : 'Confirm clear'
                                 }
                                 onClick={runPending}
-                                className="rounded-md bg-error px-2 py-1 text-xs text-error-fg transition-colors hover:bg-error/90 motion-reduce:transition-none"
+                                className="rounded-md bg-error px-2 py-1 text-xs font-medium text-error-on-solid transition-colors hover:bg-error/90 motion-reduce:transition-none"
                               >
                                 {pending.action === 'delete' ? 'Yes, delete' : 'Yes, clear'}
                               </button>
@@ -442,7 +450,7 @@ export function ChatThreadRail({
                             <button
                               type="button"
                               onClick={() => setPending({ id: key, action: 'delete' })}
-                              className="w-full rounded-md px-2 py-1.5 text-left text-xs text-error transition-colors hover:bg-error/10 motion-reduce:transition-none"
+                              className="w-full rounded-md px-2 py-1.5 text-left text-xs text-error-fg transition-colors hover:bg-error/10 motion-reduce:transition-none"
                             >
                               Delete
                             </button>
@@ -455,17 +463,6 @@ export function ChatThreadRail({
               })}
             </ul>
           )}
-        </div>
-
-        <div className="border-t border-border/40 p-3">
-          <p className="text-2xs text-text-dim">
-            {commandsAvailable === null
-              ? 'Loading commands…'
-              : `${commandsAvailable} commands available`}
-          </p>
-          <p className="mt-1 text-2xs leading-relaxed text-text-dim">
-            BYOK → <span className="font-mono text-text">Settings → API Keys</span>
-          </p>
         </div>
       </aside>
     </>

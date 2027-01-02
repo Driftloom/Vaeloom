@@ -31,6 +31,20 @@ class TestClassifyIntent:
         assert agent == "conversation"
         assert confidence == 0.6
 
+    async def test_capability_query_routes_to_conversation(self):
+        from api.orchestrator.router import classify_intent, route_intent_and_plan
+        for query in ("What can you do?", "who are you", "how can you help"):
+            agent, confidence = await classify_intent(query)
+            assert agent == "conversation"
+            assert confidence == 0.95
+            routed_agent, routed_conf, _plan = await route_intent_and_plan(query)
+            assert routed_agent == "conversation"
+            assert routed_conf >= 0.95
+
+        # Negative control: word starting with "hi" must not be hijacked as a greeting.
+        routed_agent, _conf, _plan = await route_intent_and_plan("history of my applications")
+        assert routed_agent != "conversation"
+
     async def test_organize_files_returns_organization(self):
         from api.orchestrator.router import classify_intent
         agent, confidence = await classify_intent("organize my files")

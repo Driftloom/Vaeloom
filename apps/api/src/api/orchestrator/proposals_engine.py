@@ -95,7 +95,7 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_appr_{uuid.uuid4().hex[:6]}",
-                    title=f"⚠️ Review {pending_approvals_count} Pending Approval{'s' if pending_approvals_count > 1 else ''}",
+                    title=f"Review {pending_approvals_count} pending approval{'s' if pending_approvals_count > 1 else ''}",
                     description="High-risk actions awaiting your review before execution.",
                     proposal_type=ProposalType.APPROVAL_REQUEST,
                     risk_class=RiskClass.HIGH,
@@ -113,7 +113,7 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_vault_{uuid.uuid4().hex[:6]}",
-                    title=f"🔄 Request Vault Sync — {len(conflicts)} Conflict{'s' if len(conflicts) > 1 else ''} Pending",
+                    title=f"Request vault sync ({len(conflicts)} conflict{'s' if len(conflicts) > 1 else ''} pending)",
                     description=(
                         "Records a sync request for this workspace's vaultsync client. "
                         "Conflicts are resolved from the Vault Sync panel — this request does not resolve them."
@@ -138,7 +138,7 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_well_{uuid.uuid4().hex[:6]}",
-                    title="☕ 10-Minute Cognitive Reset",
+                    title="Take a 10-minute reset",
                     description="Step back and organize search priorities with a restorative executive check-in.",
                     proposal_type=ProposalType.ACTION_CHIP,
                     risk_class=RiskClass.LOW,
@@ -152,7 +152,7 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_prio_{uuid.uuid4().hex[:6]}",
-                    title="🎯 Clarify Single Highest-Leverage Goal",
+                    title="Pick one high-leverage goal",
                     description="Isolate one impactful action to avoid cognitive fatigue.",
                     proposal_type=ProposalType.ACTION_CHIP,
                     risk_class=RiskClass.LOW,
@@ -164,8 +164,8 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_graph_{uuid.uuid4().hex[:6]}",
-                    title="🧠 Explore Memory Graph",
-                    description="Query multi-hop knowledge ontology linking your documents and Obsidian notes.",
+                    title="Explore memory graph",
+                    description="Query links across your documents and saved notes.",
                     proposal_type=ProposalType.ACTION_CHIP,
                     risk_class=RiskClass.LOW,
                     binding=ProposalActionBinding(
@@ -180,7 +180,7 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_ats_{uuid.uuid4().hex[:6]}",
-                    title="📊 Run Semantic ATS Audit",
+                    title="Run ATS audit",
                     description="Score your master resume against competitive market benchmarks.",
                     proposal_type=ProposalType.ACTION_CHIP,
                     risk_class=RiskClass.LOW,
@@ -195,7 +195,7 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_res_{uuid.uuid4().hex[:6]}",
-                    title="📄 Upload or Build Master Resume",
+                    title="Upload or build master resume",
                     description="Seed your career knowledge graph with verified work history.",
                     proposal_type=ProposalType.ACTION_CHIP,
                     risk_class=RiskClass.LOW,
@@ -206,7 +206,7 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_org_{uuid.uuid4().hex[:6]}",
-                    title="🗂️ Auto-Organize Workspace Documents",
+                    title="Auto-organize workspace documents",
                     description=f"Cluster and categorize {documents_count} files into structured folders.",
                     proposal_type=ProposalType.ACTION_CHIP,
                     risk_class=RiskClass.MEDIUM,
@@ -225,7 +225,7 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_job_{uuid.uuid4().hex[:6]}",
-                    title="🔍 Discover Verified Senior Roles",
+                    title="Discover verified roles",
                     description="Search live company career portals and match against your skills.",
                     proposal_type=ProposalType.ACTION_CHIP,
                     risk_class=RiskClass.LOW,
@@ -241,7 +241,7 @@ class ActionProposalEngine:
             proposals.append(
                 ActionProposal(
                     proposal_id=f"prop_sal_{uuid.uuid4().hex[:6]}",
-                    title="💼 Benchmark Market Compensation (75th Percentile)",
+                    title="Benchmark market compensation",
                     description="Analyze base salary and equity ranges for your target level.",
                     proposal_type=ProposalType.ACTION_CHIP,
                     risk_class=RiskClass.LOW,
@@ -250,12 +250,12 @@ class ActionProposalEngine:
 
         # Ensure at least 3 high-leverage default chips if list is short
         fallback_titles = [
-            ("🧠 Memory Notes", "memory.read"),
-            ("🔄 Sync Vault", "memory.write"),
-            ("🎯 Tailor Resume for a Target Role", "career.resume.write"),
-            ("📈 Quantify Career Achievements", "career.resume.write"),
-            ("🔍 Discover Remote Roles", "career.jobs.read"),
-            ("📅 Schedule Interview Preparation", "workspace.calendar.write"),
+            ("Search my notes", "memory.read"),
+            ("Sync vault", "memory.write"),
+            ("Tailor resume for a role", "career.resume.write"),
+            ("Quantify achievements", "career.resume.write"),
+            ("Discover remote roles", "career.jobs.read"),
+            ("Schedule interview prep", "workspace.calendar.write"),
         ]
         for title, _scope in fallback_titles:
             if len(proposals) >= limit:

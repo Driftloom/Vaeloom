@@ -181,10 +181,10 @@ describe('apps/web repo-wide anti-slop ratchet', () => {
    * Updated on SP-06 Monochrome Studio + Dashboard pass.
    */
   const CEILINGS = {
-    hex: 168,
-    transitionAll: 62,
-    rawPalette: 416,
-    emoji: 122,
+    hex: 155,
+    transitionAll: 45,
+    rawPalette: 355,
+    emoji: 59,
   };
 
   it('scans the full non-test apps/web source tree', () => {
@@ -232,5 +232,14 @@ describe('apps/web repo-wide anti-slop ratchet', () => {
     expect(findOffenders(allFiles, translucentActionFg)).toEqual([]);
     expect(findOffenders(allFiles, blackTintWithActionFg)).toEqual([]);
     expect(connectorsHeader).not.toMatch(/bg-black\/30\s+text-white|border-white\/20/);
+  });
+
+  it('prevents invisible solid bg-error paired with text-error-fg', () => {
+    const uiKitFiles = walkAll(join(REPO, 'packages', 'ui-kit', 'src'));
+    const allFiles = [...webFiles, ...uiKitFiles];
+    // Solid `bg-error` (not translucent `bg-error/NN`) requires `text-error-on-solid`.
+    const solidErrorFg =
+      /\bbg-error(?![/\w-])[^"'`\n]*\btext-error-fg\b|\btext-error-fg\b[^"'`\n]*\bbg-error(?![/\w-])/g;
+    expect(findOffenders(allFiles, solidErrorFg)).toEqual([]);
   });
 });

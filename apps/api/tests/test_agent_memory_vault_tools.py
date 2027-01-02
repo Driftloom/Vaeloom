@@ -465,26 +465,26 @@ async def test_conversation_agent_second_brain_scaffolding():
     search_tool = next(t for t in agent.tools if t.name == "search_memories")
     assert "personal dynamic memories and synced vault notes" in search_tool.description
 
-    # 2. Greeting response mentions persistent memory
+    # 2. Greeting response mentions notes and workspace help without emoji chrome
     res = await agent.execute("hi")
     expected_greeting = (
-        "Hello! 👋 I'm Vaeloom, your executive career partner with persistent memory. "
-        "I can help you build an ATS-proof resume, sync and query your Obsidian vault and notes, "
-        "discover target roles, track deadlines, and synthesize long-term career memory.\n\n"
-        "What would you like to focus on today?"
+        "Hello! I'm Vaeloom. I can help you review and tailor your resume, "
+        "search your documents and notes, track jobs and deadlines, and draft actions for your approval.\n\n"
+        "What would you like to focus on?"
     )
     assert res["result"]["summary"] == expected_greeting
 
-    # 3. Action chips include memory notes and sync vault
+    # 3. Action chips include search notes and sync vault
     chips = res["result"]["action_chips"]
-    assert "🧠 Memory Notes" in chips
-    assert "🔄 Sync Vault" in chips
+    assert "Search my notes" in chips
+    assert "Sync vault" in chips
 
-    # 4. Fallback action chips include memory notes and sync vault
+    # 4. Fallback action chips include search notes and sync vault without emojis
     fb = await agent.fallback()
     fb_chips = fb["result"]["action_chips"]
-    assert "🧠 Memory Notes" in fb_chips
-    assert "🔄 Sync Vault" in fb_chips
+    assert "Search my notes" in fb_chips
+    assert "Sync vault" in fb_chips
+    assert all(not any(ord(ch) > 0x2000 for ch in c) for c in fb_chips)
 
 
 async def test_memory_agent_handler_tools():
@@ -540,7 +540,7 @@ async def test_action_proposal_engine_vault_conflict_and_graph(db_session):
     vault_prop = next((p for p in proposals if p.binding and p.binding.tool_name == "sync_vault"), None)
     assert vault_prop is not None, "Vault conflict proposal not generated"
     assert vault_prop.proposal_id.startswith("prop_vault_")
-    assert vault_prop.title == "🔄 Request Vault Sync — 1 Conflict Pending"
+    assert vault_prop.title == "Request vault sync (1 conflict pending)"
     assert vault_prop.description == (
         "Records a sync request for this workspace's vaultsync client. "
         "Conflicts are resolved from the Vault Sync panel — this request does not resolve them."
@@ -555,8 +555,8 @@ async def test_action_proposal_engine_vault_conflict_and_graph(db_session):
     # Verify second brain graph exploration proposal
     graph_prop = next((p for p in proposals if p.binding and p.binding.tool_name == "query_graph"), None)
     assert graph_prop is not None, "Memory graph proposal not generated"
-    assert graph_prop.title == "🧠 Explore Memory Graph"
-    assert graph_prop.description == "Query multi-hop knowledge ontology linking your documents and Obsidian notes."
+    assert graph_prop.title == "Explore memory graph"
+    assert graph_prop.description == "Query links across your documents and saved notes."
     assert graph_prop.binding.tool_name == "query_graph"
     assert graph_prop.binding.arguments == {"query": "", "workspace_id": str(ws_id)}
     assert graph_prop.binding.required_scope == "memory.read"

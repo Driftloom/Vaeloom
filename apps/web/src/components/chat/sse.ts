@@ -265,8 +265,12 @@ function parseProposals(raw: unknown): Proposal[] {
     const q = p as StreamEventData;
     const title = str(q.title) ?? str(q.action);
     if (!title) continue;
+    const pType = str(q['proposal_type']) ?? str(q['proposalType']);
     const approvalId = str(q.approval_id) ?? str(q.approvalId);
     const requiresApproval = q.requires_approval === true || q.requiresApproval === true;
+    // Informational action_chip items already surface via action_chips; do not
+    // render them as disabled "Expired" Approve/Reject cards.
+    if (pType === 'action_chip' && !requiresApproval && !approvalId) continue;
     out.push({
       title,
       detail: str(q.detail) ?? str(q.description),
@@ -569,7 +573,10 @@ function reduceEvent(
         ...next.parallelOutputs,
         [agent]: {
           ...existing,
-          tokens: existing.tokens + tok,
+          tokens:
+            existing.tokens && (tok === existing.tokens || existing.tokens.endsWith(tok))
+              ? existing.tokens
+              : existing.tokens + tok,
           status: 'streaming' as const,
         },
       };
@@ -604,7 +611,12 @@ function reduceEvent(
       const agent = str(data['agent']) ?? 'specialist';
       const isOk =
         data['status'] === 'success' || data['status'] === 'done' || data['status'] === 'completed';
-      const summary = str(data['summary']) ?? str(data['result']);
+      const rawResult = data['result'];
+      const nestedSummary =
+        rawResult && typeof rawResult === 'object' && !Array.isArray(rawResult)
+          ? str((rawResult as Record<string, unknown>)['summary'])
+          : undefined;
+      const summary = str(data['summary']) ?? nestedSummary ?? str(rawResult);
       const existing = next.parallelOutputs[agent] ?? {
         agent,
         status: 'streaming' as const,

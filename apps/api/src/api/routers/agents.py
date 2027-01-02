@@ -723,7 +723,7 @@ async def chat_stream(
                     from ..orchestrator.supervisor import run_supervisor_stream
                     yield f"event: supervisor_start\ndata: {json.dumps({'message': 'Executing parallel agent squad', 'agents': dto.agentNames, 'mode': 'parallel'})}\n\n"
                     async for sup_evt in run_supervisor_stream(
-                        full_message,
+                        residual,
                         dto.workspaceId,
                         req_id,
                         user_id=str(_uid) if _uid else None,
@@ -732,12 +732,16 @@ async def chat_stream(
                         model=dto.model,
                         temperature=dto.temperature,
                     ):
-                        yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}))}\n\n"
+                        yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}), default=str)}\n\n"
                         if sup_evt.get("event") == "done":
                             return
                     return
                 except Exception as e:
-                    yield f"event: supervisor_error\ndata: {json.dumps({'message': str(e), 'fallback': 'single-agent'})}\n\n"
+                    logger.exception("Forced squad execution failed: %s", type(e).__name__)
+                    yield f"event: supervisor_error\ndata: {json.dumps({'message': 'Selected squad could not finish this request.'}, default=str)}\n\n"
+                    yield f"event: error\ndata: {json.dumps({'message': 'Selected squad could not finish this request.'}, default=str)}\n\n"
+                    yield "event: done\ndata: {}\n\n"
+                    return
 
             # ── Supervisor multi-agent fast-path (before single-agent classification) ──
             # If message looks like a multi-intent complex goal and no explicit agent forced,
@@ -746,10 +750,10 @@ async def chat_stream(
                 try:
                     from ..orchestrator.supervisor import is_multi_agent_request as _is_multi
                     from ..orchestrator.supervisor import run_supervisor_stream
-                    if _is_multi(full_message):
+                    if _is_multi(residual):
                         yield f"event: supervisor_start\ndata: {json.dumps({'message': 'Complex multi-step goal detected — delegating to specialist team'})}\n\n"
                         async for sup_evt in run_supervisor_stream(
-                            full_message,
+                            residual,
                             dto.workspaceId,
                             req_id,
                             user_id=str(_uid) if _uid else None,
@@ -757,7 +761,7 @@ async def chat_stream(
                             model=dto.model,
                             temperature=dto.temperature,
                         ):
-                            yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}))}\n\n"
+                            yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}), default=str)}\n\n"
                             if sup_evt.get("event") == "done":
                                 # QA gate for supervisor output
                                 final = sup_evt.get("data", {})
@@ -782,7 +786,7 @@ async def chat_stream(
             else:
                 from api.orchestrator.router import route_intent_and_plan
                 agent_name, confidence, plan = await route_intent_and_plan(
-                    full_message,
+                    residual,
                     workspace_id=str(dto.workspaceId) if dto.workspaceId else None,
                 )
             yield f"event: intent\ndata: {json.dumps({'agent': agent_name, 'confidence': confidence, 'request_id': req_id})}\n\n"
@@ -813,7 +817,8 @@ async def chat_stream(
                             {"role": "system", "content": conv_system},
                             {"role": "user", "content": residual},
                         ],
-                        temperature=0.7,
+                        model=dto.model,
+                        temperature=dto.temperature if dto.temperature is not None else 0.7,
                         max_tokens=512,
                     )
                     conv_content = conv_resp.get("content", "").strip()
@@ -895,7 +900,7 @@ async def chat_stream(
                 correlation_id=req_id,
                 execution_plan=plan,
                 model=dto.model,
-                temperature=dto.temperature or 0.7,
+                temperature=dto.temperature if dto.temperature is not None else 0.7,
                 pinned_skill=pinned_skill,
             )
 
@@ -1041,8 +1046,8 @@ async def get_models(
             "systemRole": "system2",
             "isPlatformManaged": True,
             "isDefault": True,
-            "badge": "🟢 Platform Active (System 2)",
-            "description": "Enterprise generative synthesis with XML context fencing & citation grounding.",
+            "badge": "Platform ready",
+            "description": "Balanced general synthesis grounded in your workspace documents and notes.",
         },
         {
             "id": "typesafe-ai/jev",
@@ -1056,8 +1061,8 @@ async def get_models(
             "systemRole": "system1",
             "isPlatformManaged": True,
             "isDefault": False,
-            "badge": "⚡ System 1 Highway (<50ms)",
-            "description": "Sub-50ms deterministic action routing & semantic similarity scoring.",
+            "badge": "Fast routing",
+            "description": "Low-latency routing and semantic matching.",
         },
         {
             "id": "openai/gpt-oss-120b",
@@ -1071,8 +1076,8 @@ async def get_models(
             "systemRole": "system2",
             "isPlatformManaged": True,
             "isDefault": False,
-            "badge": "🟢 Platform Active",
-            "description": "Ultra-low-latency LPU inference for high-speed agentic execution.",
+            "badge": "Platform ready",
+            "description": "Fast inference for responsive agent runs.",
         },
         {
             "id": "gemini-3.5-flash",
@@ -1086,8 +1091,8 @@ async def get_models(
             "systemRole": "system2",
             "isPlatformManaged": True,
             "isDefault": False,
-            "badge": "🟢 Platform Active",
-            "description": "1M token long-context processing for large document corpora.",
+            "badge": "Platform ready",
+            "description": "Long-context processing for large document sets.",
         },
         {
             "id": "gpt-4o",
@@ -1101,8 +1106,8 @@ async def get_models(
             "systemRole": "byok",
             "isPlatformManaged": has_system_openai,
             "isDefault": False,
-            "badge": "🟢 Active (BYOK)" if has_user_openai else ("🟢 Platform Active" if has_system_openai else "🔑 BYOK Required"),
-            "description": "Requires your OpenAI API Key. Configure in Workspace Settings > BYOK." if not (has_system_openai or has_user_openai) else "Advanced multi-modal reasoning and code generation.",
+            "badge": "Active (BYOK)" if has_user_openai else ("Platform ready" if has_system_openai else "BYOK required"),
+            "description": "Requires your OpenAI API key. Add it in Workspace Settings." if not (has_system_openai or has_user_openai) else "Advanced reasoning and code generation.",
         },
         {
             "id": "claude-3-5-sonnet-20241022",
@@ -1116,8 +1121,8 @@ async def get_models(
             "systemRole": "byok",
             "isPlatformManaged": has_system_anthropic,
             "isDefault": False,
-            "badge": "🟢 Active (BYOK)" if has_user_anthropic else ("🟢 Platform Active" if has_system_anthropic else "🔑 BYOK Required"),
-            "description": "Requires your Anthropic API Key. Configure in Workspace Settings > BYOK." if not (has_system_anthropic or has_user_anthropic) else "High-fidelity strategic writing and complex reasoning.",
+            "badge": "Active (BYOK)" if has_user_anthropic else ("Platform ready" if has_system_anthropic else "BYOK required"),
+            "description": "Requires your Anthropic API key. Add it in Workspace Settings." if not (has_system_anthropic or has_user_anthropic) else "Strong writing and multi-step reasoning.",
         },
     ]
 
@@ -1128,8 +1133,8 @@ async def get_models(
 
     return {
         "active_default": "gemma4:31b",
-        "default_model": "gpt-4o-mini",
-        "defaultModel": "gpt-4o-mini",
+        "default_model": "gemma4:31b",
+        "defaultModel": "gemma4:31b",
         "models": models,
         "total": len(models),
         "platform_managed_count": sum(1 for m in models if m["isPlatformManaged"]),

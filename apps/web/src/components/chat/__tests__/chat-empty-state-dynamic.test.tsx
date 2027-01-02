@@ -3,26 +3,32 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ChatEmptyState } from '../ChatEmptyState';
 
-describe('Dynamic Chat Empty State', () => {
-  it('renders category tabs and adapts to active resume agent', () => {
+describe('Minimal Chat Empty State', () => {
+  it('renders a calm heading and 3 plain natural-language starters with no static command wall', () => {
     const onSend = jest.fn();
+    render(<ChatEmptyState commandsState="ready" onSend={onSend} />);
+
+    expect(screen.getByText('What are you working on?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review my resume' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Search my notes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Plan my job search' })).toBeInTheDocument();
+    expect(screen.queryByText('Recommended starters')).not.toBeInTheDocument();
+    expect(screen.queryByText('Agent commands')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review my resume' }));
+    expect(onSend).toHaveBeenCalledWith(
+      'Review my master resume and suggest concrete improvements.',
+    );
+  });
+
+  it('shows command load errors honestly without rendering fallback commands', () => {
     render(
       <ChatEmptyState
-        commands={[
-          { trigger: '/ats', agent: 'resume', description: 'Run ATS audit', color: '#10b981' },
-        ]}
-        commandsState="ready"
-        onPickCommand={jest.fn()}
-        onSend={onSend}
-        activeAgent="resume"
+        commandsState="error"
+        commandsError="Commands unavailable"
+        onSend={jest.fn()}
       />,
     );
-
-    expect(screen.getByText(/Resume & Career Focused/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Run ATS Resume Audit/i })).toBeInTheDocument();
-
-    const starterBtn = screen.getByRole('button', { name: /Run ATS Resume Audit/i });
-    fireEvent.click(starterBtn);
-    expect(onSend).toHaveBeenCalled();
+    expect(screen.getByText('Commands unavailable')).toBeInTheDocument();
   });
 });

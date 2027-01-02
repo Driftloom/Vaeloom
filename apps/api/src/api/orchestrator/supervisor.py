@@ -20,6 +20,43 @@ from .sub_agent_manager import sub_agent_manager
 
 logger = logging.getLogger(__name__)
 
+
+def _strip_internal_context(text: str) -> str:
+    """Remove internal prompt-fencing blocks before surfacing text to users."""
+    cleaned = text or ""
+    for marker in (
+        "\n\n[Background Context",
+        "[Background Context",
+        "\n\n[Prior step outputs",
+        "[Prior step outputs",
+        "[COGNITIVE PRECEDENCE DIRECTIVE]",
+    ):
+        idx = cleaned.find(marker)
+        if idx != -1:
+            cleaned = cleaned[:idx]
+    return cleaned.strip()
+
+
+def _extract_agent_summary(data: Any) -> str:
+    """Extract human-readable summary prose from an agent result without leaking raw dicts."""
+    if data is None:
+        return ""
+    if isinstance(data, str):
+        return _strip_internal_context(data)
+    if isinstance(data, dict):
+        nested = data.get("result")
+        if isinstance(nested, dict) and nested.get("summary"):
+            return _strip_internal_context(str(nested["summary"]))
+        if isinstance(nested, str) and nested.strip():
+            return _strip_internal_context(nested)
+        if data.get("summary"):
+            return _strip_internal_context(str(data["summary"]))
+        if data.get("error"):
+            return _strip_internal_context(str(data["error"]))
+        if data.get("message"):
+            return _strip_internal_context(str(data["message"]))
+    return ""
+
 # ── Dynamic Multi-Agent Dependency & Concurrency Management ─────────────
 
 def _get_agent_dependencies(agent_name: str) -> list[str]:
@@ -192,7 +229,7 @@ async def _run_single_agent(
         tenant_id=tenant_id,
         correlation_id=correlation_id,
         model=model,
-        temperature=temperature or 0.7,
+        temperature=temperature if temperature is not None else 0.7,
     )
     resp = await run_agent_loop(req)
     return {"agent_name": agent_name, "action": "suggest", "confidence": 0.85, "result": {"summary": resp.final_result, "details": resp.final_result, "proposals": [], "questions": []}, "status": resp.status}
@@ -481,10 +518,24 @@ async def run_supervisor(
                         "action": "suggest",
                         "confidence": 0.85,
                         "result": {
-                            "summary": (r.get("data") or {}).get("summary") or str(r.get("data")),
-                            "details": (r.get("data") or {}).get("details"),
-                            "proposals": (r.get("data") or {}).get("proposals", []),
-                            "questions": (r.get("data") or {}).get("questions", []),
+                            "summary": _extract_agent_summary(r.get("data")) or (
+                                _strip_internal_context(str(r.get("error"))) if r.get("error") else ""
+                            ),
+                            "details": (
+                                (r.get("data") or {}).get("details")
+                                if isinstance(r.get("data"), dict)
+                                else None
+                            ),
+                            "proposals": (
+                                (r.get("data") or {}).get("proposals", [])
+                                if isinstance(r.get("data"), dict)
+                                else []
+                            ),
+                            "questions": (
+                                (r.get("data") or {}).get("questions", [])
+                                if isinstance(r.get("data"), dict)
+                                else []
+                            ),
                         },
                         "status": r.get("status", "success"),
                     }
@@ -507,12 +558,13 @@ async def run_supervisor(
             proposals = r.get("result", {}).get("proposals", [])
             all_proposals.extend(proposals)
 
-        # Dynamic conditional DAG evaluation based on intermediate results
-        remaining_layers = layers_to_run[layer_idx + 1:]
-        dyn_layers = _evaluate_conditional_branches(results, remaining_layers)
-        if dyn_layers != remaining_layers:
-            logger.info(f"SUPERVISOR dynamic DAG update: {dyn_layers}")
-            layers_to_run = layers_to_run[:layer_idx + 1] + dyn_layers
+        # Dynamic conditional DAG evaluation only when user did not explicitly pin a squad
+        if not forced_agents:
+            remaining_layers = layers_to_run[layer_idx + 1:]
+            dyn_layers = _evaluate_conditional_branches(results, remaining_layers)
+            if dyn_layers != remaining_layers:
+                logger.info(f"SUPERVISOR dynamic DAG update: {dyn_layers}")
+                layers_to_run = layers_to_run[:layer_idx + 1] + dyn_layers
 
         # Check for approval pause if subsequent work remains
         pending_approvals = _detect_pending_approvals(results)
@@ -790,7 +842,7 @@ async def run_supervisor_stream(
                 tenant_id=tenant_id,
                 correlation_id=correlation_id,
                 model=model,
-                temperature=temperature or 0.7,
+                temperature=temperature if temperature is not None else 0.7,
             )
             async for evt in run_agent_loop_stream(agent_req):
                 etype = evt.get("event")
@@ -865,7 +917,7 @@ async def run_supervisor_stream(
                     tenant_id=tenant_id,
                     correlation_id=correlation_id,
                     model=model,
-                    temperature=temperature or 0.7,
+                    temperature=temperature if temperature is not None else 0.7,
                 )
                 accumulated_text = ""
                 status = "success"
@@ -881,7 +933,7 @@ async def run_supervisor_stream(
                     elif etype == "done":
                         status = edata.get("status", "success")
                         if edata.get("result"):
-                            accumulated_text = str(edata.get("result") or accumulated_text)
+                            accumulated_text = _extract_agent_summary(edata.get("result")) or accumulated_text
 
                 result = {
                     "agent_name": ag,
@@ -931,7 +983,7 @@ async def run_supervisor_stream(
                     tenant_id=tenant_id,
                     correlation_id=correlation_id,
                     model=model,
-                    temperature=temperature or 0.7,
+                    temperature=temperature if temperature is not None else 0.7,
                 )
                 accumulated_text = ""
                 status = "success"
@@ -948,7 +1000,7 @@ async def run_supervisor_stream(
                         elif etype == "done":
                             status = edata.get("status", "success")
                             if edata.get("result"):
-                                accumulated_text = str(edata.get("result") or accumulated_text)
+                                accumulated_text = _extract_agent_summary(edata.get("result")) or accumulated_text
                 except Exception as exc:
                     logger.warning(f"Error streaming parallel agent {ag}: {exc}")
                     status = "error"

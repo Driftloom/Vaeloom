@@ -3,6 +3,7 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 import { ChatModelSelector } from '../ChatModelSelector';
+import { ChatStylePopover } from '../ChatStylePopover';
 import { ContextWindowGauge } from '../ContextWindowGauge';
 import { GroundingDossierModal } from '../GroundingDossierModal';
 import { ParallelAgentStreamCard } from '../ParallelAgentStreamCard';
@@ -103,8 +104,6 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
         <ChatModelSelector
           selectedModel="gemma4:31b"
           onSelectModel={jest.fn()}
-          temperature={0.7}
-          onTemperatureChange={jest.fn()}
           availableModels={FDE_TEST_MODELS}
         />,
       );
@@ -127,18 +126,19 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       expect(screen.getByText(/Claude 3.5 Sonnet/i)).toBeInTheDocument();
     });
 
-    it('handles model selection and temperature adjustment', () => {
+    it('handles model selection and delegates temperature control to ChatStylePopover', () => {
       const handleSelectModel = jest.fn();
       const handleTempChange = jest.fn();
 
       render(
-        <ChatModelSelector
-          selectedModel="gemma4:31b"
-          onSelectModel={handleSelectModel}
-          temperature={0.7}
-          onTemperatureChange={handleTempChange}
-          availableModels={FDE_TEST_MODELS}
-        />,
+        <div>
+          <ChatModelSelector
+            selectedModel="gemma4:31b"
+            onSelectModel={handleSelectModel}
+            availableModels={FDE_TEST_MODELS}
+          />
+          <ChatStylePopover temperature={0.7} onTemperatureChange={handleTempChange} />
+        </div>,
       );
 
       fireEvent.click(screen.getByTestId('chat-model-selector-trigger'));
@@ -148,15 +148,15 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       fireEvent.click(groqOption);
       expect(handleSelectModel).toHaveBeenCalledWith('openai/gpt-oss-120b');
 
-      // Re-open for temperature slider
-      fireEvent.click(screen.getByTestId('chat-model-selector-trigger'));
+      // Open dedicated Style popover for temperature slider
+      fireEvent.click(screen.getByTestId('chat-style-popover-trigger'));
 
       const tempSlider = screen.getByRole('slider');
       fireEvent.change(tempSlider, { target: { value: '0.2' } });
       expect(handleTempChange).toHaveBeenCalledWith(0.2);
 
       // Click preset button
-      const creativeBtn = screen.getByRole('button', { name: /creative \(0\.9\)/i });
+      const creativeBtn = screen.getByRole('button', { name: /creative/i });
       fireEvent.click(creativeBtn);
       expect(handleTempChange).toHaveBeenCalledWith(0.9);
     });
@@ -249,22 +249,22 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
 
       render(<GroundingDossierModal isOpen={true} onClose={handleClose} dossier={mockDossier} />);
 
-      const dialog = screen.getByRole('dialog', { name: /grounding provenance dossier/i });
+      const dialog = screen.getByRole('dialog', { name: /sources & context/i });
       expect(dialog).toBeInTheDocument();
 
-      // Check Zero-Trust Precedence directive banner
+      // Check precedence directive banner
       expect(
-        screen.getByText(/Zero-Trust Precedence: Active Vault Docs > Dynamic Memories/i),
+        screen.getByText(/workspace documents take priority over saved notes/i),
       ).toBeInTheDocument();
 
-      // Check Authoritative Vault Document item
-      expect(screen.getByText('Vault Document')).toBeInTheDocument();
+      // Check Document item
+      expect(screen.getByText('Document')).toBeInTheDocument();
       expect(screen.getByText('Staff_Engineer_Resume.pdf')).toBeInTheDocument();
       expect(screen.getByText(/Led migration of distributed consensus/i)).toBeInTheDocument();
       expect(screen.getByText(/95% match/i)).toBeInTheDocument();
 
-      // Check Dynamic Memory item
-      expect(screen.getByText('Memory Vault')).toBeInTheDocument();
+      // Check Memory item
+      expect(screen.getByText('Memory')).toBeInTheDocument();
       expect(screen.getByText('Preferred Target Salary')).toBeInTheDocument();
       expect(screen.getByText(/82% match/i)).toBeInTheDocument();
 
@@ -278,7 +278,7 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       render(<GroundingDossierModal isOpen={true} onClose={handleClose} dossier={mockDossier} />);
 
       // Close via header button
-      const closeBtn = screen.getByRole('button', { name: /close dossier dialog/i });
+      const closeBtn = screen.getByRole('button', { name: /close sources dialog/i });
       fireEvent.click(closeBtn);
       expect(handleClose).toHaveBeenCalledTimes(1);
 
@@ -319,8 +319,8 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       );
 
       expect(screen.getAllByText('ATS Auditor').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getByText('Score & Keywords')).toBeInTheDocument();
-      expect(screen.getByText('✓ Done')).toBeInTheDocument();
+      expect(screen.getByText('Score & keywords')).toBeInTheDocument();
+      expect(screen.getByText('Done')).toBeInTheDocument();
 
       const handoffBtn = screen.getByRole('button', { name: /continue with @ats/i });
       expect(handoffBtn).toBeInTheDocument();
