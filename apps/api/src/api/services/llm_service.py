@@ -632,12 +632,6 @@ class LLMService:
     async def _anthropic_embedding(self, text: str) -> list[float]:
         raise LLMProviderError("Anthropic does not support standalone embeddings; use OpenAI for embeddings")
 
-    @retry(
-        stop=(stop_after_attempt(3) | stop_after_delay(_RETRY_SPAN_S)),
-        wait=wait_exponential(multiplier=0.5, min=0.5, max=10),
-        retry=retry_if_exception_type((httpx.TimeoutException, httpx.NetworkError, LLMTransientError)),
-        reraise=True,
-    )
     async def _resolve_model_byok_route(
         self,
         model: str | None,
@@ -667,6 +661,12 @@ class LLMService:
             pass
         return None, None, None
 
+    @retry(
+        stop=(stop_after_attempt(3) | stop_after_delay(_RETRY_SPAN_S)),
+        wait=wait_exponential(multiplier=0.5, min=0.5, max=10),
+        retry=retry_if_exception_type((httpx.TimeoutException, httpx.NetworkError, LLMTransientError)),
+        reraise=True,
+    )
     async def _generate_completion_with_retry(
         self,
         messages: list[dict[str, Any]],
@@ -1243,15 +1243,20 @@ class LLMService:
             _effort = resolve_reasoning_effort(reasoning_effort, task_type="general", model_id=candidate_model)
             try:
                 if candidate_provider in _OPENAI_COMPAT_PROVIDERS:
+                    tool_kwargs: dict[str, Any] = {
+                        "api_key": effective_key,
+                        "provider": candidate_provider,
+                    }
+                    if custom_base_url is not None:
+                        tool_kwargs["base_url"] = custom_base_url
+                    if _effort is not None:
+                        tool_kwargs["reasoning_effort"] = _effort
                     result = await self._openai_tool_completion(
                         messages,
                         tools,
                         candidate_model,
                         temperature,
-                        api_key=effective_key,
-                        provider=candidate_provider,
-                        base_url=custom_base_url,
-                        reasoning_effort=_effort,
+                        **tool_kwargs,
                     )
                 else:
                     result = await self._anthropic_tool_completion(messages, tools, candidate_model, temperature, api_key=effective_key)
