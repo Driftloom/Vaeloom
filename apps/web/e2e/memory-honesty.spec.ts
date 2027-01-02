@@ -50,12 +50,12 @@ test.describe('memory honesty', () => {
       });
     });
 
-    await page.getByTestId('subpage-tab-memory').click();
+    await page.getByRole('button', { name: 'Session Controls' }).click();
     const requestPromise = page.waitForRequest(
       (r) => r.url().includes(`/api/v1/workspaces/${wsId}/memories`) && r.method() === 'GET',
       { timeout: 30_000 },
     );
-    await page.getByRole('button', { name: /inspect vault drawer/i }).click();
+    await page.getByRole('button', { name: /memory vault drawer/i }).click();
     await requestPromise;
 
     const dialog = page.getByRole('dialog', { name: /obsidian memory vault/i });
