@@ -845,13 +845,25 @@ export const agentApi = {
     };
     if (token) headers['Authorization'] = `Bearer ${token}`;
     if (csrf) headers[CSRF_HEADER] = csrf;
-    const res = await fetch(`${API_BASE}${API_PREFIX}/agents/chat/stream`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      credentials: 'include',
-      signal,
-    });
+    const fetchStream = () =>
+      fetch(`${API_BASE}${API_PREFIX}/agents/chat/stream`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        credentials: 'include',
+        signal,
+      });
+    let res = await fetchStream();
+    // CSRF token may have expired server-side or rotated — refresh and retry once,
+    // matching request() in ./api.ts.
+    if (res.status === 403) {
+      resetCsrfToken();
+      const fresh = await getCsrfToken();
+      if (fresh && headers[CSRF_HEADER] !== fresh) {
+        headers[CSRF_HEADER] = fresh;
+        res = await fetchStream();
+      }
+    }
     if (!res.ok) {
       let msg = `Stream failed (${res.status})`;
       try {

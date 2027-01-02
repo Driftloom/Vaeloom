@@ -249,22 +249,22 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
 
       render(<GroundingDossierModal isOpen={true} onClose={handleClose} dossier={mockDossier} />);
 
-      const dialog = screen.getByRole('dialog', { name: /grounding provenance dossier/i });
+      const dialog = screen.getByRole('dialog', { name: /sources & context/i });
       expect(dialog).toBeInTheDocument();
 
-      // Check Zero-Trust Precedence directive banner
+      // Check precedence directive banner
       expect(
-        screen.getByText(/Zero-Trust Precedence: Active Vault Docs > Dynamic Memories/i),
+        screen.getByText(/workspace documents take priority over saved notes/i),
       ).toBeInTheDocument();
 
-      // Check Authoritative Vault Document item
-      expect(screen.getByText('Vault Document')).toBeInTheDocument();
+      // Check Document item
+      expect(screen.getByText('Document')).toBeInTheDocument();
       expect(screen.getByText('Staff_Engineer_Resume.pdf')).toBeInTheDocument();
       expect(screen.getByText(/Led migration of distributed consensus/i)).toBeInTheDocument();
       expect(screen.getByText(/95% match/i)).toBeInTheDocument();
 
-      // Check Dynamic Memory item
-      expect(screen.getByText('Memory Vault')).toBeInTheDocument();
+      // Check Memory item
+      expect(screen.getByText('Memory')).toBeInTheDocument();
       expect(screen.getByText('Preferred Target Salary')).toBeInTheDocument();
       expect(screen.getByText(/82% match/i)).toBeInTheDocument();
 
@@ -278,7 +278,7 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       render(<GroundingDossierModal isOpen={true} onClose={handleClose} dossier={mockDossier} />);
 
       // Close via header button
-      const closeBtn = screen.getByRole('button', { name: /close dossier dialog/i });
+      const closeBtn = screen.getByRole('button', { name: /close sources dialog/i });
       fireEvent.click(closeBtn);
       expect(handleClose).toHaveBeenCalledTimes(1);
 
@@ -319,8 +319,8 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       );
 
       expect(screen.getAllByText('ATS Auditor').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getByText('Score & Keywords')).toBeInTheDocument();
-      expect(screen.getByText('✓ Done')).toBeInTheDocument();
+      expect(screen.getByText('Score & keywords')).toBeInTheDocument();
+      expect(screen.getByText('Done')).toBeInTheDocument();
 
       const handoffBtn = screen.getByRole('button', { name: /continue with @ats/i });
       expect(handoffBtn).toBeInTheDocument();

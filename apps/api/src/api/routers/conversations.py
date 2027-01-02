@@ -253,10 +253,13 @@ async def pin_message_to_memory(
     ws_uuid, conv_uuid = _uuid_pair(workspace_id, conversation_id)
     try:
         msg_uuid = _uuid.UUID(str(message_id))
+        stmt = _sel(ChatMessage).where(ChatMessage.id == msg_uuid, ChatMessage.conversation_id == conv_uuid)
     except (ValueError, TypeError):
-        raise HTTPException(status_code=400, detail="Invalid message ID format")
-
-    stmt = _sel(ChatMessage).where(ChatMessage.id == msg_uuid, ChatMessage.conversation_id == conv_uuid)
+        # Accept the client-assigned message id (e.g. "m_3_674c8ea1") inside the same conversation
+        stmt = _sel(ChatMessage).where(
+            ChatMessage.client_id == str(message_id),
+            ChatMessage.conversation_id == conv_uuid,
+        )
     res = await db.execute(stmt)
     msg = res.scalar_one_or_none()
     if not msg:

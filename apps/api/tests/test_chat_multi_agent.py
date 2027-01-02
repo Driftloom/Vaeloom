@@ -117,3 +117,41 @@ class TestChatMultiAgent:
         get_res = await client.get(f"/api/v1/memories/{mem_id}", headers=headers)
         assert get_res.status_code == 200, get_res.text
         assert get_res.json()["id"] == mem_id
+
+    async def test_pin_message_to_memory_accepts_client_id(self, client: AsyncClient):
+        headers = await self._auth_header(client)
+        ws_res = await client.post("/api/v1/workspaces", json={"name": "pin-client-id-ws"}, headers=headers)
+        assert ws_res.status_code == 201, ws_res.text
+        ws_id = ws_res.json().get("id") or ws_res.json().get("workspace_id")
+
+        conv_res = await client.post(
+            f"/api/v1/workspaces/{ws_id}/conversations",
+            json={"title": "Client ID Pin", "agent_name": "resume"},
+            headers=headers,
+        )
+        assert conv_res.status_code == 201, conv_res.text
+        conv_id = conv_res.json()["id"]
+
+        client_msg_id = "m_3_674c8ea1"
+        msg_content = "Prepared leadership story for architecture review."
+        msg_res = await client.post(
+            f"/api/v1/workspaces/{ws_id}/conversations/{conv_id}/messages",
+            json={
+                "client_id": client_msg_id,
+                "role": "agent",
+                "text": msg_content,
+                "agent_name": "resume",
+            },
+            headers=headers,
+        )
+        assert msg_res.status_code in (200, 201), msg_res.text
+        server_msg_id = msg_res.json()["id"]
+
+        pin_res = await client.post(
+            f"/api/v1/workspaces/{ws_id}/conversations/{conv_id}/messages/{client_msg_id}/pin-memory",
+            headers=headers,
+        )
+        assert pin_res.status_code == 201, pin_res.text
+        pin_data = pin_res.json()
+        assert pin_data["metadata"]["message_id"] == str(server_msg_id)
+        assert msg_content in pin_data["content"]

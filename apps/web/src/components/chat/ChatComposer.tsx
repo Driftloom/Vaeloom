@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { XIcon, ZapIcon } from '@vaeloom/ui-kit';
 import type { ChatSkill, MentionTarget, SlashCommand } from './types';
 
 /** Auto-grow ceiling. Past this the textarea scrolls instead of growing, so the
@@ -29,6 +30,7 @@ export interface ChatComposerProps {
   enabledSkills?: ChatSkill[];
   activeSkill?: string | null;
   onActiveSkillChange?: (skill: string | null) => void;
+  showQuickPills?: boolean;
 }
 
 type PopupKind = 'slash' | 'mention';
@@ -102,6 +104,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
     enabledSkills = [],
     activeSkill: controlledActiveSkill,
     onActiveSkillChange,
+    showQuickPills = true,
   } = props;
 
   const [internalActiveSkill, setInternalActiveSkill] = useState<string | null>(null);
@@ -397,8 +400,8 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                     className={rowClasses(i === activeIndex)}
                   >
                     {c.isSkill ? (
-                      <span className="flex h-6 px-1.5 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary border border-primary/20 font-mono text-[10px] font-semibold uppercase tracking-wider">
-                        SKILL
+                      <span className="flex h-6 px-1.5 shrink-0 items-center justify-center rounded-md bg-surface-200 text-text border border-border font-mono text-[11px] font-medium">
+                        Skill
                       </span>
                     ) : (
                       <span className={badgeClasses}>{monogram(c.trigger)}</span>
@@ -431,8 +434,8 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                     className={rowClasses(i === activeIndex)}
                   >
                     {a.kind === 'skill' ? (
-                      <span className="flex h-6 px-1.5 shrink-0 items-center justify-center rounded-md bg-accent/20 text-accent border border-accent/40 font-mono text-[10px] font-semibold uppercase tracking-wider">
-                        SKILL
+                      <span className="flex h-6 px-1.5 shrink-0 items-center justify-center rounded-md bg-surface-200 text-text border border-border font-mono text-[11px] font-medium">
+                        Skill
                       </span>
                     ) : (
                       <span className={badgeClasses}>{monogram(a.name)}</span>
@@ -454,12 +457,12 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
 
         {activeSkill && (
           <div className="mb-2 flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] uppercase font-mono text-text-dim">Active Skill:</span>
+            <span className="text-xs text-text-muted">Active skill:</span>
             <span
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs bg-primary/10 text-primary border border-primary/30"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs bg-surface-200 text-text border border-border"
               data-testid="active-skill-chip"
             >
-              <span className="font-mono text-2xs">⚡</span>
+              <ZapIcon size={11} className="text-text-muted" aria-hidden="true" />
               <span className="font-medium font-mono">/skill:{activeSkill}</span>
               <button
                 type="button"
@@ -471,10 +474,10 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                     onChange(value.slice(`/skill:${activeSkill}`.length));
                   }
                 }}
-                className="hover:opacity-75 text-[10px] ml-0.5"
+                className="hover:opacity-75 ml-0.5 inline-flex items-center"
                 aria-label={`Remove active skill ${activeSkill}`}
               >
-                ✕
+                <XIcon size={11} aria-hidden="true" />
               </button>
             </span>
           </div>
@@ -503,21 +506,21 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
 
         {selectedSquad && selectedSquad.length > 0 && (
           <div className="mb-2 flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] uppercase font-mono text-text-dim">Squad:</span>
+            <span className="text-xs text-text-muted">Squad:</span>
             {selectedSquad.map((agentId) => (
               <span
                 key={agentId}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-action/10 text-action border border-action/30"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-surface-200 text-text border border-border"
               >
                 <span>@{agentId}</span>
                 {onToggleSquadAgent && (
                   <button
                     type="button"
                     onClick={() => onToggleSquadAgent(agentId)}
-                    className="hover:opacity-75 text-[10px]"
+                    className="hover:opacity-75 inline-flex items-center"
                     aria-label={`Remove @${agentId} from squad`}
                   >
-                    ✕
+                    <XIcon size={11} aria-hidden="true" />
                   </button>
                 )}
               </span>
@@ -525,23 +528,23 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
           </div>
         )}
 
-        {value.trim().length === 0 && (
-          <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+        {showQuickPills && value.trim().length === 0 && (
+          <div className="mb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs">
             {[
               {
-                label: '🎯 Tailor Resume',
+                label: 'Tailor resume',
                 prompt: '/tailor-resume Staff Distributed Systems Engineer',
               },
               {
-                label: '🔍 Audit ATS Score',
+                label: 'Audit ATS score',
                 prompt: '/ats-audit Evaluate ATS parseability and keywords',
               },
               {
-                label: '💼 Discover Verified Jobs',
+                label: 'Find jobs',
                 prompt: '/job-radar Senior Full-Stack Engineer remote',
               },
               {
-                label: '💬 Behavioral STAR Prep',
+                label: 'STAR prep',
                 prompt: '/star-prep Conflict resolution with engineering leadership',
               },
             ].map((pill) => (
@@ -552,7 +555,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                   onChange(pill.prompt);
                   textareaRef.current?.focus();
                 }}
-                className="shrink-0 rounded-full border border-border/60 bg-surface-100/80 px-2.5 py-1 text-[11px] text-text-dim hover:border-action/50 hover:bg-surface-200 hover:text-text transition-all"
+                className="shrink-0 rounded-full border border-border bg-surface-100 px-3 py-1 text-xs text-text-secondary hover:border-border-strong hover:bg-surface-hover hover:text-text transition-colors"
               >
                 {pill.label}
               </button>
@@ -637,29 +640,13 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
             }
             className="max-h-[120px] min-h-[24px] flex-1 resize-none bg-transparent py-2 text-sm placeholder:text-text-dim focus:outline-hidden"
           />
-          <button
-            type="button"
-            aria-label="Voice Input"
-            title="Voice input (transcription coming in Phase 4)"
-            onClick={() => {}}
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-transparent text-text-dim transition-colors hover:border-border/50 hover:bg-background hover:text-text motion-reduce:transition-none"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 003-3V5a3 3 0 10-6 0v6a3 3 0 003 3z"
-              />
-            </svg>
-          </button>
           {busy ? (
             <button
               type="button"
               aria-label="Stop generation"
               title="Stop generating"
               onClick={onStop}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-error text-error-fg transition-opacity hover:opacity-90 motion-reduce:transition-none"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-error text-error-on-solid transition-opacity hover:opacity-90 motion-reduce:transition-none"
             >
               <span className="h-2.5 w-2.5 rounded-xs bg-current" />
             </button>
@@ -718,9 +705,9 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
             aria-live={nearLimit ? 'polite' : undefined}
             className={`shrink-0 font-mono text-xs ${
               nearLimit || length >= maxLength * 0.9
-                ? 'text-error'
+                ? 'text-error-fg'
                 : length >= maxLength * 0.75
-                  ? 'text-warning'
+                  ? 'text-warning-fg'
                   : 'text-text-dim'
             }`}
           >

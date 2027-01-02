@@ -30,9 +30,9 @@ describe('Model Matrix View Tuner', () => {
       />,
     );
 
-    expect(screen.getByText(/Creative \(1.0\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Creative \(0.9\)/i)).toBeInTheDocument();
     const creativeBtn = screen.getByRole('button', { name: /Creative/i });
     fireEvent.click(creativeBtn);
-    expect(onTemperatureChange).toHaveBeenCalledWith(1.0);
+    expect(onTemperatureChange).toHaveBeenCalledWith(0.9);
   });
 });

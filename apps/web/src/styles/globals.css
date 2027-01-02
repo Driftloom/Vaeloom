@@ -1051,7 +1051,7 @@ html.high-contrast,
 }
 
 /* Custom scrollbar — Firefox & standard */
-* {
+*:not(.no-scrollbar):not(.scrollbar-none) {
   scrollbar-width: thin;
   scrollbar-color: rgb(var(--surface-300)) transparent;
 }

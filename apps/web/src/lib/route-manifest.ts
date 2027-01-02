@@ -685,7 +685,7 @@ export function getNavigationGroups(
     const groups: NavigationGroup[] = [
       {
         label: 'AI Systems',
-        links: buildLinks(['cognition', 'capabilities', 'tasks'], workspaceId),
+        links: buildLinks(['chat', 'cognition', 'capabilities', 'tasks'], workspaceId),
       },
       {
         label: 'Integrations & MCP',

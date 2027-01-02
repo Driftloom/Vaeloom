@@ -24,7 +24,7 @@ describe('Dynamic Agent Squads View', () => {
     fireEvent.click(presetBtn);
     expect(onSelectSquad).toHaveBeenCalled();
 
-    const activateBtn = screen.getByRole('button', { name: /Activate Squad in Chat/i });
+    const activateBtn = screen.getByRole('button', { name: /Use squad in chat/i });
     fireEvent.click(activateBtn);
     expect(onActivateSquad).toHaveBeenCalled();
   });

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeftIcon, MoreHorizontalIcon, PlusIcon, XIcon } from '@vaeloom/ui-kit';
 import type { Thread } from './types';
 
 /**
@@ -17,6 +18,8 @@ export interface ChatThreadRailProps {
   activeId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  desktopCollapsed?: boolean;
+  onToggleDesktopCollapse?: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: (id: string, title: string) => void;
@@ -58,7 +61,9 @@ const relativeFormatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'aut
  * `updatedAt` in the future) to "now" instead of rendering "in -4 minutes".
  */
 function formatRelative(iso: string, now: number): string {
-  const then = Date.parse(iso);
+  const normalized =
+    iso && !/(Z|[+-]\d{2}:?\d{2})$/i.test(iso) && iso.includes('T') ? `${iso}Z` : iso;
+  const then = Date.parse(normalized);
   if (Number.isNaN(then)) return '';
   const elapsedMs = Math.max(0, now - then);
   if (elapsedMs < RELATIVE_TICK_MS) return 'now';
@@ -82,6 +87,8 @@ export function ChatThreadRail({
   activeId,
   open,
   onOpenChange,
+  desktopCollapsed = false,
+  onToggleDesktopCollapse,
   onSelect,
   onNew,
   onRename,
@@ -236,7 +243,7 @@ export function ChatThreadRail({
           aria-hidden="true"
           tabIndex={-1}
           onClick={() => onOpenChange(false)}
-          className="fixed inset-0 z-20 bg-black/30 md:hidden"
+          className="fixed inset-0 z-20 bg-overlay/60 md:hidden"
         />
       )}
 
@@ -244,18 +251,30 @@ export function ChatThreadRail({
         id="chat-thread-rail"
         ref={railRef}
         aria-label="Conversations"
-        className={`${open ? 'flex' : 'hidden md:flex'} w-[260px] shrink-0 flex-col border-r border-border/40 bg-background max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-30 max-md:w-[82%] max-md:shadow-xl`}
+        className={`${open ? 'flex' : desktopCollapsed ? 'hidden' : 'hidden md:flex'} w-[260px] shrink-0 flex-col border-r border-border-subtle bg-surface max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-[82%] max-md:shadow-elevated`}
       >
-        <div className="flex h-12 items-center justify-between border-b border-border/40 px-4">
-          <span className="font-mono text-xs tracking-widest text-text-dim">THREADS</span>
+        <div className="flex h-12 items-center justify-between border-b border-border-subtle px-3.5">
+          <span className="text-xs font-semibold text-text-muted">Threads</span>
           <div className="flex items-center gap-1">
             <button
               type="button"
               onClick={handleNew}
-              className="rounded-md px-1.5 py-1 text-xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-text-secondary transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
             >
-              ＋ New
+              <PlusIcon size={12} aria-hidden="true" />
+              <span>New</span>
             </button>
+            {onToggleDesktopCollapse && !open && (
+              <button
+                type="button"
+                onClick={onToggleDesktopCollapse}
+                aria-label="Collapse conversations"
+                title="Hide conversations"
+                className="hidden md:inline-flex items-center justify-center rounded-md p-1 text-text-dim transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
+              >
+                <ChevronLeftIcon size={14} aria-hidden="true" />
+              </button>
+            )}
             {open && (
               <button
                 type="button"
@@ -264,9 +283,7 @@ export function ChatThreadRail({
                 aria-label="Close conversation list"
                 className="-mr-1.5 rounded-md p-1.5 text-text-muted transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none md:hidden"
               >
-                <span aria-hidden="true" className="text-sm leading-none">
-                  ✕
-                </span>
+                <XIcon size={15} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -341,11 +358,9 @@ export function ChatThreadRail({
                         aria-label={`Actions for ${t.title}`}
                         aria-expanded={menuOpen}
                         aria-controls={menuIdDom}
-                        className="w-7 shrink-0 rounded-lg text-text-dim transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
+                        className="w-7 shrink-0 inline-flex items-center justify-center rounded-lg text-text-dim transition-colors hover:bg-surface-hover hover:text-text motion-reduce:transition-none"
                       >
-                        <span aria-hidden="true" className="text-sm leading-none">
-                          ⋯
-                        </span>
+                        <MoreHorizontalIcon size={14} aria-hidden="true" />
                       </button>
                     </div>
 
@@ -417,7 +432,7 @@ export function ChatThreadRail({
                                   pending.action === 'delete' ? 'Confirm delete' : 'Confirm clear'
                                 }
                                 onClick={runPending}
-                                className="rounded-md bg-error px-2 py-1 text-xs text-error-fg transition-colors hover:bg-error/90 motion-reduce:transition-none"
+                                className="rounded-md bg-error px-2 py-1 text-xs font-medium text-error-on-solid transition-colors hover:bg-error/90 motion-reduce:transition-none"
                               >
                                 {pending.action === 'delete' ? 'Yes, delete' : 'Yes, clear'}
                               </button>
@@ -442,7 +457,7 @@ export function ChatThreadRail({
                             <button
                               type="button"
                               onClick={() => setPending({ id: key, action: 'delete' })}
-                              className="w-full rounded-md px-2 py-1.5 text-left text-xs text-error transition-colors hover:bg-error/10 motion-reduce:transition-none"
+                              className="w-full rounded-md px-2 py-1.5 text-left text-xs text-error-fg transition-colors hover:bg-error/10 motion-reduce:transition-none"
                             >
                               Delete
                             </button>

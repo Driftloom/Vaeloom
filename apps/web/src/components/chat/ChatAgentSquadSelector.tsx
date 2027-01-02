@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { CheckIcon, PlusIcon, ZapIcon } from '@vaeloom/ui-kit';
 
 export interface SpecialistAgentDef {
   id: string;
@@ -11,62 +12,98 @@ export interface SpecialistAgentDef {
   description: string;
 }
 
+export const SQUAD_PRESETS = [
+  {
+    id: 'executive_search',
+    name: 'Full Executive Search',
+    label: 'Executive Search',
+    description:
+      'Executive resume framing, leadership narrative, and behavioral interview strategy.',
+    badge: 'Executive',
+    agentIds: ['career', 'resume'],
+  },
+  {
+    id: 'ats_screener',
+    name: 'ATS & Technical Screener',
+    label: 'ATS & Resume Duo',
+    description: 'Parseability audit, keyword density review, and qualification alignment.',
+    badge: 'Technical & ATS',
+    agentIds: ['ats', 'resume'],
+  },
+  {
+    id: 'career_transition',
+    name: 'Career Transition & Market Scout',
+    label: 'Job Hunt Blitz',
+    description: 'Transferable strengths, verified hiring portals, and concise recruiter outreach.',
+    badge: 'Market',
+    agentIds: ['job_search', 'career', 'application'],
+  },
+  {
+    id: 'enterprise_squad',
+    name: 'Multi-Agent Campaign Squad',
+    label: 'Campaign Squad',
+    description: 'Parallel planning, job discovery, resume tailoring, ATS scoring, and updates.',
+    badge: 'Parallel',
+    agentIds: ['planning', 'job_search', 'resume', 'ats', 'slack'],
+  },
+] as const;
+
 export const SPECIALIST_AGENTS: SpecialistAgentDef[] = [
   {
     id: 'resume',
     name: 'Resume Specialist',
-    role: 'Document Tailoring',
-    color: '#3B82F6',
-    badgeClass: 'bg-blue-500/10 text-blue-400 border-blue-500/30',
+    role: 'Document tailoring',
+    color: 'rgb(var(--domain-career))',
+    badgeClass: 'bg-surface-200 text-text-secondary border-border',
     description: 'Tailors resumes to job targets with quantifiable achievements and formatting.',
   },
   {
     id: 'ats',
     name: 'ATS Auditor',
-    role: 'Score & Keywords',
-    color: '#10B981',
-    badgeClass: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30',
+    role: 'Score & keywords',
+    color: 'rgb(var(--domain-memory))',
+    badgeClass: 'bg-surface-200 text-text-secondary border-border',
     description: 'Audits semantic keyword density, parseability, and heading compatibility.',
   },
   {
     id: 'job_search',
     name: 'Job Search Scout',
-    role: 'Market Sourcing',
-    color: '#8B5CF6',
-    badgeClass: 'bg-purple-500/10 text-purple-400 border-purple-500/30',
+    role: 'Market sourcing',
+    color: 'rgb(var(--domain-agents))',
+    badgeClass: 'bg-surface-200 text-text-secondary border-border',
     description: 'Finds verified openings, validates application links, and extracts requirements.',
   },
   {
     id: 'career',
     name: 'Career Strategist',
-    role: 'Interview & Paths',
-    color: '#F59E0B',
-    badgeClass: 'bg-amber-500/10 text-amber-400 border-amber-500/30',
+    role: 'Interview & paths',
+    color: 'rgb(var(--domain-docs))',
+    badgeClass: 'bg-surface-200 text-text-secondary border-border',
     description: 'Executive interview coaching, compensation framing, and career roadmaps.',
   },
   {
     id: 'application',
     name: 'Application Agent',
-    role: 'Submissions & Outreach',
-    color: '#EC4899',
-    badgeClass: 'bg-pink-500/10 text-pink-400 border-pink-500/30',
+    role: 'Submissions & outreach',
+    color: 'rgb(var(--domain-ops))',
+    badgeClass: 'bg-surface-200 text-text-secondary border-border',
     description: 'Tailors cover letters, prepares portfolio briefs, and drafts recruiter messages.',
   },
   {
     id: 'slack',
     name: 'Slack Coordinator',
-    role: 'Team Communication',
-    color: '#6366F1',
-    badgeClass: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/30',
+    role: 'Team communication',
+    color: 'rgb(var(--domain-chat))',
+    badgeClass: 'bg-surface-200 text-text-secondary border-border',
     description:
       'Coordinates channel updates, interview broadcasts, and team status notifications.',
   },
   {
     id: 'planning',
     name: 'Planning Agent',
-    role: 'Roadmaps & Milestones',
-    color: '#0D9488',
-    badgeClass: 'bg-teal-500/10 text-teal-400 border-teal-500/30',
+    role: 'Roadmaps & milestones',
+    color: 'rgb(var(--domain-tools))',
+    badgeClass: 'bg-surface-200 text-text-secondary border-border',
     description:
       'Synthesizes structured career roadmaps, milestones, and strategic learning goals.',
   },
@@ -86,26 +123,25 @@ export function ChatAgentSquadSelector({
   const isMultiAgent = selectedSquad.length > 1;
 
   const presets = [
-    { label: 'Single Agent (Auto)', squad: [] },
-    { label: 'ATS & Resume Duo', squad: ['resume', 'ats'] },
-    { label: 'Job Hunt Blitz', squad: ['job_search', 'application'] },
-    { label: 'Career Campaign Squad', squad: ['resume', 'ats', 'job_search', 'career'] },
+    { label: 'Single agent (Auto)', squad: [] as readonly string[] },
+    ...SQUAD_PRESETS.map((p) => ({ label: p.label, squad: p.agentIds })),
   ];
 
   return (
-    <div className="space-y-3 p-3 rounded-xl border border-border/50 bg-surface-50">
+    <div className="space-y-3 p-3 rounded-xl border border-border bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-text flex items-center gap-1.5">
-            Specialist Agent Squad
+          <h2 className="text-xs font-semibold text-text flex items-center gap-1.5">
+            Specialist agent squad
             {isMultiAgent && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-action/15 text-action border border-action/30 animate-pulse">
-                ⚡ Parallel Mode ({selectedSquad.length} Agents)
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-xs bg-surface-200 text-text border border-border">
+                <ZapIcon size={11} aria-hidden="true" />
+                Parallel ({selectedSquad.length})
               </span>
             )}
           </h2>
-          <p className="text-[11px] text-text-dim">
-            Select specialists to execute concurrently and synthesize insights.
+          <p className="text-xs text-text-muted">
+            Select specialists to run in parallel and combine their findings.
           </p>
         </div>
 
@@ -122,11 +158,11 @@ export function ChatAgentSquadSelector({
               <button
                 key={preset.label}
                 type="button"
-                onClick={() => onSelectSquad(preset.squad)}
-                className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors ${
+                onClick={() => onSelectSquad([...preset.squad])}
+                className={`px-2 py-0.5 rounded text-xs font-medium border transition-colors ${
                   isPresetActive
                     ? 'border-action bg-action text-action-fg'
-                    : 'border-border/60 bg-surface-100 text-text-muted hover:text-text hover:bg-surface-hover'
+                    : 'border-border bg-surface-100 text-text-secondary hover:text-text hover:bg-surface-hover'
                 }`}
               >
                 {preset.label}
@@ -146,10 +182,10 @@ export function ChatAgentSquadSelector({
               key={agent.id}
               type="button"
               onClick={() => onToggleAgent(agent.id)}
-              className={`text-left p-2.5 rounded-lg border transition-all flex items-start gap-2.5 ${
+              className={`text-left p-2.5 rounded-lg border transition-colors flex items-start gap-2.5 ${
                 isSelected
-                  ? 'border-action bg-action/10 ring-1 ring-action/40'
-                  : 'border-border/50 bg-surface-100 hover:border-border hover:bg-surface-hover'
+                  ? 'border-border-strong bg-surface-hover'
+                  : 'border-border bg-surface-100 hover:border-border-strong hover:bg-surface-hover'
               }`}
               data-testid={`squad-agent-toggle-${agent.id}`}
               aria-pressed={isSelected}
@@ -162,12 +198,22 @@ export function ChatAgentSquadSelector({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-semibold text-text truncate">{agent.name}</span>
-                  <span className="text-[10px] font-mono text-text-dim shrink-0">
-                    {isSelected ? '✓ Active' : '+ Add'}
+                  <span className="inline-flex items-center gap-0.5 text-xs text-text-muted shrink-0">
+                    {isSelected ? (
+                      <>
+                        <CheckIcon size={11} aria-hidden="true" />
+                        <span>Active</span>
+                      </>
+                    ) : (
+                      <>
+                        <PlusIcon size={11} aria-hidden="true" />
+                        <span>Add</span>
+                      </>
+                    )}
                   </span>
                 </div>
-                <p className="text-[10px] font-mono text-text-muted mt-0.5">{agent.role}</p>
-                <p className="text-[11px] text-text-dim line-clamp-2 mt-1">{agent.description}</p>
+                <p className="text-xs text-text-muted mt-0.5">{agent.role}</p>
+                <p className="text-xs text-text-dim line-clamp-2 mt-1">{agent.description}</p>
               </div>
             </button>
           );

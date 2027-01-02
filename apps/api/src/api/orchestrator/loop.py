@@ -2882,16 +2882,14 @@ def _dispatch_agent(agent_type: str, agent: BaseAgent, message: str, request: Ag
         return _dispatch_with_approval(request, agent, "file_organize", _org_handler, payload={"docs": stable_docs})
 
     if agent_type == "ResumeAgent" or registry_key == "resume":
-        # Hydrate from AgentContext if available, else keywords
-        profile_skills = context.profile.get("skills") if (context and hasattr(context, "profile") and isinstance(context.profile, dict)) else None
-        skill_list = profile_skills or keywords or ([message.strip()] if message.strip() else [])
-        profile = {
-            "name": (context.profile.get("name") if context and hasattr(context, "profile") and isinstance(context.profile, dict) else None) or "User",
-            "email": (context.profile.get("email") if context and hasattr(context, "profile") and isinstance(context.profile, dict) else None) or "user@example.com",
-            "education": (context.profile.get("education") if context and hasattr(context, "profile") and isinstance(context.profile, dict) else None) or [],
-            "experience": (context.profile.get("experience") if context and hasattr(context, "profile") and isinstance(context.profile, dict) else None) or [],
-            "skills": skill_list,
-        }
+        # Pass only real profile fields from AgentContext; never fabricate
+        # placeholder identity fields or treat raw prompt tokens as skills.
+        raw_profile = (
+            context.profile
+            if (context and hasattr(context, "profile") and isinstance(context.profile, dict))
+            else {}
+        )
+        profile = {k: v for k, v in raw_profile.items() if v not in (None, "", [])}
         return agent.execute(profile)
 
     if agent_type == "ATSAgent" or registry_key == "ats":

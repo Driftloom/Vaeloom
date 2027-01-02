@@ -49,6 +49,7 @@ describe('ChatHeader Unified Architecture', () => {
 
     const trigger = screen.getByLabelText(/Session Controls|Context Usage/i);
     fireEvent.click(trigger);
-    expect(screen.getByText(/Durable Mode/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Durable Mode/i)).toBeInTheDocument();
+    expect(screen.getByText(/Keep running across refreshes/i)).toBeInTheDocument();
   });
 });

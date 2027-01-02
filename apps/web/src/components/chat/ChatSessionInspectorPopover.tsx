@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { ChevronRightIcon, DatabaseIcon, XIcon } from '@vaeloom/ui-kit';
 import { ContextWindowGauge } from './ContextWindowGauge';
 
 export interface ChatSessionInspectorPopoverProps {
@@ -65,21 +66,20 @@ export function ChatSessionInspectorPopover({
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((prev) => !prev)}
-        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-all ${
+        className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border text-xs transition-colors shrink-0 ${
           open
-            ? 'border-action bg-action/10 text-text ring-1 ring-action/30'
-            : 'border-border/60 bg-surface-50 hover:bg-surface-hover text-text-muted hover:text-text'
+            ? 'border-border-strong bg-surface-200 text-text'
+            : 'border-border bg-surface-100 hover:bg-surface-hover text-text-secondary hover:text-text'
         }`}
         title="Session controls, context window usage, and execution settings"
       >
-        <span className="flex items-center gap-1 font-mono text-[11px]">
-          <span className="text-action">⚡</span>
+        <span className="flex items-center gap-1 font-mono text-[11px] whitespace-nowrap">
           <span className="font-medium text-text">{formatTokens(totalTokens)}</span>
-          <span className="text-text-dim">/{formatTokens(safeMax)}</span>
+          <span className="hidden sm:inline text-text-dim">/{formatTokens(safeMax)}</span>
         </span>
-        <span className="text-[10px] text-text-dim">({pct}%)</span>
+        <span className="hidden md:inline text-[11px] text-text-muted tabular-nums">({pct}%)</span>
         <svg
-          className={`w-3 h-3 text-text-dim transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+          className={`w-3 h-3 text-text-dim transition-transform duration-200 shrink-0 ${open ? 'rotate-180' : ''}`}
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -93,40 +93,29 @@ export function ChatSessionInspectorPopover({
         <div
           role="dialog"
           aria-label="Session and Context Controls"
-          className="absolute right-0 top-full mt-2 z-50 w-80 rounded-xl border border-border/80 bg-surface-100 p-4 shadow-xl backdrop-blur-md animate-zoom-in-95 duration-150"
+          className="absolute right-0 top-full mt-2 z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-surface-elevated p-4 shadow-elevated"
         >
-          <div className="flex items-center justify-between border-b border-border/50 pb-2.5 mb-3">
+          <div className="flex items-center justify-between border-b border-border-subtle pb-2.5 mb-3">
             <div>
-              <h3 className="text-xs font-semibold text-text uppercase tracking-wider">
-                Session Controls
-              </h3>
-              <p className="text-[11px] text-text-dim mt-0.5">
+              <h3 className="text-xs font-semibold text-text">Session controls</h3>
+              <p className="text-xs text-text-muted mt-0.5">
                 Model: <span className="font-mono text-text">{modelId}</span>
               </p>
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded p-1 text-text-dim hover:text-text hover:bg-surface-200 transition-colors"
+              className="rounded p-1 text-text-dim hover:text-text hover:bg-surface-hover transition-colors"
               aria-label="Close session controls"
             >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
+              <XIcon size={14} aria-hidden="true" />
             </button>
           </div>
 
           {/* Context Window Gauge */}
           <div className="space-y-2 mb-4">
-            <span className="text-[11px] font-medium text-text-muted">
-              Context Budget & Compaction
-            </span>
-            <div className="p-2 rounded-lg bg-surface-50 border border-border/40">
+            <span className="text-xs font-medium text-text-muted">Context window</span>
+            <div className="p-2 rounded-lg bg-surface-100 border border-border-subtle">
               <ContextWindowGauge
                 totalTokens={totalTokens}
                 maxTokens={safeMax}
@@ -138,12 +127,12 @@ export function ChatSessionInspectorPopover({
           </div>
 
           {/* Operational Settings */}
-          <div className="space-y-3 pt-1 border-t border-border/40">
-            <label className="flex items-center justify-between cursor-pointer rounded-lg p-2 hover:bg-surface-50 transition-colors">
+          <div className="space-y-3 pt-1 border-t border-border-subtle">
+            <label className="flex items-center justify-between cursor-pointer rounded-lg p-2 hover:bg-surface-hover transition-colors">
               <div className="pr-2">
-                <div className="text-xs font-medium text-text">Durable Mode</div>
-                <div className="text-[10px] text-text-dim">
-                  Routes through Temporal workflow so runs survive page refreshes.
+                <div className="text-xs font-medium text-text">Keep running across refreshes</div>
+                <div className="text-xs text-text-muted">
+                  Saves longer runs server-side so you can reload safely.
                 </div>
               </div>
               <input
@@ -162,20 +151,20 @@ export function ChatSessionInspectorPopover({
                   onToggleMemoryDrawer();
                   setOpen(false);
                 }}
-                className="w-full flex items-center justify-between p-2 rounded-lg bg-surface-50 hover:bg-surface-hover text-left border border-border/40 transition-colors"
+                className="w-full flex items-center justify-between p-2 rounded-lg bg-surface-100 hover:bg-surface-hover text-left border border-border transition-colors"
               >
                 <div className="flex items-center gap-2">
-                  <span>📌</span>
-                  <span className="text-xs font-medium text-text">Obsidian Vault Drawer</span>
+                  <DatabaseIcon size={14} className="text-domain-memory" aria-hidden="true" />
+                  <span className="text-xs font-medium text-text">Memory Vault drawer</span>
                 </div>
-                <span className="text-[10px] font-mono text-action">Open →</span>
+                <ChevronRightIcon size={14} className="text-text-dim" aria-hidden="true" />
               </button>
             )}
 
-            <div className="flex items-center justify-between px-2 pt-1 text-[11px] text-text-dim border-t border-border/30">
-              <span>Active Agents</span>
+            <div className="flex items-center justify-between px-2 pt-2 text-xs text-text-muted border-t border-border-subtle">
+              <span>Active agents</span>
               <span className="font-mono text-text">
-                {agentCount === null ? 'Loading…' : `${agentCount} agents ready`}
+                {agentCount === null ? 'Loading…' : `${agentCount} ready`}
               </span>
             </div>
           </div>

@@ -716,7 +716,7 @@ describe('ChatThreadRail', () => {
 
     const rail = screen.getByRole('complementary', { name: 'Conversations' });
     expect(rail.tagName).toBe('ASIDE');
-    expect(rail).toHaveTextContent('THREADS');
+    expect(rail).toHaveTextContent('Threads');
   });
 
   it('marks the active thread with aria-current instead of colour alone', () => {

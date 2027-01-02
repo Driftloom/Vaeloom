@@ -120,7 +120,7 @@ describe('Chat Enterprise UI Components', () => {
       onTemperatureChange: jest.fn(),
     };
 
-    it('renders active model details, tier icon, and temperature indicator', () => {
+    it('renders active model details, tier label, and temperature indicator', () => {
       render(<ChatModelSelector {...defaultProps} />);
 
       const trigger = screen.getByTestId('chat-model-selector-trigger');
@@ -129,7 +129,6 @@ describe('Chat Enterprise UI Components', () => {
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
       expect(screen.getByText('GPT-4o')).toBeInTheDocument();
-      expect(screen.getByText('🧠')).toBeInTheDocument();
       expect(screen.getByText('T:0.7')).toBeInTheDocument();
     });
 
@@ -142,9 +141,16 @@ describe('Chat Enterprise UI Components', () => {
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       const popover = screen.getByTestId('chat-model-selector-popover');
       expect(popover).toBeInTheDocument();
-      expect(screen.getByText('Foundation Model Matrix')).toBeInTheDocument();
+      expect(screen.getByText('Models')).toBeInTheDocument();
 
-      // Click trigger again to close
+      // Escape closes popover and restores focus to trigger
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByTestId('chat-model-selector-popover')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+
+      // Re-open and click trigger again to close
+      fireEvent.click(trigger);
+      expect(screen.getByTestId('chat-model-selector-popover')).toBeInTheDocument();
       fireEvent.click(trigger);
       expect(screen.queryByTestId('chat-model-selector-popover')).not.toBeInTheDocument();
     });
@@ -160,8 +166,8 @@ describe('Chat Enterprise UI Components', () => {
       expect(screen.getByTestId('model-option-claude-3-5-sonnet-20241022')).toBeInTheDocument();
       expect(screen.getByTestId('model-option-gemini-1.5-pro')).toBeInTheDocument();
 
-      // Click "fast" tier tab
-      const fastTab = screen.getByRole('button', { name: /fast/i });
+      // Click "Fast" tier tab
+      const fastTab = screen.getByRole('button', { name: /^fast$/i });
       fireEvent.click(fastTab);
 
       expect(screen.getByTestId('model-option-gpt-4o-mini')).toBeInTheDocument();
@@ -170,8 +176,8 @@ describe('Chat Enterprise UI Components', () => {
         screen.queryByTestId('model-option-claude-3-5-sonnet-20241022'),
       ).not.toBeInTheDocument();
 
-      // Click "All Tiers" tab to reset filter
-      fireEvent.click(screen.getByRole('button', { name: /all tiers/i }));
+      // Click "All" tab to reset filter
+      fireEvent.click(screen.getByRole('button', { name: /^all$/i }));
       expect(screen.getByTestId('model-option-gpt-4o')).toBeInTheDocument();
     });
 
@@ -254,7 +260,7 @@ describe('Chat Enterprise UI Components', () => {
       expect(screen.queryByText(/parallel mode/i)).not.toBeInTheDocument();
 
       rerender(<ChatAgentSquadSelector {...defaultProps} selectedSquad={['resume', 'ats']} />);
-      expect(screen.getByText(/⚡ Parallel Mode \(2 Agents\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Parallel \(2\)/i)).toBeInTheDocument();
 
       rerender(
         <ChatAgentSquadSelector
@@ -262,7 +268,7 @@ describe('Chat Enterprise UI Components', () => {
           selectedSquad={['resume', 'ats', 'job_search']}
         />,
       );
-      expect(screen.getByText(/⚡ Parallel Mode \(3 Agents\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Parallel \(3\)/i)).toBeInTheDocument();
     });
 
     it('triggers onToggleAgent when clicking individual agent cards', () => {
@@ -282,18 +288,24 @@ describe('Chat Enterprise UI Components', () => {
 
       // Preset: ATS & Resume Duo
       fireEvent.click(screen.getByRole('button', { name: 'ATS & Resume Duo' }));
-      expect(onSelectSquad).toHaveBeenCalledWith(['resume', 'ats']);
+      expect(onSelectSquad).toHaveBeenCalledWith(['ats', 'resume']);
 
       // Preset: Job Hunt Blitz
       fireEvent.click(screen.getByRole('button', { name: 'Job Hunt Blitz' }));
-      expect(onSelectSquad).toHaveBeenCalledWith(['job_search', 'application']);
+      expect(onSelectSquad).toHaveBeenCalledWith(['job_search', 'career', 'application']);
 
-      // Preset: Career Campaign Squad
-      fireEvent.click(screen.getByRole('button', { name: 'Career Campaign Squad' }));
-      expect(onSelectSquad).toHaveBeenCalledWith(['resume', 'ats', 'job_search', 'career']);
+      // Preset: Campaign Squad
+      fireEvent.click(screen.getByRole('button', { name: 'Campaign Squad' }));
+      expect(onSelectSquad).toHaveBeenCalledWith([
+        'planning',
+        'job_search',
+        'resume',
+        'ats',
+        'slack',
+      ]);
 
-      // Preset: Single Agent (Auto)
-      fireEvent.click(screen.getByRole('button', { name: 'Single Agent (Auto)' }));
+      // Preset: Single agent (Auto)
+      fireEvent.click(screen.getByRole('button', { name: 'Single agent (Auto)' }));
       expect(onSelectSquad).toHaveBeenCalledWith([]);
     });
   });
@@ -326,8 +338,8 @@ describe('Chat Enterprise UI Components', () => {
       render(<ParallelAgentStreamCard parallelOutputs={mockParallelOutputs} isStreaming={true} />);
 
       expect(screen.getByTestId('parallel-agent-stream-container')).toBeInTheDocument();
-      expect(screen.getByText('2 Specialists')).toBeInTheDocument();
-      expect(screen.getByText(/synchronizing live outputs/i)).toBeInTheDocument();
+      expect(screen.getByText('2 specialists')).toBeInTheDocument();
+      expect(screen.getByText(/updating live/i)).toBeInTheDocument();
 
       // Resume agent card (streaming)
       const resumeCard = screen.getByTestId('parallel-stream-card-resume');
@@ -340,7 +352,7 @@ describe('Chat Enterprise UI Components', () => {
       const atsCard = screen.getByTestId('parallel-stream-card-ats');
       expect(atsCard).toBeInTheDocument();
       expect(atsCard).toHaveTextContent('ATS Auditor');
-      expect(atsCard).toHaveTextContent('✓ Done');
+      expect(atsCard).toHaveTextContent('Done');
       expect(atsCard).toHaveTextContent('Identified 8 missing hard skills and 94% parseability.');
     });
 
@@ -356,10 +368,10 @@ describe('Chat Enterprise UI Components', () => {
       render(<ParallelAgentStreamCard parallelOutputs={errorOutputs} />);
 
       const card = screen.getByTestId('parallel-stream-card-job_search');
-      expect(card).toHaveTextContent('⚠ Error');
+      expect(card).toHaveTextContent('Error');
     });
 
-    it('renders Executive Synthesis card when synthesisText is provided', () => {
+    it('renders combined summary card when synthesisText is provided', () => {
       render(
         <ParallelAgentStreamCard
           parallelOutputs={mockParallelOutputs}
@@ -369,7 +381,7 @@ describe('Chat Enterprise UI Components', () => {
 
       const synthesisCard = screen.getByTestId('parallel-synthesis-card');
       expect(synthesisCard).toBeInTheDocument();
-      expect(synthesisCard).toHaveTextContent('Executive Synthesis & Cross-Agent Consensus');
+      expect(synthesisCard).toHaveTextContent('Combined summary');
       expect(synthesisCard).toHaveTextContent(
         'Consensus reached: The candidate should highlight distributed systems engineering.',
       );
@@ -411,8 +423,8 @@ describe('Chat Enterprise UI Components', () => {
       mockSwrData = { memories: mockMemories };
       render(<ChatMemoryDrawer isOpen={true} onClose={jest.fn()} workspaceId="ws-123" />);
 
-      expect(screen.getByRole('dialog', { name: 'Obsidian Memory Vault' })).toBeInTheDocument();
-      expect(screen.getByText('Memory & Vault Grounding')).toBeInTheDocument();
+      expect(screen.getByRole('dialog', { name: 'Memory Vault' })).toBeInTheDocument();
+      expect(screen.getByText('Memory Vault')).toBeInTheDocument();
       expect(screen.getByText('VP of Engineering Target Criteria')).toBeInTheDocument();
       expect(screen.getByText('Core System Skills')).toBeInTheDocument();
     });
@@ -485,7 +497,7 @@ describe('Chat Enterprise UI Components', () => {
         />,
       );
 
-      const injectButtons = screen.getAllByRole('button', { name: /\+ Inject Context/i });
+      const injectButtons = screen.getAllByRole('button', { name: /\+ Add to chat/i });
       fireEvent.click(injectButtons[0]);
 
       expect(onRecallContext).toHaveBeenCalledTimes(1);
@@ -530,14 +542,14 @@ describe('Chat Enterprise UI Components', () => {
         />,
       );
 
-      expect(screen.getByText('Specialist Agent Squads')).toBeInTheDocument();
-      expect(screen.getByText('Active in Squad')).toBeInTheDocument();
+      expect(screen.getByText('Specialist agent squads')).toBeInTheDocument();
+      expect(screen.getByText('Active in squad')).toBeInTheDocument();
 
       const removeBtn = screen.getByRole('button', { name: 'Remove' });
       fireEvent.click(removeBtn);
       expect(onToggleAgent).toHaveBeenCalledWith('resume');
 
-      const addBtn = screen.getAllByRole('button', { name: '+ Add to Squad' })[0];
+      const addBtn = screen.getAllByRole('button', { name: 'Add to squad' })[0];
       fireEvent.click(addBtn);
       expect(onToggleAgent).toHaveBeenCalled();
     });
@@ -554,13 +566,13 @@ describe('Chat Enterprise UI Components', () => {
         />,
       );
 
-      expect(screen.getByText('Foundation Model Matrix')).toBeInTheDocument();
+      expect(screen.getByText('Models')).toBeInTheDocument();
       expect(screen.getByText('GPT-4o')).toBeInTheDocument();
       expect(screen.getByText('Claude 3.5 Sonnet')).toBeInTheDocument();
       expect(screen.getByText('Gemini 1.5 Pro')).toBeInTheDocument();
 
-      // Selected model shows "✓ Default Model" and "Selected"
-      expect(screen.getByText('✓ Default Model')).toBeInTheDocument();
+      // Selected model shows "Default model" and "Selected"
+      expect(screen.getByText('Default model')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Selected' })).toBeInTheDocument();
 
       // Select Claude
@@ -637,7 +649,7 @@ describe('Chat Enterprise UI Components', () => {
       render(<ChatMemoryDrawer isOpen={true} onClose={jest.fn()} workspaceId="ws-empty" />);
 
       expect(screen.getByText('No memories found')).toBeInTheDocument();
-      expect(screen.getByText(/Pin key assistant answers/i)).toBeInTheDocument();
+      expect(screen.getByText(/Save key replies/i)).toBeInTheDocument();
       expect(screen.queryByTestId(/memory-item-/)).not.toBeInTheDocument();
     });
 
@@ -647,7 +659,7 @@ describe('Chat Enterprise UI Components', () => {
 
       render(<ChatMemoryDrawer isOpen={true} onClose={jest.fn()} workspaceId="ws-loading" />);
 
-      expect(screen.getByText('Reading memory vault nodes...')).toBeInTheDocument();
+      expect(screen.getByText('Loading memories…')).toBeInTheDocument();
     });
   });
 });

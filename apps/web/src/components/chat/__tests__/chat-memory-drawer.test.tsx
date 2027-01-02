@@ -46,7 +46,7 @@ describe('ChatMemoryDrawer honest failure state', () => {
     renderDrawer();
     await screen.findByRole('alert');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByTestId('memory-item-m1')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();

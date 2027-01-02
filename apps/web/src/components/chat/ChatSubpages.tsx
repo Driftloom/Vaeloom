@@ -1,8 +1,16 @@
 'use client';
 
 import React from 'react';
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  DatabaseIcon,
+  MessageIcon,
+  UsersIcon,
+  ZapIcon,
+} from '@vaeloom/ui-kit';
 import type { ChatTab, ModelOption } from './types';
-import { SPECIALIST_AGENTS } from './ChatAgentSquadSelector';
+import { SPECIALIST_AGENTS, SQUAD_PRESETS as SHARED_SQUAD_PRESETS } from './ChatAgentSquadSelector';
 
 export interface ChatSubpagesNavProps {
   activeTab: ChatTab;
@@ -13,16 +21,16 @@ export function ChatSubpagesNav({
   activeTab,
   onTabChange,
 }: ChatSubpagesNavProps): React.JSX.Element {
-  const tabs: Array<{ id: ChatTab; label: string; icon: string }> = [
-    { id: 'stream', label: 'Chat Stream', icon: '💬' },
-    { id: 'squads', label: 'Agent Squads', icon: '👥' },
-    { id: 'models', label: 'Model Matrix', icon: '⚡' },
-    { id: 'memory', label: 'Memory Vault', icon: '📌' },
+  const tabs: Array<{ id: ChatTab; label: string; icon: React.ReactNode }> = [
+    { id: 'stream', label: 'Chat', icon: <MessageIcon size={14} aria-hidden="true" /> },
+    { id: 'squads', label: 'Squads', icon: <UsersIcon size={14} aria-hidden="true" /> },
+    { id: 'models', label: 'Models', icon: <ZapIcon size={14} aria-hidden="true" /> },
+    { id: 'memory', label: 'Memory', icon: <DatabaseIcon size={14} aria-hidden="true" /> },
   ];
 
   return (
     <nav
-      className="flex items-center gap-1 border-b border-border/40 bg-surface-50/50 px-4 py-1.5 overflow-x-auto"
+      className="flex items-center gap-1 border-b border-border-subtle bg-surface px-3 sm:px-4 py-1.5 overflow-x-auto no-scrollbar"
       aria-label="Chat Subpage Navigation"
       role="tablist"
     >
@@ -36,14 +44,14 @@ export function ChatSubpagesNav({
             aria-controls={isActive ? `panel-${tab.id}` : undefined}
             id={`tab-${tab.id}`}
             onClick={() => onTabChange(tab.id)}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-all shrink-0 ${
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors shrink-0 ${
               isActive
-                ? 'bg-surface-200 text-text font-semibold shadow-xs border border-border/80'
-                : 'text-text-muted hover:text-text hover:bg-surface-hover border border-transparent'
+                ? 'bg-surface-200 text-text border border-border'
+                : 'text-text-secondary hover:text-text hover:bg-surface-hover border border-transparent'
             }`}
             data-testid={`subpage-tab-${tab.id}`}
           >
-            <span aria-hidden="true">{tab.icon}</span>
+            <span className={isActive ? 'text-text' : 'text-text-muted'}>{tab.icon}</span>
             <span>{tab.label}</span>
           </button>
         );
@@ -57,43 +65,16 @@ export interface SquadPreset {
   name: string;
   description: string;
   badge: string;
-  agentIds: string[];
+  agentIds: readonly string[];
 }
 
-export const SQUAD_PRESETS: SquadPreset[] = [
-  {
-    id: 'executive_search',
-    name: 'Full Executive Search',
-    description:
-      'Executive resume framing, leadership narrative, and Bar Raiser interview strategy.',
-    badge: 'Executive',
-    agentIds: ['career', 'resume'],
-  },
-  {
-    id: 'ats_screener',
-    name: 'ATS & Technical Screener',
-    description:
-      'Parseability audit, semantic keyword density optimization, and technical qualification alignment.',
-    badge: 'Technical & ATS',
-    agentIds: ['ats', 'resume'],
-  },
-  {
-    id: 'career_transition',
-    name: 'Career Transition & Market Scout',
-    description:
-      'Identify transferable strengths, monitor verified company hiring portals, and draft recruiter outreach.',
-    badge: 'Market & Sourcing',
-    agentIds: ['job_search', 'career', 'application'],
-  },
-  {
-    id: 'enterprise_squad',
-    name: 'Autonomous Multi-Agent Squad',
-    description:
-      'Full parallel execution: roadmap synthesis, job discovery, resume optimization, ATS scoring, and Slack broadcast.',
-    badge: 'Enterprise Parallel',
-    agentIds: ['planning', 'job_search', 'resume', 'ats', 'slack'],
-  },
-];
+export const SQUAD_PRESETS: SquadPreset[] = SHARED_SQUAD_PRESETS.map((p) => ({
+  id: p.id,
+  name: p.name,
+  description: p.description,
+  badge: p.badge,
+  agentIds: p.agentIds,
+}));
 
 export interface AgentSquadsViewProps {
   selectedSquad: string[];
@@ -110,22 +91,21 @@ export function AgentSquadsView({
 }: AgentSquadsViewProps): React.JSX.Element {
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 max-w-5xl mx-auto w-full">
-      <div className="border-b border-border/50 pb-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="border-b border-border-subtle pb-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-text">Specialist Agent Squads</h2>
-          <p className="text-xs text-text-dim mt-1">
-            Configure specialized agents to run in parallel. Each agent focuses on a distinct domain
-            of your career campaign, followed by an executive synthesis.
+          <h2 className="text-lg font-semibold text-text">Specialist agent squads</h2>
+          <p className="text-xs text-text-muted mt-1">
+            Combine specialist agents to run in parallel and return one combined answer.
           </p>
         </div>
         {onActivateSquad && (
           <button
             type="button"
             onClick={onActivateSquad}
-            className="self-start md:self-auto px-4 py-2 rounded-lg text-xs font-semibold bg-action text-action-fg hover:bg-action-hover transition-colors shadow-xs flex items-center gap-1.5"
+            className="btn-primary btn-sm self-start md:self-auto gap-1.5"
           >
-            <span>💬</span>
-            <span>Activate Squad in Chat</span>
+            <MessageIcon size={14} aria-hidden="true" />
+            <span>Use squad in chat</span>
           </button>
         )}
       </div>
@@ -133,14 +113,12 @@ export function AgentSquadsView({
       {/* Preset Squad Configurations */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold text-text-muted uppercase tracking-wider">
-            Squad Presets (1-Click Strategy)
-          </h3>
-          <span className="text-[11px] font-mono text-text-dim">
+          <h3 className="text-xs font-semibold text-text-muted">Presets</h3>
+          <span className="text-xs text-text-dim tabular-nums">
             Selected: {selectedSquad.length} {selectedSquad.length === 1 ? 'agent' : 'agents'}
           </span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
           {SQUAD_PRESETS.map((preset) => {
             const isMatch =
               preset.agentIds.length === selectedSquad.length &&
@@ -148,34 +126,35 @@ export function AgentSquadsView({
             return (
               <div
                 key={preset.id}
-                className={`p-3.5 rounded-xl border transition-all flex flex-col justify-between ${
+                className={`p-3.5 rounded-xl border transition-colors flex flex-col justify-between ${
                   isMatch
-                    ? 'border-action bg-action/10 ring-1 ring-action/40'
-                    : 'border-border/60 bg-surface-50 hover:bg-surface-hover/70'
+                    ? 'border-border-strong bg-surface-hover'
+                    : 'border-border bg-surface hover:bg-surface-hover/70'
                 }`}
               >
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-start justify-between gap-2 mb-1.5">
                     <span className="text-xs font-semibold text-text">{preset.name}</span>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 border border-border/50 text-text-dim">
+                    <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-200 border border-border text-text-muted shrink-0">
                       {preset.badge}
                     </span>
                   </div>
-                  <p className="text-[11px] text-text-muted leading-relaxed mb-3">
+                  <p className="text-xs text-text-muted leading-relaxed mb-3">
                     {preset.description}
                   </p>
                 </div>
                 <button
                   type="button"
                   aria-label={`Select ${preset.name}`}
-                  onClick={() => onSelectSquad(preset.agentIds)}
-                  className={`w-full py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                  onClick={() => onSelectSquad([...preset.agentIds])}
+                  className={`w-full py-1.5 rounded-lg text-xs font-medium border transition-colors inline-flex items-center justify-center gap-1 ${
                     isMatch
                       ? 'border-action bg-action text-action-fg'
-                      : 'border-border/60 bg-surface-100 hover:bg-surface-200 text-text'
+                      : 'border-border bg-surface-100 hover:bg-surface-200 text-text'
                   }`}
                 >
-                  {isMatch ? '✓ Active Preset' : 'Apply Preset'}
+                  {isMatch && <CheckIcon size={12} aria-hidden="true" />}
+                  <span>{isMatch ? 'Active preset' : 'Apply preset'}</span>
                 </button>
               </div>
             );
@@ -183,18 +162,16 @@ export function AgentSquadsView({
         </div>
       </div>
 
-      {/* Execution Pipeline Visualizer */}
-      <div className="p-3.5 rounded-xl border border-border/60 bg-surface-50/50 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2 text-text">
-          <span className="text-action">⚡</span>
-          <span className="font-medium">Execution Pipeline:</span>
-          <span className="text-text-muted">Parallel Specialized Ingestion</span>
-          <span className="text-text-dim">→</span>
-          <span className="text-text-muted">Executive Synthesis</span>
-          <span className="text-text-dim">→</span>
-          <span className="text-success font-medium">Authoritative Output</span>
+      {/* Execution flow note */}
+      <div className="px-3.5 py-2.5 rounded-xl border border-border bg-surface flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-text">
+          <span className="font-medium">Flow:</span>
+          <span className="text-text-secondary">Parallel agent runs</span>
+          <ChevronRightIcon size={12} className="text-text-dim" aria-hidden="true" />
+          <span className="text-text-secondary">Combined summary</span>
+          <ChevronRightIcon size={12} className="text-text-dim" aria-hidden="true" />
+          <span className="text-success-fg font-medium">Final answer</span>
         </div>
-        <span className="text-[11px] font-mono text-text-dim">Async Orchestrated</span>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -203,23 +180,22 @@ export function AgentSquadsView({
           return (
             <div
               key={agent.id}
-              className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
-                isSelected
-                  ? 'border-action bg-action/5 ring-1 ring-action/30'
-                  : 'border-border/60 bg-surface-50'
+              className={`p-4 rounded-xl border transition-colors flex flex-col justify-between ${
+                isSelected ? 'border-border-strong bg-surface-hover' : 'border-border bg-surface'
               }`}
             >
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className="w-3 h-3 rounded-full"
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: agent.color }}
+                      aria-hidden="true"
                     />
-                    <h3 className="text-sm font-semibold text-text">{agent.name}</h3>
+                    <h3 className="text-sm font-semibold text-text truncate">{agent.name}</h3>
                   </div>
                   <span
-                    className={`text-[10px] font-mono px-2 py-0.5 rounded border ${agent.badgeClass}`}
+                    className={`text-[11px] px-2 py-0.5 rounded border shrink-0 ${agent.badgeClass}`}
                   >
                     {agent.role}
                   </span>
@@ -227,9 +203,9 @@ export function AgentSquadsView({
                 <p className="text-xs text-text-muted leading-relaxed">{agent.description}</p>
               </div>
 
-              <div className="pt-4 mt-4 border-t border-border/40 flex items-center justify-between">
-                <span className="text-[11px] font-mono text-text-dim">
-                  {isSelected ? 'Active in Squad' : 'Inactive'}
+              <div className="pt-4 mt-4 border-t border-border-subtle flex items-center justify-between">
+                <span className="text-xs text-text-dim">
+                  {isSelected ? 'Active in squad' : 'Inactive'}
                 </span>
                 <button
                   type="button"
@@ -240,7 +216,7 @@ export function AgentSquadsView({
                       : 'border-border bg-surface-100 text-text hover:bg-surface-hover'
                   }`}
                 >
-                  {isSelected ? 'Remove' : '+ Add to Squad'}
+                  {isSelected ? 'Remove' : 'Add to squad'}
                 </button>
               </div>
             </div>
@@ -270,34 +246,31 @@ export function ModelMatrixView({
 }: ModelMatrixViewProps): React.JSX.Element {
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 max-w-5xl mx-auto w-full">
-      <div className="border-b border-border/50 pb-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="border-b border-border-subtle pb-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-text">Foundation Model Matrix</h2>
-          <p className="text-xs text-text-dim mt-1">
-            Explore foundation models supporting fast execution, balanced workloads, and deep
-            multi-step reasoning.
+          <h2 className="text-lg font-semibold text-text">Models</h2>
+          <p className="text-xs text-text-muted mt-1">
+            Choose a default model and response style for this workspace.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-mono text-text-muted px-2.5 py-1 rounded-lg border border-border/60 bg-surface-50">
-            Active: <span className="font-semibold text-action">{selectedModel}</span>
+          <span className="text-xs text-text-muted px-2.5 py-1 rounded-lg border border-border bg-surface">
+            Active: <span className="font-mono font-medium text-text">{selectedModel}</span>
           </span>
         </div>
       </div>
 
       {/* Real-time Parameter Tuner Bar */}
-      <div className="p-4 rounded-xl border border-border/60 bg-surface-50/70 space-y-3">
+      <div className="p-4 rounded-xl border border-border bg-surface space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-xs font-semibold text-text uppercase tracking-wider">
-              Inference Hyperparameters
-            </h3>
-            <p className="text-[11px] text-text-dim mt-0.5">
-              Adjust sampling entropy for all agent reasoning loops in this workspace.
+            <h3 className="text-xs font-semibold text-text">Response temperature</h3>
+            <p className="text-xs text-text-muted mt-0.5">
+              Lower values stay focused and predictable; higher values allow more variation.
             </p>
           </div>
-          <span className="font-mono text-xs font-semibold text-action px-2 py-0.5 rounded bg-surface-200 border border-border/60">
-            T: {temperature.toFixed(2)}
+          <span className="font-mono text-xs font-medium text-text px-2 py-0.5 rounded bg-surface-200 border border-border tabular-nums">
+            {temperature.toFixed(2)}
           </span>
         </div>
 
@@ -317,44 +290,27 @@ export function ModelMatrixView({
             <span className="text-xs text-text-dim font-mono">1.0</span>
           </div>
 
-          {/* Quick Presets */}
+          {/* Quick Presets (aligned with ChatModelSelector) */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              aria-label="Precise (0.2)"
-              onClick={() => onTemperatureChange(0.2)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                Math.abs(temperature - 0.2) < 0.05
-                  ? 'border-action bg-action/15 text-text font-semibold'
-                  : 'border-border/60 bg-surface-100 hover:bg-surface-hover text-text-muted'
-              }`}
-            >
-              Precise (0.2)
-            </button>
-            <button
-              type="button"
-              aria-label="Balanced (0.7)"
-              onClick={() => onTemperatureChange(0.7)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                Math.abs(temperature - 0.7) < 0.05
-                  ? 'border-action bg-action/15 text-text font-semibold'
-                  : 'border-border/60 bg-surface-100 hover:bg-surface-hover text-text-muted'
-              }`}
-            >
-              Balanced (0.7)
-            </button>
-            <button
-              type="button"
-              aria-label="Creative (1.0)"
-              onClick={() => onTemperatureChange(1.0)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                Math.abs(temperature - 1.0) < 0.05
-                  ? 'border-action bg-action/15 text-text font-semibold'
-                  : 'border-border/60 bg-surface-100 hover:bg-surface-hover text-text-muted'
-              }`}
-            >
-              Creative (1.0)
-            </button>
+            {[
+              { label: 'Precise (0.2)', val: 0.2 },
+              { label: 'Balanced (0.7)', val: 0.7 },
+              { label: 'Creative (0.9)', val: 0.9 },
+            ].map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                aria-label={preset.label}
+                onClick={() => onTemperatureChange(preset.val)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                  Math.abs(temperature - preset.val) < 0.05
+                    ? 'border-action bg-action text-action-fg'
+                    : 'border-border bg-surface-100 hover:bg-surface-hover text-text-secondary'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -362,40 +318,47 @@ export function ModelMatrixView({
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {availableModels.map((model) => {
           const isSelected = model.id === selectedModel;
+          const inPer1m =
+            model.inputCostPer1m ??
+            (model.costPer1kInput !== undefined ? model.costPer1kInput * 1000 : undefined);
+          const outPer1m =
+            model.outputCostPer1m ??
+            (model.costPer1kOutput !== undefined ? model.costPer1kOutput * 1000 : undefined);
           return (
             <div
               key={model.id}
-              className={`p-4 rounded-xl border transition-all flex flex-col justify-between ${
-                isSelected
-                  ? 'border-action bg-action/5 ring-1 ring-action/40'
-                  : 'border-border/60 bg-surface-50'
+              className={`p-4 rounded-xl border transition-colors flex flex-col justify-between ${
+                isSelected ? 'border-border-strong bg-surface-hover' : 'border-border bg-surface'
               }`}
             >
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-text">{model.name}</h3>
-                  <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-surface-200 border border-border text-text-dim">
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-surface-200 border border-border text-text-secondary shrink-0">
                     {model.provider}
                   </span>
                 </div>
-                <div className="text-[11px] font-mono text-text-muted flex gap-2">
+                <div className="text-xs text-text-muted flex gap-3">
                   <span>Tier: {model.tier}</span>
-                  {model.maxTokens && <span>Ctx: {(model.maxTokens / 1000).toFixed(0)}k</span>}
+                  {model.maxTokens && <span>Ctx: {Math.round(model.maxTokens / 1000)}k</span>}
                 </div>
                 {model.description && (
                   <p className="text-xs text-text-dim leading-relaxed">{model.description}</p>
                 )}
-                {(model.inputCostPer1m !== undefined || model.outputCostPer1m !== undefined) && (
-                  <div className="text-[10px] font-mono text-text-dim pt-1">
-                    Cost: ${model.inputCostPer1m?.toFixed(2) ?? '0.00'} / $
-                    {model.outputCostPer1m?.toFixed(2) ?? '0.00'} per 1M tokens
+                {(inPer1m !== undefined || outPer1m !== undefined) && (
+                  <div className="text-xs font-mono text-text-dim pt-1 tabular-nums">
+                    ${inPer1m?.toFixed(2) ?? '0.00'} / ${outPer1m?.toFixed(2) ?? '0.00'} per 1M
+                    tokens
                   </div>
                 )}
               </div>
 
-              <div className="pt-4 mt-4 border-t border-border/40 flex items-center justify-between">
-                <span className="text-[11px] font-mono text-text-dim">
-                  {isSelected ? '✓ Default Model' : 'Available'}
+              <div className="pt-4 mt-4 border-t border-border-subtle flex items-center justify-between">
+                <span className="text-xs text-text-dim inline-flex items-center gap-1">
+                  {isSelected && (
+                    <CheckIcon size={12} className="text-success-fg" aria-hidden="true" />
+                  )}
+                  <span>{isSelected ? 'Default model' : 'Available'}</span>
                 </span>
                 <button
                   type="button"

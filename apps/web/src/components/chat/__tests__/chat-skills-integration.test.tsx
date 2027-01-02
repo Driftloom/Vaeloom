@@ -186,8 +186,8 @@ describe('ChatComposer — Skills integration', () => {
     expect(within(listbox).getByText('Calculate metrics for resume bullets')).toBeInTheDocument();
     expect(within(listbox).getByText('/skill:ats-audit')).toBeInTheDocument();
 
-    // Verify distinct SKILL badge is rendered for skill commands
-    const skillBadges = within(listbox).getAllByText('SKILL');
+    // Verify distinct Skill badge is rendered for skill commands
+    const skillBadges = within(listbox).getAllByText('Skill');
     expect(skillBadges).toHaveLength(2);
 
     // Disabled skill is NOT listed
@@ -245,8 +245,8 @@ describe('ChatComposer — Skills integration', () => {
     expect(within(listbox).getByText('@resume-quantifier')).toBeInTheDocument();
     expect(within(listbox).getByText('@ats-audit')).toBeInTheDocument();
 
-    // Distinct SKILL badge in mentions popup
-    const skillBadges = within(listbox).getAllByText('SKILL');
+    // Distinct Skill badge in mentions popup
+    const skillBadges = within(listbox).getAllByText('Skill');
     expect(skillBadges).toHaveLength(2);
 
     // Commit skill mention

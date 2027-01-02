@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import useSWR from 'swr';
+import { AlertTriangleIcon, BrainIcon, DatabaseIcon, XIcon } from '@vaeloom/ui-kit';
 import { api } from '@/lib/api';
 
 export interface MemoryItem {
@@ -35,7 +36,6 @@ export function ChatMemoryDrawer({
 }: ChatMemoryDrawerProps): React.JSX.Element | null {
   const [search, setSearch] = useState('');
 
-  // Close on Escape key
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape' && isOpen) {
@@ -68,24 +68,24 @@ export function ChatMemoryDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-hidden bg-black/40 backdrop-blur-xs flex justify-end"
+      className="fixed inset-0 z-50 overflow-hidden bg-overlay/60 flex justify-end"
       data-testid="chat-memory-drawer-backdrop"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-surface-100 border-l border-border h-full shadow-2xl flex flex-col p-4 space-y-3 animate-slide-in-from-right duration-200"
+        className="w-full max-w-md bg-surface-elevated border-l border-border h-full shadow-elevated flex flex-col p-4 space-y-3"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Obsidian Memory Vault"
+        aria-label="Memory Vault"
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border/50 pb-3">
+        <div className="flex items-center justify-between border-b border-border-subtle pb-3">
           <div className="flex items-center gap-2">
-            <span className="text-base">📌</span>
+            <DatabaseIcon size={16} className="text-text-muted shrink-0" aria-hidden="true" />
             <div>
-              <h2 className="text-sm font-semibold text-text">Memory & Vault Grounding</h2>
-              <p className="text-[11px] text-text-dim">
-                Long-term knowledge nodes referenced by workspace agents
+              <h2 className="text-sm font-semibold text-text">Memory Vault</h2>
+              <p className="text-[11px] text-text-muted">
+                Saved workspace notes that agents can reference.
               </p>
             </div>
           </div>
@@ -93,9 +93,9 @@ export function ChatMemoryDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close memory drawer"
-            className="p-1 rounded-lg text-text-muted hover:text-text hover:bg-surface-hover transition-colors"
+            className="p-1.5 rounded-lg text-text-muted hover:text-text hover:bg-surface-hover transition-colors"
           >
-            ✕
+            <XIcon size={15} aria-hidden="true" />
           </button>
         </div>
 
@@ -105,8 +105,8 @@ export function ChatMemoryDrawer({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search pinned memories & notes..."
-            className="w-full px-3 py-1.5 text-xs bg-surface-50 border border-border/60 rounded-lg text-text placeholder:text-text-dim focus:outline-hidden focus:ring-1 focus:ring-action"
+            placeholder="Search saved memories and notes..."
+            className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-lg text-text placeholder:text-text-dim focus:outline-hidden focus:ring-1 focus:ring-action"
             data-testid="memory-search-input"
           />
         </div>
@@ -114,35 +114,32 @@ export function ChatMemoryDrawer({
         {/* Content List */}
         <div className="flex-1 overflow-y-auto space-y-2 pr-1">
           {isLoading && (
-            <div className="py-8 text-center text-xs text-text-dim animate-pulse">
-              Reading memory vault nodes...
-            </div>
+            <div className="py-8 text-center text-xs text-text-dim">Loading memories…</div>
           )}
 
           {!isLoading && error && (
             <div className="py-12 text-center space-y-2" role="alert">
-              <span className="text-2xl">⚠️</span>
-              <p className="text-xs text-text-muted font-medium">Could not load memories</p>
-              <p className="text-[11px] text-text-dim max-w-xs mx-auto">
-                The memory service did not answer. The vault is not necessarily empty.
+              <AlertTriangleIcon size={20} className="mx-auto text-warning-fg" aria-hidden="true" />
+              <p className="text-xs text-text font-medium">Could not load memories</p>
+              <p className="text-[11px] text-text-muted max-w-xs mx-auto">
+                The memory service did not respond. Your saved notes may still be safe.
               </p>
               <button
                 type="button"
                 onClick={() => mutate()}
-                className="mt-1 text-[11px] px-3 py-1 rounded-lg border border-border text-text-muted hover:text-text hover:bg-surface-hover transition-colors"
+                className="mt-1 text-[11px] px-3 py-1 rounded-lg border border-border-strong text-text hover:bg-surface-hover transition-colors"
               >
-                Try Again
+                Try again
               </button>
             </div>
           )}
 
           {!isLoading && !error && filteredMemories.length === 0 && (
             <div className="py-12 text-center space-y-2">
-              <span className="text-2xl">🧠</span>
-              <p className="text-xs text-text-muted font-medium">No memories found</p>
-              <p className="text-[11px] text-text-dim max-w-xs mx-auto">
-                Pin key assistant answers using &ldquo;📌 Save to Memory Vault&rdquo; to build
-                persistent workspace knowledge.
+              <BrainIcon size={20} className="mx-auto text-text-dim" aria-hidden="true" />
+              <p className="text-xs text-text font-medium">No memories found</p>
+              <p className="text-[11px] text-text-muted max-w-xs mx-auto">
+                Save key replies using &ldquo;Save to Vault&rdquo; to reuse them in future chats.
               </p>
             </div>
           )}
@@ -150,12 +147,12 @@ export function ChatMemoryDrawer({
           {filteredMemories.map((m) => (
             <div
               key={m.id}
-              className="p-3 rounded-lg border border-border/50 bg-surface-50/70 hover:border-border transition-colors space-y-1.5"
+              className="p-3 rounded-lg border border-border bg-surface hover:border-border-strong transition-colors space-y-1.5"
               data-testid={`memory-item-${m.id}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="text-xs font-semibold text-text line-clamp-1">{m.title}</span>
-                <span className="text-[10px] uppercase font-mono px-1.5 py-0.2 rounded bg-surface-200 border border-border text-text-dim shrink-0">
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-200 border border-border text-text-secondary shrink-0">
                   {m.type || 'knowledge'}
                 </span>
               </div>
@@ -168,9 +165,9 @@ export function ChatMemoryDrawer({
                       onRecallContext(`[Memory: ${m.title}]\n${m.content}`);
                       onClose();
                     }}
-                    className="text-[11px] text-action hover:underline font-medium"
+                    className="text-[11px] text-text hover:underline font-medium"
                   >
-                    + Inject Context
+                    + Add to chat
                   </button>
                 </div>
               )}

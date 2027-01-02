@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import useSWR from 'swr';
-import { Badge, ErrorState } from '@vaeloom/ui-kit';
+import { Badge, BrainIcon, CheckIcon, DatabaseIcon, ErrorState, SearchIcon } from '@vaeloom/ui-kit';
 import { memoryApi, vaultSyncApi, type VaultSyncStatus } from '@/lib/api-client';
 
 export interface MemoryVaultExplorerProps {
@@ -60,7 +60,8 @@ function toRow(m: ApiMemoryRow): VaultRow {
 /** Local copy of the app's timestamp-age idiom (see memory/page.tsx). */
 function formatRelative(iso: string | null | undefined): string {
   if (!iso) return 'never';
-  const t = new Date(iso).getTime();
+  const normalized = !/(Z|[+-]\d{2}:?\d{2})$/i.test(iso) && iso.includes('T') ? `${iso}Z` : iso;
+  const t = new Date(normalized).getTime();
   if (Number.isNaN(t)) return 'unknown';
   const mins = Math.floor((Date.now() - t) / 60000);
   if (mins < 1) return 'just now';
@@ -244,23 +245,24 @@ export function MemoryVaultExplorer({
   return (
     <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 max-w-5xl mx-auto w-full">
       {/* Header */}
-      <div className="border-b border-border/50 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="border-b border-border-subtle pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-text flex items-center gap-2">
-            <span>📌</span>
-            <span>Memory &amp; Vault Grounding</span>
+            <DatabaseIcon size={16} className="text-text-muted shrink-0" aria-hidden="true" />
+            <span>Memory &amp; notes</span>
           </h2>
-          <p className="text-xs text-text-dim mt-1">
-            Memories from this workspace that agents can ground on. Cites go into your next turn.
+          <p className="text-xs text-text-muted mt-1">
+            Memories from this workspace that agents can reference. Citations go into your next
+            turn.
           </p>
         </div>
         {onOpenVaultDrawer && (
           <button
             type="button"
             onClick={onOpenVaultDrawer}
-            className="self-start sm:self-auto px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-action text-action-fg hover:bg-action-hover transition-colors shadow-xs"
+            className="btn-primary btn-sm self-start sm:self-auto"
           >
-            Inspect Vault Drawer →
+            Inspect drawer
           </button>
         )}
       </div>
@@ -325,11 +327,11 @@ export function MemoryVaultExplorer({
             </div>
           ) : corpusEmpty ? (
             <div className="py-12 text-center space-y-2">
-              <span className="text-2xl">🧠</span>
-              <p className="text-xs text-text-muted font-medium">No memories yet</p>
-              <p className="text-[11px] text-text-dim max-w-md mx-auto">
-                Save an answer with &ldquo;📌 Save to Memory Vault&rdquo;, upload documents, or
-                ingest from your vault — they will appear here and become citable in chat.
+              <BrainIcon size={20} className="mx-auto text-text-dim" aria-hidden="true" />
+              <p className="text-xs text-text font-medium">No memories yet</p>
+              <p className="text-[11px] text-text-muted max-w-md mx-auto">
+                Save an answer with &ldquo;Save to Vault&rdquo;, upload documents, or sync notes —
+                they will appear here and can be cited in chat.
               </p>
             </div>
           ) : (
@@ -338,8 +340,8 @@ export function MemoryVaultExplorer({
               <div className="space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="relative flex-1">
-                    <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-text-dim text-xs">
-                      🔍
+                    <span className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-text-dim">
+                      <SearchIcon size={13} aria-hidden="true" />
                     </span>
                     <input
                       type="text"
@@ -347,7 +349,7 @@ export function MemoryVaultExplorer({
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search memories, skills, notes, or entities…"
                       aria-label="Search memories, skills, notes"
-                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-border/60 bg-surface-50 text-xs text-text placeholder:text-text-dim focus:outline-hidden focus:border-action transition-colors"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-border bg-surface text-xs text-text placeholder:text-text-dim focus:outline-hidden focus:border-border-strong transition-colors"
                     />
                   </div>
 
@@ -390,7 +392,7 @@ export function MemoryVaultExplorer({
                   filteredRows.map((mem) => (
                     <div
                       key={mem.id}
-                      className="p-4 rounded-xl border border-border/60 bg-surface-50 hover:border-border transition-all flex flex-col justify-between space-y-3"
+                      className="p-4 rounded-xl border border-border bg-surface hover:border-border-strong transition-colors flex flex-col justify-between space-y-3"
                     >
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
@@ -414,20 +416,27 @@ export function MemoryVaultExplorer({
                         </div>
                       </div>
 
-                      <div className="pt-3 border-t border-border/40 flex items-center justify-end gap-2">
+                      <div className="pt-3 border-t border-border-subtle flex items-center justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => handleCopy(mem.id, mem.body)}
-                          className="px-2.5 py-1 rounded-lg text-xs font-medium text-text-dim hover:text-text hover:bg-surface-200 border border-border/50 transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-text-muted hover:text-text hover:bg-surface-hover border border-border transition-colors"
                         >
-                          {copiedId === mem.id ? '✓ Copied' : 'Copy'}
+                          {copiedId === mem.id ? (
+                            <>
+                              <CheckIcon size={12} className="text-success-fg" aria-hidden="true" />
+                              Copied
+                            </>
+                          ) : (
+                            'Copy'
+                          )}
                         </button>
                         <button
                           type="button"
                           onClick={() =>
                             onCiteMemory(`[Memory Citation: ${mem.title}]\n${mem.body}`)
                           }
-                          className="px-3 py-1 rounded-lg text-xs font-semibold bg-action/15 hover:bg-action text-action hover:text-action-fg border border-action/40 transition-colors"
+                          className="px-3 py-1 rounded-lg text-xs font-medium bg-surface-100 hover:bg-action text-text hover:text-action-fg border border-border-strong transition-colors"
                         >
                           Cite in Chat
                         </button>

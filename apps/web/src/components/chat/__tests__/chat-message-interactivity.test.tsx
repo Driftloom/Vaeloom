@@ -108,4 +108,62 @@ describe('ChatMessageItem Interactivity', () => {
     expect(screen.getByText('done · 87ms')).toBeInTheDocument();
     expect(screen.getByText('compile_ats_pdf')).toBeInTheDocument();
   });
+
+  it('uses text-error-on-solid on destructive confirmation and hides actions while streaming empty text', () => {
+    const { rerender } = render(
+      <ChatMessageItem
+        message={{
+          id: 'msg-stream',
+          role: 'agent',
+          text: '',
+          status: 'streaming',
+          timestamp: '2027-01-02T04:45:00',
+        }}
+        agentColor="bg-action"
+        onCopy={jest.fn()}
+        onRetry={jest.fn()}
+        onEdit={jest.fn()}
+        onDelete={jest.fn()}
+        onDecide={jest.fn()}
+        onSend={jest.fn()}
+        onPinToMemory={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save to Vault/i })).not.toBeInTheDocument();
+
+    rerender(
+      <ChatMessageItem
+        message={{
+          id: 'msg-done',
+          role: 'agent',
+          text: 'Hello',
+          status: 'complete',
+          timestamp: '2027-01-02T04:45:00',
+        }}
+        agentColor="bg-action"
+        onCopy={jest.fn()}
+        onRetry={jest.fn()}
+        onEdit={jest.fn()}
+        onDelete={jest.fn()}
+        onDecide={jest.fn()}
+        onSend={jest.fn()}
+      />,
+    );
+
+    const timeEl = document.querySelector('time');
+    expect(timeEl?.textContent).toBe(
+      new Date('2027-01-02T04:45:00Z').toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('button', { name: 'Confirm delete' })).toHaveClass(
+      'bg-error',
+      'text-error-on-solid',
+    );
+  });
 });

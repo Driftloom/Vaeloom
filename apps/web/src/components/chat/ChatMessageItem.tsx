@@ -2,6 +2,18 @@
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
+import {
+  AlertTriangleIcon,
+  BrainIcon,
+  CheckIcon,
+  CpuIcon,
+  DatabaseIcon,
+  FileTextIcon,
+  SearchIcon,
+  UsersIcon,
+  XIcon,
+  ZapIcon,
+} from '@vaeloom/ui-kit';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ParallelAgentStreamCard } from './ParallelAgentStreamCard';
 import { GroundingDossierModal } from './GroundingDossierModal';
@@ -24,7 +36,11 @@ export interface ChatMessageItemProps {
 const COPY_FEEDBACK_MS = 1500;
 
 function fmtTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const normalized =
+    iso && !/(Z|[+-]\d{2}:?\d{2})$/i.test(iso) && iso.includes('T') ? `${iso}Z` : iso;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 function fmtBytes(bytes: number): string {
@@ -140,15 +156,13 @@ export function ReActThoughtAccordion({
       >
         <span className="flex items-center gap-2">
           <span
-            className={`w-2 h-2 rounded-full ${
-              isStreaming ? 'bg-action animate-ping' : 'bg-primary'
+            className={`w-1.5 h-1.5 rounded-full ${
+              isStreaming ? 'bg-action animate-pulse motion-reduce:animate-none' : 'bg-text-dim'
             }`}
           />
           <span className="font-medium text-text">Thinking Process</span>
           {isStreaming && (
-            <span className="text-[10px] text-action uppercase tracking-wider font-semibold">
-              Reasoning...
-            </span>
+            <span className="text-[11px] text-text-muted font-medium">Reasoning…</span>
           )}
         </span>
         <span className="flex items-center gap-1.5 text-text-dim text-[11px]">
@@ -180,14 +194,14 @@ function AttachmentChip({ attachment }: { attachment: Attachment }) {
         <span className="text-text-dim"> · {fmtBytes(attachment.sizeBytes)}</span>
       )}
       {attachment.stored ? (
-        <span className="text-success"> · stored</span>
+        <span className="text-success-fg"> · stored</span>
       ) : (
-        <span className="text-error"> · not stored</span>
+        <span className="text-error-fg"> · not stored</span>
       )}
       {attachment.stored && attachment.path && (
         <span className="text-text-dim font-mono"> {attachment.path}</span>
       )}
-      {attachment.error && <span className="text-error"> — {attachment.error}</span>}
+      {attachment.error && <span className="text-error-fg"> — {attachment.error}</span>}
     </li>
   );
 }
@@ -197,12 +211,12 @@ function PhaseRow({ phase }: { phase: PhaseEvent }) {
     <li>
       <div className="flex items-center gap-2">
         {phase.ok === false && (
-          <span className="text-error">
-            <span aria-hidden="true">✕</span>
+          <span className="text-error-fg">
+            <XIcon size={12} aria-hidden="true" />
             <span className="sr-only">reported a problem</span>
           </span>
         )}
-        <span className="text-text-dim uppercase tracking-wider">{phase.kind}</span>
+        <span className="text-text-dim capitalize">{phase.kind}</span>
         <span className="text-text">{phase.label}</span>
         <time dateTime={phase.at} className="ml-auto text-text-dim">
           {fmtTime(phase.at)}
@@ -210,7 +224,7 @@ function PhaseRow({ phase }: { phase: PhaseEvent }) {
       </div>
       {phase.detail && <p className="text-text-muted mt-0.5">{phase.detail}</p>}
       {phase.issues && phase.issues.length > 0 && (
-        <ul className="list-disc pl-4 mt-0.5 text-warning">
+        <ul className="list-disc pl-4 mt-0.5 text-warning-fg">
           {phase.issues.map((issue, i) => (
             <li key={i}>{issue}</li>
           ))}
@@ -326,7 +340,15 @@ function ChatMessageItemComponent({
   return (
     <article className={`flex gap-3 ${isUser ? 'justify-end' : ''}`}>
       {!isUser && (
-        <div aria-hidden="true" className={`w-7 h-7 rounded-full ${agentColor} shrink-0 mt-1`} />
+        <div
+          aria-hidden="true"
+          className="relative w-7 h-7 rounded-lg bg-surface-200 border border-border text-text-secondary flex items-center justify-center shrink-0 mt-0.5"
+        >
+          <CpuIcon size={14} />
+          <span
+            className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ring-surface ${agentColor}`}
+          />
+        </div>
       )}
       <div
         className={
@@ -356,15 +378,12 @@ function ChatMessageItemComponent({
             </time>
             {confidence !== undefined && (
               <span
-                /* The router reports this number; nothing verifies it, so the
-                   badge says so and is coloured by the value rather than always
-                   green — a 12% score in success green is a false reassurance. */
-                className={`text-2xs font-mono px-1.5 py-0.5 rounded border ${
+                className={`text-2xs font-mono px-1.5 py-0.5 rounded border tabular-nums ${
                   confidence >= 0.9
-                    ? 'border-success/20 text-success'
+                    ? 'border-success/25 text-success-fg'
                     : confidence >= 0.6
-                      ? 'border-warning/20 text-warning'
-                      : 'border-error/20 text-error'
+                      ? 'border-warning/25 text-warning-fg'
+                      : 'border-error/25 text-error-fg'
                 }`}
                 title="Intent confidence reported by the router"
               >
@@ -373,118 +392,110 @@ function ChatMessageItemComponent({
             )}
             {message.highway && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20"
-                title="Execution Highway Routing"
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-secondary border border-border"
+                title={`Routing mode: ${message.highway}`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />
                 {message.highway === 'A' || message.highway.includes('highway_a')
-                  ? 'Highway A (Express)'
+                  ? 'Fast route'
                   : message.highway.includes('fused')
-                    ? '80/20 Cognitive Fusion'
-                    : 'Highway B (Deliberative)'}
+                    ? 'Blended route'
+                    : 'Standard route'}
               </span>
             )}
             {message.s1LatencyMs !== undefined && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-warning/10 text-warning border border-warning/20"
-                title="System 1 Jev Deterministic Latency"
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-secondary border border-border tabular-nums"
+                title="Router latency"
               >
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M13 10V3L4 14h7v7l9-11h-7z"
-                  />
-                </svg>
-                S1 Jev: {message.s1LatencyMs}ms
+                <ZapIcon size={10} aria-hidden="true" />
+                Router {message.s1LatencyMs}ms
               </span>
             )}
             {message.s2LatencyMs !== undefined && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20"
-                title="System 2 Generative Model Latency"
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-secondary border border-border tabular-nums"
+                title="Model generation latency"
               >
-                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"
-                  />
-                </svg>
-                S2 Gen: {message.s2LatencyMs}ms
+                <CpuIcon size={10} aria-hidden="true" />
+                Model {message.s2LatencyMs}ms
               </span>
             )}
             {isGroundedInDocument && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20"
-                title="Authoritative grounding on active workspace documents and files (Claude-style active grounding)"
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-info/10 text-info-fg border border-info/25"
+                title="Grounded on active workspace documents"
               >
-                📄 Grounded in Document
+                <FileTextIcon size={10} aria-hidden="true" />
+                Document
               </span>
             )}
             {isGroundedInMemory && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20"
-                title="Enriched by your personal dynamic memories and synced notes (ChatGPT-style memory)"
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-secondary border border-border"
+                title="Grounded on saved workspace memories"
               >
-                🧠 Memory Grounded
+                <BrainIcon size={10} aria-hidden="true" />
+                Memory
               </span>
             )}
             {message.model && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-muted border border-border"
-                title={`Engineered with model ${message.model}`}
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-secondary border border-border"
+                title={`Model: ${message.model}`}
               >
-                ⚡ {message.model}
+                <ZapIcon size={10} aria-hidden="true" />
+                {message.model}
               </span>
             )}
             {message.squad && message.squad.length > 0 && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-action/10 text-action border border-action/25"
-                title={`Specialist Squad: ${message.squad.join(', ')}`}
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-secondary border border-border"
+                title={`Specialist squad: ${message.squad.join(', ')}`}
               >
-                👥 Squad ({message.squad.length})
+                <UsersIcon size={10} aria-hidden="true" />
+                Squad ({message.squad.length})
               </span>
             )}
             {message.isPinnedToMemory && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-success/10 text-success border border-success/20"
-                title="Pinned in Memory Vault"
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-success/10 text-success-fg border border-success/25"
+                title="Saved to Memory Vault"
               >
-                📌 Vault
+                <DatabaseIcon size={10} aria-hidden="true" />
+                Saved
               </span>
             )}
             {message.tokenUsage && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-muted border border-border"
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-text-secondary border border-border tabular-nums"
                 title={`Tokens: ${message.tokenUsage.promptTokens} in / ${message.tokenUsage.completionTokens} out (${message.tokenUsage.totalTokens} total)`}
               >
-                🏷️ {message.tokenUsage.totalTokens} tok
+                {message.tokenUsage.totalTokens} tok
               </span>
             )}
             {(message.groundingDossier || isGroundedInDocument || isGroundedInMemory) && (
               <button
                 type="button"
                 onClick={() => setIsDossierOpen(true)}
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors cursor-pointer"
-                title="Inspect Grounding Provenance Dossier"
-                aria-label="Inspect Grounding Provenance Dossier"
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-surface-200 text-success-fg border border-border hover:bg-surface-hover transition-colors cursor-pointer"
+                title="Inspect sources checked for this reply"
+                aria-label="Inspect sources checked for this reply"
               >
-                🔍 Grounding Dossier
+                <SearchIcon size={10} aria-hidden="true" />
+                Sources
               </button>
             )}
             {message.fallbackNotice && (
               <span
-                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/30"
+                className="inline-flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded bg-warning/10 text-warning-fg border border-warning/25"
                 title={
                   typeof message.fallbackNotice === 'string'
                     ? message.fallbackNotice
                     : `Fell back from ${message.fallbackNotice.requestedModel ?? 'requested'} to ${message.fallbackNotice.activeModel ?? 'active'}: ${message.fallbackNotice.reason ?? ''}`
                 }
               >
-                ⚠️ Fallback:{' '}
+                <AlertTriangleIcon size={10} aria-hidden="true" />
+                Fallback:{' '}
                 {typeof message.fallbackNotice === 'string'
                   ? message.fallbackNotice
                   : (message.fallbackNotice.activeModel ?? 'model')}
@@ -549,25 +560,32 @@ function ChatMessageItemComponent({
               />
             ) : groundedContext ? (
               <>
-                <details className="mb-2 text-xs bg-surface-50 border border-border/40 rounded-lg p-2.5 text-text-dim">
-                  <summary className="cursor-pointer font-medium select-none hover:text-text flex items-center justify-between">
+                <details className="mb-2 text-xs bg-surface-50 border border-border rounded-lg p-2.5 text-text-muted">
+                  <summary className="cursor-pointer font-medium select-none hover:text-text flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5">
                       {isGroundedInDocument && (
-                        <span className="text-blue-400 font-semibold">📄 Active Documents</span>
+                        <span className="inline-flex items-center gap-1 text-info-fg font-medium">
+                          <FileTextIcon size={12} aria-hidden="true" />
+                          Active documents
+                        </span>
                       )}
                       {isGroundedInDocument && isGroundedInMemory && (
-                        <span className="text-text-muted">+</span>
+                        <span className="text-text-dim">+</span>
                       )}
                       {isGroundedInMemory && (
-                        <span className="text-purple-400 font-semibold">🧠 Dynamic Memory</span>
+                        <span className="inline-flex items-center gap-1 text-text-secondary font-medium">
+                          <BrainIcon size={12} aria-hidden="true" />
+                          Saved notes
+                        </span>
                       )}
                       {!isGroundedInDocument && !isGroundedInMemory && (
-                        <span>🧠 Grounded Background Context</span>
+                        <span className="inline-flex items-center gap-1">
+                          <BrainIcon size={12} aria-hidden="true" />
+                          Context used
+                        </span>
                       )}
                     </span>
-                    <span className="text-2xs text-text-dim uppercase tracking-wider font-mono">
-                      Hierarchical Grounding
-                    </span>
+                    <span className="text-2xs text-text-dim font-mono">Context</span>
                   </summary>
                   <pre className="mt-2 whitespace-pre-wrap font-mono text-2xs text-text-muted leading-relaxed max-h-60 overflow-y-auto">
                     {groundedContext.context}
@@ -624,13 +642,13 @@ function ChatMessageItemComponent({
             aria-label="Tool execution ladder"
             className="mt-3 rounded-lg border border-border/50 bg-surface-50/50 p-2.5 font-mono text-xs"
           >
-            <div className="text-2xs text-text-dim uppercase tracking-wider mb-2 font-semibold flex items-center justify-between">
-              <span>Tool Execution Ladder</span>
+            <div className="text-2xs text-text-dim mb-2 font-medium flex items-center justify-between">
+              <span>Tool execution</span>
               <span>
                 {message.toolCalls.length} step{message.toolCalls.length === 1 ? '' : 's'}
               </span>
             </div>
-            <ul className="space-y-1.5 border-l-2 border-dashed border-border/60 pl-3">
+            <ul className="space-y-1.5 border-l border-border pl-3">
               {message.toolCalls.map((t, i) => (
                 <li key={`${t.name}-${i}`} className="flex items-center gap-2 text-xs">
                   <span
@@ -639,7 +657,7 @@ function ChatMessageItemComponent({
                         ? 'bg-success'
                         : t.status === 'error'
                           ? 'bg-error'
-                          : 'bg-warning animate-pulse'
+                          : 'bg-warning'
                     }`}
                   />
                   <span className="text-text font-medium">{t.name}</span>
@@ -707,7 +725,7 @@ function ChatMessageItemComponent({
                   <p className="text-sm font-medium text-text">{p.title}</p>
                   {p.detail && <p className="text-xs text-text-muted mt-1">{p.detail}</p>}
                   {p.status === 'error' && (
-                    <p className="text-xs text-error mt-1.5">
+                    <p className="text-xs text-error-fg mt-1.5">
                       {message.error?.message ||
                         'Action failed. Pending approvals live in Notifications.'}
                     </p>
@@ -717,7 +735,7 @@ function ChatMessageItemComponent({
                   )}
                   <div className="mt-2 flex gap-2">
                     {p.status === 'approved' ? (
-                      <span className="flex-1 text-center rounded-full text-xs py-1.5 bg-success/20 text-success border border-success/30">
+                      <span className="flex-1 text-center rounded-lg text-xs py-1.5 bg-success/15 text-success-fg border border-success/30">
                         Approved
                       </span>
                     ) : (
@@ -732,9 +750,9 @@ function ChatMessageItemComponent({
                             setConfirmingApprove(i);
                           }
                         }}
-                        className={`flex-1 rounded-full text-xs py-1.5 disabled:opacity-40 disabled:cursor-default ${
+                        className={`flex-1 rounded-lg text-xs py-1.5 disabled:opacity-40 disabled:cursor-default ${
                           confirmingApprove === i
-                            ? 'bg-error text-error-fg font-semibold'
+                            ? 'bg-error text-error-on-solid font-semibold'
                             : 'bg-action text-action-fg hover:bg-action-hover'
                         }`}
                       >
@@ -745,10 +763,10 @@ function ChatMessageItemComponent({
                       type="button"
                       disabled={resolved}
                       onClick={() => onDecide(message.id, i, 'reject')}
-                      className={`flex-1 rounded-full text-xs py-1.5 disabled:opacity-40 disabled:cursor-default ${
+                      className={`flex-1 rounded-lg text-xs py-1.5 disabled:opacity-40 disabled:cursor-default ${
                         p.status === 'rejected'
-                          ? 'bg-error/20 text-error border border-error/30'
-                          : 'border border-border text-text hover:bg-surface-hover'
+                          ? 'bg-error/15 text-error-fg border border-error/30'
+                          : 'border border-border-strong text-text hover:bg-surface-hover'
                       }`}
                     >
                       {p.status === 'rejected' ? 'Rejected' : 'Reject'}
@@ -761,15 +779,13 @@ function ChatMessageItemComponent({
         )}
 
         {!isUser && message.questions && message.questions.length > 0 && (
-          /* Rendered as chips only. The old renderer also appended the questions
-             to the message prose, so every question appeared twice. */
           <ul className="mt-3 flex flex-wrap gap-1.5">
             {message.questions.map((q, i) => (
-              <li key={q + i}>
+              <li key={q + i} className="max-w-full">
                 <button
                   type="button"
                   onClick={() => onSend(q)}
-                  className="rounded-full border border-border/50 px-3 py-1 text-xs text-text hover:bg-surface-hover"
+                  className="rounded-lg border border-border bg-surface-50 px-3 py-1.5 text-left text-xs text-text hover:bg-surface-hover hover:border-border-strong transition-colors"
                 >
                   {q}
                 </button>
@@ -779,13 +795,13 @@ function ChatMessageItemComponent({
         )}
 
         {!isUser && message.actionChips && message.actionChips.length > 0 && (
-          <ul className="mt-3 flex flex-wrap gap-2 pt-2 border-t border-border-subtle/50">
+          <ul className="mt-3 flex flex-wrap gap-2 pt-2 border-t border-border-subtle">
             {message.actionChips.map((chip, i) => (
               <li key={chip + i}>
                 <button
                   type="button"
                   onClick={() => onSend(chip)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full bg-surface-elevated hover:bg-surface-hover text-text border border-border transition-all cursor-pointer shadow-xs hover:border-primary/50 hover:text-primary active:scale-95"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-surface-elevated hover:bg-surface-hover text-text border border-border-strong transition-colors cursor-pointer"
                 >
                   {chip}
                 </button>
@@ -797,112 +813,113 @@ function ChatMessageItemComponent({
         {message.status === 'stopped' && <p className="text-2xs text-text-dim mt-2">Stopped.</p>}
 
         {message.status === 'background' && (
-          <p className="text-2xs text-warning mt-2">
+          <p className="text-2xs text-warning-fg mt-2">
             Still running on the server. This client stopped waiting for updates, so newer output is
             not shown here.
           </p>
         )}
 
-        {isError && (
-          <p className="text-xs text-error mt-2 break-words">
-            {message.error?.message || 'This message failed without a reason.'}
-            {message.error?.code ? ` (${message.error.code})` : ''}
-          </p>
-        )}
+        {isError &&
+          (message.error?.code ||
+            !thoughtInfo?.content?.trim() ||
+            thoughtInfo.content.trim() !== (message.error?.message || '').trim()) && (
+            <p className="text-xs text-error-fg mt-2 break-words">
+              {message.error?.message || 'This message failed without a reason.'}
+              {message.error?.code ? ` (${message.error.code})` : ''}
+            </p>
+          )}
 
-        <div className="mt-2 flex items-center gap-3 text-2xs flex-wrap">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="inline-flex items-center gap-1 text-text-dim hover:text-text"
-          >
-            {copied ? (
-              <>
-                <span className="text-success" aria-hidden="true">
-                  ✓
-                </span>
-                <span role="status">Copied</span>
-              </>
-            ) : (
-              'Copy'
-            )}
-          </button>
-
-          {/* An errored message already has the Retry affordance, so Regenerate
-              is suppressed there rather than rendering two identical buttons. */}
-          {!isUser && !isError && (
+        {!(isStreaming && !message.text) && (
+          <div className="mt-2 flex items-center gap-3 text-2xs flex-wrap">
             <button
               type="button"
-              onClick={() => onRetry(message.id)}
-              className="text-text-dim hover:text-text"
+              onClick={handleCopy}
+              className="inline-flex items-center gap-1 text-text-dim hover:text-text"
             >
-              Regenerate
+              {copied ? (
+                <>
+                  <CheckIcon size={11} className="text-success-fg" aria-hidden="true" />
+                  <span role="status">Copied</span>
+                </>
+              ) : (
+                'Copy'
+              )}
             </button>
-          )}
 
-          {!isUser && onPinToMemory && (
-            <button
-              type="button"
-              onClick={() => onPinToMemory(message.id)}
-              disabled={message.isPinnedToMemory}
-              className={`inline-flex items-center gap-1 text-2xs transition-colors ${
-                message.isPinnedToMemory
-                  ? 'text-success cursor-default'
-                  : 'text-text-dim hover:text-text'
-              }`}
-              title={message.isPinnedToMemory ? 'Pinned to Memory Vault' : 'Save to Memory Vault'}
-            >
-              <span>📌</span>
-              <span>{message.isPinnedToMemory ? 'Pinned to Vault' : 'Save to Vault'}</span>
-            </button>
-          )}
-
-          {isError && (
-            <button
-              type="button"
-              onClick={() => onRetry(message.id)}
-              className="text-primary hover:underline"
-            >
-              Retry
-            </button>
-          )}
-
-          {isUser && !editing && (
-            <button type="button" onClick={startEdit} className="text-text-dim hover:text-text">
-              Edit
-            </button>
-          )}
-
-          {confirmingDelete ? (
-            <span className="inline-flex items-center gap-2">
+            {!isUser && !isError && (
               <button
                 type="button"
-                onClick={() => {
-                  onDelete(message.id);
-                  setConfirmingDelete(false);
-                }}
-                className="rounded-full bg-error text-error-fg px-2 py-0.5 font-medium hover:opacity-90"
-              >
-                Confirm delete
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmingDelete(false)}
+                onClick={() => onRetry(message.id)}
                 className="text-text-dim hover:text-text"
               >
-                Cancel
+                Regenerate
               </button>
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmingDelete(true)}
-              className="text-text-dim hover:text-error"
-            >
-              Delete
-            </button>
-          )}
-        </div>
+            )}
+
+            {!isUser && onPinToMemory && (
+              <button
+                type="button"
+                onClick={() => onPinToMemory(message.id)}
+                disabled={message.isPinnedToMemory}
+                className={`inline-flex items-center gap-1 text-2xs transition-colors ${
+                  message.isPinnedToMemory
+                    ? 'text-success-fg cursor-default'
+                    : 'text-text-dim hover:text-text'
+                }`}
+                title={message.isPinnedToMemory ? 'Saved to Memory Vault' : 'Save to Memory Vault'}
+              >
+                <DatabaseIcon size={11} aria-hidden="true" />
+                <span>{message.isPinnedToMemory ? 'Saved to Vault' : 'Save to Vault'}</span>
+              </button>
+            )}
+
+            {isError && (
+              <button
+                type="button"
+                onClick={() => onRetry(message.id)}
+                className="text-text hover:underline"
+              >
+                Retry
+              </button>
+            )}
+
+            {isUser && !editing && (
+              <button type="button" onClick={startEdit} className="text-text-dim hover:text-text">
+                Edit
+              </button>
+            )}
+
+            {confirmingDelete ? (
+              <span className="inline-flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDelete(message.id);
+                    setConfirmingDelete(false);
+                  }}
+                  className="rounded-md bg-error text-error-on-solid px-2 py-0.5 font-medium hover:opacity-90"
+                >
+                  Confirm delete
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(false)}
+                  className="text-text-dim hover:text-text"
+                >
+                  Cancel
+                </button>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                className="text-text-dim hover:text-error-fg"
+              >
+                Delete
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <GroundingDossierModal

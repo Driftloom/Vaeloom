@@ -94,8 +94,8 @@ const DEFAULT_MODELS: ModelOption[] = [
     status: 'ready',
     systemRole: 'system2',
     isPlatformManaged: true,
-    badge: '🟢 Platform Active (System 2)',
-    description: 'Enterprise generative synthesis with XML context fencing & citation grounding.',
+    badge: 'Platform ready',
+    description: 'Enterprise generative synthesis with context fencing and citation grounding.',
   },
   {
     id: 'typesafe-ai/jev',
@@ -106,8 +106,8 @@ const DEFAULT_MODELS: ModelOption[] = [
     status: 'ready',
     systemRole: 'system1',
     isPlatformManaged: true,
-    badge: '⚡ System 1 Highway (<50ms)',
-    description: 'Sub-50ms deterministic action routing & semantic similarity scoring.',
+    badge: 'Fast routing',
+    description: 'Sub-50ms deterministic action routing and semantic similarity scoring.',
   },
   {
     id: 'openai/gpt-oss-120b',
@@ -120,8 +120,8 @@ const DEFAULT_MODELS: ModelOption[] = [
     status: 'ready',
     systemRole: 'system2',
     isPlatformManaged: true,
-    badge: '🟢 Platform Active',
-    description: 'Ultra-low-latency LPU inference for high-speed agentic execution.',
+    badge: 'Platform ready',
+    description: 'Low-latency inference for responsive agent runs.',
   },
   {
     id: 'gemini-3.5-flash',
@@ -134,8 +134,8 @@ const DEFAULT_MODELS: ModelOption[] = [
     status: 'ready',
     systemRole: 'system2',
     isPlatformManaged: true,
-    badge: '🟢 Platform Active',
-    description: '1M token long-context processing for large document corpora.',
+    badge: 'Platform ready',
+    description: '1M token long-context processing for large document collections.',
   },
   {
     id: 'gpt-4o',
@@ -148,8 +148,8 @@ const DEFAULT_MODELS: ModelOption[] = [
     status: 'byok_required',
     systemRole: 'byok',
     isPlatformManaged: false,
-    badge: '🔑 BYOK Required',
-    description: 'Requires your OpenAI API Key. Configure in Workspace Settings > BYOK.',
+    badge: 'BYOK required',
+    description: 'Requires your OpenAI API key. Configure in Workspace Settings > BYOK.',
   },
   {
     id: 'claude-3-5-sonnet-20241022',
@@ -162,8 +162,8 @@ const DEFAULT_MODELS: ModelOption[] = [
     status: 'byok_required',
     systemRole: 'byok',
     isPlatformManaged: false,
-    badge: '🔑 BYOK Required',
-    description: 'Requires your Anthropic API Key. Configure in Workspace Settings > BYOK.',
+    badge: 'BYOK required',
+    description: 'Requires your Anthropic API key. Configure in Workspace Settings > BYOK.',
   },
 ];
 
@@ -715,10 +715,15 @@ export function useChatStore(workspaceId: string): ChatStore {
         messageId,
       );
       if (res.ok) {
-        patchMessage(threadId, messageId, {
-          isPinnedToMemory: true,
-          pinnedMemoryId: res.data.id,
-        });
+        // Update client pin state directly without re-enqueueing the whole message
+        // into the write-behind outbox (MessageCreate carries no pin fields, so a
+        // round-trip through flushPending would overwrite isPinnedToMemory).
+        patchThread(threadId, (t) => ({
+          ...t,
+          messages: t.messages.map((m) =>
+            m.id === messageId ? { ...m, isPinnedToMemory: true, pinnedMemoryId: res.data.id } : m,
+          ),
+        }));
         toast({
           tone: 'success',
           title: 'Pinned to Memory Vault',
@@ -726,15 +731,19 @@ export function useChatStore(workspaceId: string): ChatStore {
         });
         return true;
       } else {
+        const friendly =
+          res.status === 400 || res.status === 404
+            ? 'This reply has not finished syncing yet. Wait a moment and try again.'
+            : res.error;
         toast({
           tone: 'error',
-          title: 'Could not pin to memory',
-          detail: res.error,
+          title: 'Could not save to Memory Vault',
+          detail: friendly,
         });
         return false;
       }
     },
-    [patchMessage, serverIdFor, toast],
+    [patchThread, serverIdFor, toast],
   );
 
   const [isCompacting, setIsCompacting] = useState<boolean>(false);
@@ -960,11 +969,22 @@ export function useChatStore(workspaceId: string): ChatStore {
           continue;
         }
         commitPending((prev) => prev.filter((p) => p.body.client_id !== entry.body.client_id));
-        // Reconcile: the server's row is authoritative for ids and timestamps.
+        // Reconcile: the server's row is authoritative for ids and timestamps,
+        // while preserving client-only pin state set after the turn landed.
         patchThread(serverId, (t) => ({
           ...t,
           messages: t.messages.map((m) =>
-            m.id === res.data.clientId ? recordToMessage(res.data) : m,
+            m.id === res.data.clientId
+              ? {
+                  ...recordToMessage(res.data),
+                  ...(m.isPinnedToMemory
+                    ? {
+                        isPinnedToMemory: true,
+                        ...(m.pinnedMemoryId ? { pinnedMemoryId: m.pinnedMemoryId } : {}),
+                      }
+                    : {}),
+                }
+              : m,
           ),
         }));
       }

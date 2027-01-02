@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { SparklesIcon } from '@vaeloom/ui-kit';
 import type { LoadState } from './chat-api';
 import type { SlashCommand } from './types';
 
@@ -37,13 +38,13 @@ const ALL_STARTERS: PromptStarter[] = [
     agentTag: 'resume',
   },
   {
-    label: 'Query Memory & Vault',
-    prompt: 'What key insights, projects, and notes are in my Memory and Obsidian vault?',
+    label: 'Query Memory & Notes',
+    prompt: 'What key insights, projects, and notes are in my Memory and synced notes?',
     category: 'vault',
   },
   {
-    label: 'Summarise Uploaded Document',
-    prompt: 'Summarise the uploaded document into key entities, decisions, and action items.',
+    label: 'Summarize Uploaded Document',
+    prompt: 'Summarize the uploaded document into key entities, decisions, and action items.',
     category: 'docs',
   },
   {
@@ -83,33 +84,31 @@ export function ChatEmptyState({
   });
 
   return (
-    <div className="py-8 md:py-14 text-center max-w-2xl mx-auto px-4">
-      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-200 text-base font-bold text-text shadow-xs border border-border/60">
+    <div className="py-6 md:py-10 text-center max-w-2xl mx-auto px-4">
+      <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-action text-sm font-semibold text-action-fg shadow-card">
         V
       </div>
-      <h2 className="mt-4 font-display text-2xl font-semibold text-text tracking-tight">
-        How can we help?
-      </h2>
+      <h2 className="mt-4 text-2xl font-semibold text-text tracking-tight">How can we help?</h2>
       <p className="mt-1 text-sm text-text-muted">
-        Ask anything, or mention <span className="font-mono text-primary">@agent</span> and run{' '}
-        <span className="font-mono text-primary">/command</span>
+        Ask anything, or mention <span className="font-mono text-text">@agent</span> and run{' '}
+        <span className="font-mono text-text">/command</span>
       </p>
 
       {/* Deep-link banner when resume agent is selected */}
       {isResumeAgent && (
-        <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-action/40 bg-action/10 text-xs text-action font-medium">
-          <span>⚡</span>
-          <span>Resume & Career Focused — Grounded with verified CV templates</span>
+        <div className="mt-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-border bg-surface-100 text-xs text-text font-medium">
+          <SparklesIcon size={13} className="text-domain-career shrink-0" aria-hidden="true" />
+          <span>Resume &amp; career focused — grounded in your saved templates</span>
         </div>
       )}
 
       {/* Category Filter Pills (if not auto-pinned to resume agent) */}
       {!isResumeAgent && (
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-1.5">
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-1.5">
           {[
-            { id: 'all', label: 'All Prompts' },
+            { id: 'all', label: 'All prompts' },
             { id: 'career', label: 'Career & ATS' },
-            { id: 'vault', label: 'Obsidian Vault' },
+            { id: 'vault', label: 'Memory & Notes' },
             { id: 'docs', label: 'Documents' },
           ].map((cat) => (
             <button
@@ -119,7 +118,7 @@ export function ChatEmptyState({
               className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${
                 activeCategory === cat.id
                   ? 'bg-action text-action-fg'
-                  : 'bg-surface-100 text-text-muted hover:text-text hover:bg-surface-200 border border-border/50'
+                  : 'bg-surface-100 text-text-secondary hover:text-text hover:bg-surface-200 border border-border'
               }`}
             >
               {cat.label}
@@ -129,17 +128,15 @@ export function ChatEmptyState({
       )}
 
       {/* Dynamic Starters Grid */}
-      <div className="mt-6">
-        <p className="text-2xs uppercase tracking-widest text-text-dim mb-3 font-semibold">
-          Recommended Starters
-        </p>
-        <div className="flex flex-wrap justify-center gap-2.5">
+      <div className="mt-5">
+        <p className="text-xs font-medium text-text-muted mb-2.5">Recommended starters</p>
+        <div className="flex flex-wrap justify-center gap-2">
           {filteredStarters.map((p) => (
             <button
               key={p.label}
               type="button"
               onClick={() => onSend(p.prompt)}
-              className="rounded-full border border-border/60 bg-surface-50 px-4 py-2 text-xs font-medium text-text transition-all hover:bg-surface-hover hover:border-action/40 hover:shadow-xs active:bg-surface-200 motion-reduce:transition-none"
+              className="rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-medium text-text transition-colors hover:bg-surface-hover hover:border-border-strong active:bg-surface-200 motion-reduce:transition-none"
             >
               {p.label}
             </button>
@@ -148,10 +145,8 @@ export function ChatEmptyState({
       </div>
 
       {/* Slash Commands Grid */}
-      <div className="mt-8 pt-6 border-t border-border/40">
-        <p className="text-2xs uppercase tracking-widest text-text-dim mb-3 font-semibold">
-          Agent Commands
-        </p>
+      <div className="mt-6 pt-5 border-t border-border-subtle">
+        <p className="text-xs font-medium text-text-muted mb-2.5">Agent commands</p>
         {commandsState === 'loading' ? (
           <p role="status" className="text-xs text-text-dim">
             Loading commands…
@@ -168,7 +163,7 @@ export function ChatEmptyState({
           <div
             role="group"
             aria-label="Agent commands"
-            className="flex flex-wrap items-center justify-center gap-2"
+            className="flex flex-wrap items-center justify-center gap-1.5"
           >
             {visibleCommands.map((c) => {
               const desc = c.description || c.desc || '';
@@ -178,17 +173,15 @@ export function ChatEmptyState({
                   type="button"
                   onClick={() => onPickCommand(c.trigger, c.agent)}
                   title={desc.length > 0 ? desc : undefined}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface-50 px-3 py-1.5 text-xs text-text transition-colors hover:bg-surface-hover hover:border-border hover:text-text active:bg-surface-200 motion-reduce:transition-none"
+                  className="inline-flex max-w-[230px] items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-text transition-colors hover:bg-surface-hover hover:border-border-strong active:bg-surface-200 motion-reduce:transition-none"
                 >
                   <span
                     aria-hidden="true"
-                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${c.color ?? 'bg-action'}`}
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${c.color ?? 'bg-domain-chat'}`}
                   />
-                  <span className="font-mono text-text-muted hover:text-text">{c.trigger}</span>
+                  <span className="font-mono text-text shrink-0">{c.trigger}</span>
                   {desc && (
-                    <span className="hidden sm:inline text-text-dim text-[11px]">
-                      · {desc.slice(0, 24)}
-                    </span>
+                    <span className="hidden sm:inline truncate text-text-muted">{desc}</span>
                   )}
                 </button>
               );

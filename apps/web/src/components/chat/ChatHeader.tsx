@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { ChevronRightIcon, UsersIcon } from '@vaeloom/ui-kit';
 import type { ModelOption } from './types';
 import { ChatModelSelector } from './ChatModelSelector';
 import { ChatSessionInspectorPopover } from './ChatSessionInspectorPopover';
@@ -12,6 +13,8 @@ export interface ChatHeaderProps {
   connectionStatus: string | undefined;
   drawerOpen: boolean;
   onToggleDrawer: () => void;
+  railCollapsed?: boolean;
+  onExpandRail?: () => void;
   onNewChat: () => void;
   selectedModel?: string;
   onSelectModel?: (modelId: string) => void;
@@ -40,6 +43,8 @@ export function ChatHeader({
   connectionStatus,
   drawerOpen,
   onToggleDrawer,
+  railCollapsed = false,
+  onExpandRail,
   onNewChat,
   selectedModel,
   onSelectModel,
@@ -63,9 +68,9 @@ export function ChatHeader({
   const isAuto = agentName === 'auto';
 
   return (
-    <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border/40 px-3 md:px-5 bg-surface-50/30">
+    <div className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-1.5 sm:gap-3 border-b border-border/60 px-2.5 sm:px-5 bg-surface">
       {/* Identity & Navigation Zone */}
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2 overflow-hidden">
         <button
           type="button"
           onClick={onToggleDrawer}
@@ -73,7 +78,7 @@ export function ChatHeader({
           aria-expanded={drawerOpen}
           aria-controls="chat-thread-rail"
           data-chat-drawer-trigger=""
-          className="-ml-1 rounded-lg p-1.5 text-text transition-colors hover:bg-surface-hover motion-reduce:transition-none md:hidden"
+          className="-ml-1 rounded-lg p-1.5 text-text transition-colors hover:bg-surface-hover motion-reduce:transition-none md:hidden shrink-0"
         >
           <svg
             aria-hidden="true"
@@ -87,17 +92,29 @@ export function ChatHeader({
           </svg>
         </button>
 
-        <h1 className="text-sm font-semibold text-text">Chat</h1>
+        {railCollapsed && onExpandRail && (
+          <button
+            type="button"
+            onClick={onExpandRail}
+            aria-label="Expand conversations"
+            title="Show conversations"
+            className="hidden md:inline-flex items-center justify-center rounded-md p-1 text-text-muted hover:bg-surface-hover hover:text-text transition-colors shrink-0"
+          >
+            <ChevronRightIcon size={15} />
+          </button>
+        )}
 
-        <span className="hidden font-mono text-xs text-text-dim sm:inline">
+        <h1 className="text-sm font-semibold text-text shrink-0">Chat</h1>
+
+        <span className="hidden font-mono text-xs text-text-dim whitespace-nowrap shrink-0 2xl:inline">
           · {workspaceId.slice(0, 8)}
         </span>
 
-        {/* Resilient Agent Badge: guaranteed min-width to avoid collapsing to a dot */}
+        {/* Resilient Agent Badge: hidden on narrow 375px so controls never overflow */}
         <span
-          className={`inline-flex min-w-[4.25rem] max-w-[8rem] sm:max-w-[12rem] items-center gap-1.5 truncate rounded-full border px-2.5 py-0.5 text-xs font-medium transition-all ${
+          className={`hidden sm:inline-flex min-w-[4.25rem] max-w-[10rem] items-center gap-1.5 truncate rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors shrink-0 ${
             isAuto
-              ? 'border-border/60 bg-surface-100 text-text-dim'
+              ? 'border-border bg-surface-100 text-text-secondary'
               : 'border-action/60 bg-action/15 text-text'
           }`}
           title={`Active Agent: ${isAuto ? 'Auto' : agentName}`}
@@ -110,21 +127,25 @@ export function ChatHeader({
         </span>
 
         {selectedSquad.length > 1 && (
-          <span className="hidden md:inline-flex items-center gap-1 rounded-full border border-action/40 bg-action/10 px-2 py-0.5 text-xs text-action font-mono">
-            ⚡ Squad: {selectedSquad.length}
+          <span className="hidden md:inline-flex items-center gap-1 rounded-full border border-border bg-surface-200 px-2 py-0.5 text-xs text-text shrink-0">
+            <UsersIcon size={12} aria-hidden="true" />
+            <span>Squad: {selectedSquad.length}</span>
           </span>
         )}
 
         {connectionStatus !== undefined && (
-          <span className="hidden sm:inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/60 bg-surface-100 px-2.5 py-0.5 font-mono text-xs">
+          <span
+            className="hidden lg:inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-100 px-2 py-0.5 text-xs whitespace-nowrap"
+            title={`Realtime: ${connectionStatus}`}
+          >
             <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${statusDot}`} />
-            <span className="text-text-muted">{connectionStatus}</span>
+            <span className="sr-only 2xl:not-sr-only text-text-secondary">{connectionStatus}</span>
           </span>
         )}
       </div>
 
       {/* Action Zone: Model Selector, Session Inspector Popover, New Chat */}
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
         {selectedModel && onSelectModel && availableModels && (
           <ChatModelSelector
             selectedModel={selectedModel}
@@ -135,7 +156,7 @@ export function ChatHeader({
           />
         )}
 
-        <span className="hidden text-xs text-text-dim xl:inline">
+        <span className="hidden text-xs text-text-muted 2xl:inline whitespace-nowrap shrink-0">
           {agentCount === null ? 'Loading agents…' : `${agentCount} agents`}
         </span>
 
@@ -154,9 +175,10 @@ export function ChatHeader({
         <button
           type="button"
           onClick={onNewChat}
-          className="rounded-lg border border-border/70 bg-surface-100 px-3 py-1.5 text-xs font-medium text-text transition-colors hover:bg-surface-hover hover:border-border active:bg-surface-200 motion-reduce:transition-none"
+          className="rounded-lg border border-border-strong bg-surface-100 px-2 sm:px-3 py-1.5 text-xs font-medium text-text whitespace-nowrap shrink-0 transition-colors hover:bg-surface-hover active:bg-surface-200 motion-reduce:transition-none"
         >
-          New chat
+          <span className="sm:hidden">New</span>
+          <span className="hidden sm:inline">New chat</span>
         </button>
       </div>
     </div>

@@ -40,6 +40,7 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
   const paramPrompt = searchParams?.get('prompt');
   const paramAgent = searchParams?.get('agent');
   const paramSkill = searchParams?.get('skill');
+  const paramTab = searchParams?.get('tab');
   const [activeSkill, setActiveSkill] = useState<string | null>(null);
   const [pendingPrefill, setPendingPrefill] = useState<{
     prompt: string;
@@ -67,8 +68,15 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
   // Mobile drawer. Defaults closed: the old component defaulted it open, so a
   // phone loaded /chat behind an 82%-width thread list with no close button.
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (paramTab === 'squads' || paramTab === 'models' || paramTab === 'memory') {
+      store.setActiveTab(paramTab);
+    }
+  }, [paramTab]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Deep-link integration from Documents Hub / Detail page
   useEffect(() => {
@@ -237,6 +245,8 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
         activeId={store.activeId}
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
+        desktopCollapsed={railCollapsed}
+        onToggleDesktopCollapse={() => setRailCollapsed((v) => !v)}
         onSelect={store.selectThread}
         onNew={() => store.newThread({ agent: store.selectedAgent })}
         onRename={store.renameThread}
@@ -256,6 +266,8 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
           connectionStatus={connectionStatus}
           drawerOpen={drawerOpen}
           onToggleDrawer={() => setDrawerOpen((v) => !v)}
+          railCollapsed={railCollapsed}
+          onExpandRail={() => setRailCollapsed(false)}
           onNewChat={() => store.newThread({ agent: store.selectedAgent })}
           selectedModel={store.selectedModel}
           onSelectModel={store.setSelectedModel}
@@ -340,6 +352,7 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
               enabledSkills={enabledSkills}
               activeSkill={activeSkill}
               onActiveSkillChange={setActiveSkill}
+              showQuickPills={store.messages.length > 0}
             />
           </div>
         )}
