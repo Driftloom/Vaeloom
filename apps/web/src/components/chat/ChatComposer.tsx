@@ -16,7 +16,14 @@ import { ChatModelSelector } from './ChatModelSelector';
 import { ChatSessionInspectorPopover } from './ChatSessionInspectorPopover';
 import { ChatSquadPopover } from './ChatSquadPopover';
 import { ChatStylePopover } from './ChatStylePopover';
-import type { ChatSkill, MentionTarget, ModelOption, ReasoningEffort, SlashCommand } from './types';
+import type {
+  ChatSkill,
+  MentionTarget,
+  ModelOption,
+  ProviderConnectionInfo,
+  ReasoningEffort,
+  SlashCommand,
+} from './types';
 
 /** Auto-grow ceiling so the composer can never push the transcript off-screen. */
 const MAX_TEXTAREA_PX = 160;
@@ -44,8 +51,14 @@ export interface ChatComposerProps {
   defaultSquadOpen?: boolean;
   catalog?: CatalogAgent[];
   selectedModel?: string;
-  onSelectModel?: (modelId: string) => void;
+  selectedProvider?: string;
+  onSelectModel?: (modelId: string, provider?: string) => void;
   availableModels?: ModelOption[];
+  providers?: ProviderConnectionInfo[];
+  modelsLoading?: boolean;
+  modelsError?: string | null;
+  modelsFetchedAt?: string | null;
+  onRefreshModels?: () => void;
   defaultModelsOpen?: boolean;
   temperature?: number;
   onTemperatureChange?: (temp: number) => void;
@@ -126,8 +139,14 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
     defaultSquadOpen = false,
     catalog,
     selectedModel,
+    selectedProvider,
     onSelectModel,
     availableModels,
+    providers,
+    modelsLoading = false,
+    modelsError = null,
+    modelsFetchedAt = null,
+    onRefreshModels,
     defaultModelsOpen = false,
     temperature = 0.7,
     onTemperatureChange,
@@ -300,7 +319,9 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
   const length = value.length;
   const atLimit = maxLength > 0 && length >= maxLength;
   const nearLimit = maxLength > 0 && length >= maxLength * 0.9;
-  const canSend = (value.trim().length > 0 || attachment !== null) && !atLimit;
+  const noModelsReady =
+    availableModels !== undefined && !modelsLoading && availableModels.length === 0;
+  const canSend = !noModelsReady && (value.trim().length > 0 || attachment !== null) && !atLimit;
 
   const handleInput = (v: string): void => {
     onChange(v);
@@ -391,8 +412,11 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
   }, [mentionTargets, selectedAgent]);
 
   const activeModelOption = useMemo(
-    () => availableModels?.find((m) => m.id === selectedModel),
-    [availableModels, selectedModel],
+    () =>
+      availableModels?.find(
+        (m) => m.id === selectedModel && (!selectedProvider || m.provider === selectedProvider),
+      ) ?? availableModels?.find((m) => m.id === selectedModel),
+    [availableModels, selectedModel, selectedProvider],
   );
   const isAutoAgent = !selectedAgent || selectedAgent === 'auto';
 
@@ -615,7 +639,13 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
               }}
               rows={1}
               maxLength={maxLength}
-              placeholder={isAutoAgent ? 'Ask anything…' : `Message @${selectedAgent}`}
+              placeholder={
+                noModelsReady
+                  ? 'Connect an API key to start chatting'
+                  : isAutoAgent
+                    ? 'Ask anything…'
+                    : `Message @${selectedAgent}`
+              }
               className="max-h-[160px] min-h-[28px] w-full resize-none bg-transparent text-sm leading-relaxed text-text placeholder:text-text-dim focus:outline-hidden"
             />
           </div>
@@ -725,11 +755,17 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                 />
               )}
 
-              {selectedModel && onSelectModel && availableModels && (
+              {onSelectModel && availableModels && (
                 <ChatModelSelector
-                  selectedModel={selectedModel}
+                  selectedModel={selectedModel ?? ''}
+                  selectedProvider={selectedProvider}
                   onSelectModel={onSelectModel}
                   availableModels={availableModels}
+                  providers={providers}
+                  isLoading={modelsLoading}
+                  modelsError={modelsError}
+                  fetchedAt={modelsFetchedAt}
+                  onRefresh={onRefreshModels}
                   defaultOpen={defaultModelsOpen}
                   placement="up"
                   workspaceId={workspaceId}

@@ -122,6 +122,8 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     openai_api_key: str = ""
     anthropic_api_key: str = ""
+    openrouter_api_key: str = ""
+    mistral_api_key: str = ""
     ollama_base_url: str = "https://ollama.com"
     ollama_api_key: str = ""
     embedding_model: str = "gemini-embedding-2"

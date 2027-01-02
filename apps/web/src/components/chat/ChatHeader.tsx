@@ -43,7 +43,7 @@ export function ChatHeader({
           aria-expanded={drawerOpen}
           aria-controls="chat-thread-rail"
           data-chat-drawer-trigger=""
-          className="-ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text transition-colors hover:bg-surface-hover motion-reduce:transition-none lg:hidden"
+          className="-ml-1 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-text transition-colors hover:bg-surface-hover motion-reduce:transition-none sm:h-8 sm:w-8 lg:hidden"
         >
           <MenuIcon size={16} aria-hidden="true" />
         </button>
@@ -90,7 +90,7 @@ export function ChatHeader({
         <button
           type="button"
           onClick={onNewChat}
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong bg-surface-100 px-2.5 text-xs font-medium text-text transition-colors hover:bg-surface-hover active:bg-surface-200 motion-reduce:transition-none"
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong bg-surface-100 px-2.5 text-xs font-medium text-text transition-colors hover:bg-surface-hover active:bg-surface-200 motion-reduce:transition-none sm:h-8"
         >
           <PlusIcon size={14} aria-hidden="true" />
           <span className="sm:hidden">New</span>

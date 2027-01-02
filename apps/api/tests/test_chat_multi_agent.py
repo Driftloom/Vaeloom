@@ -13,35 +13,73 @@ class TestChatMultiAgent:
         token = res.json()["access_token"]
         return {"Authorization": f"Bearer {token}"}
 
-    async def test_get_model_catalog(self, client: AsyncClient):
+    async def test_get_model_catalog(self, client: AsyncClient, monkeypatch):
+        import httpx
+
+        from api.config import settings
+        from api.services import model_discovery_service as mds
+
         headers = await self._auth_header(client)
-        res = await client.get("/api/v1/agents/models", headers=headers)
+
+        # 1. With zero real reachable providers, the endpoint returns honest empty state
+        #    plus per-provider connection statuses — never fake/static fallback rows.
+        monkeypatch.setattr(settings, "openai_api_key", "")
+        monkeypatch.setattr(settings, "anthropic_api_key", "")
+        monkeypatch.setattr(settings, "gemini_api_key", "")
+        monkeypatch.setattr(settings, "groq_api_key", "")
+        monkeypatch.setattr(settings, "ollama_api_key", "")
+        monkeypatch.setattr(settings, "ollama_base_url", "https://ollama.com")
+        monkeypatch.setattr(settings, "llm_api_key", "")
+        mds.invalidate_model_discovery_cache()
+
+        res_empty = await client.get("/api/v1/agents/models", headers=headers)
+        assert res_empty.status_code == 200, res_empty.text
+        empty_data = res_empty.json()
+        assert empty_data["models"] == []
+        assert empty_data["connectedProviderCount"] == 0
+        assert empty_data["defaultModel"] is None
+        assert empty_data["default_model"] is None
+        assert empty_data["active_default"] is None
+        assert isinstance(empty_data["providers"], list)
+        assert all(p["status"] == "missing_key" for p in empty_data["providers"])
+
+        # 2. When a provider key is configured, /api/v1/agents/models discovers models live.
+        monkeypatch.setattr(settings, "openai_api_key", "sk-live-test-key")
+        mds.invalidate_model_discovery_cache()
+        mds._metadata_cache = None
+
+        class _MockClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def get(self, url: str, headers=None, params=None):
+                if url.startswith("https://api.openai.com/v1/models"):
+                    return httpx.Response(200, json={"data": [{"id": "gpt-4o"}, {"id": "o3-mini"}]})
+                return httpx.Response(503, json={})
+
+        monkeypatch.setattr(httpx, "AsyncClient", _MockClient)
+        res = await client.get("/api/v1/agents/models?refresh=true", headers=headers)
         assert res.status_code == 200, res.text
         data = res.json()
-        assert "models" in data
-        assert isinstance(data["models"], list)
-        assert len(data["models"]) >= 5
-        # The endpoint names the served default explicitly, and exactly one
-        # model in the matrix is flagged as the default. The two must agree.
-        assert data["active_default"] == "gemma4:31b"
+        assert len(data["models"]) == 2
+        assert data["connectedProviderCount"] == 1
         assert data["default_model"] == data["active_default"]
         assert data["defaultModel"] == data["active_default"]
         defaults = [m for m in data["models"] if m["isDefault"]]
         assert len(defaults) == 1
         assert defaults[0]["id"] == data["active_default"]
         for m in data["models"]:
-            for field in ("badge", "description"):
-                val = m.get(field) or ""
-                assert not any(ord(ch) > 0x2000 for ch in val), f"non-ASCII icon in {m['id']}.{field}: {val!r}"
-
+            val = m.get("description") or ""
+            assert not any(ord(ch) > 0x2000 for ch in val), f"non-ASCII icon in {m['id']}: {val!r}"
         first_model = data["models"][0]
-        assert "id" in first_model
-        assert "provider" in first_model
-        assert "tier" in first_model
-        assert "maxTokens" in first_model
-        assert "costPer1kInput" in first_model
-        assert "costPer1kOutput" in first_model
-        assert "status" in first_model
+        for key in ("id", "provider", "tier", "maxTokens", "costPer1kInput", "costPer1kOutput", "status"):
+            assert key in first_model
 
 
     async def test_multi_agent_chat_stream(self, client: AsyncClient):

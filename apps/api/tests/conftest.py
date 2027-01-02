@@ -531,6 +531,8 @@ async def mock_llm(monkeypatch, request):
         "openai_api_key",
         "anthropic_api_key",
         "gemini_api_key",
+        "openrouter_api_key",
+        "mistral_api_key",
     ):
         if hasattr(settings, _k):
             monkeypatch.setattr(settings, _k, "")
@@ -541,6 +543,8 @@ async def mock_llm(monkeypatch, request):
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "GEMINI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "MISTRAL_API_KEY",
     ):
         monkeypatch.setenv(_env, "")
 

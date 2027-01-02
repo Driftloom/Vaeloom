@@ -169,9 +169,21 @@ class ChatMessage(BaseModel):
     agentName: str | None = None
     agentNames: list[str] | None = None
     model: str | None = None
+    provider: str | None = None
     temperature: float | None = 0.7
     maxTokens: int | None = 4096
     reasoningEffort: str | None = None
+
+
+def _normalize_chat_provider(provider: str | None) -> str | None:
+    if not provider:
+        return None
+    from api.services.model_discovery_service import PROVIDER_LABELS
+
+    cleaned = provider.strip().lower()
+    if cleaned not in PROVIDER_LABELS:
+        raise HTTPException(status_code=400, detail=f"Unsupported provider '{provider}'")
+    return cleaned
 
 
 @router.get("/commands", response_model=dict[str, Any])
@@ -639,6 +651,7 @@ async def chat(
         first_token = residual.strip().split()[0].lower()
         pref_agent = SLASH_COMMAND_AGENT_MAP.get(first_token)
 
+    clean_provider = _normalize_chat_provider(dto.provider)
     req = UserRequest(
         request_id=str(uuid.uuid4()),
         message=full_message,
@@ -647,6 +660,7 @@ async def chat(
         user_id=str(_uid) if _uid else None,
         tenant_id=str(_tenant) if _tenant else None,
         model=dto.model,
+        provider=clean_provider,
         temperature=dto.temperature,
         agent_names=dto.agentNames,
         pinned_skill=pinned_skill,
@@ -706,6 +720,7 @@ async def chat_stream(
         first_token = residual.strip().split()[0].lower()
         preferred = SLASH_COMMAND_AGENT_MAP.get(first_token)
     full_message = f"{residual}\n\n{bg_context}" if bg_context else residual
+    clean_provider = _normalize_chat_provider(dto.provider)
 
     async def event_gen():
         try:
@@ -732,6 +747,7 @@ async def chat_stream(
                         tenant_id=str(_tenant) if _tenant else None,
                         forced_agents=dto.agentNames,
                         model=dto.model,
+                        provider=clean_provider,
                         temperature=dto.temperature,
                     ):
                         yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}), default=str)}\n\n"
@@ -761,6 +777,7 @@ async def chat_stream(
                             user_id=str(_uid) if _uid else None,
                             tenant_id=str(_tenant) if _tenant else None,
                             model=dto.model,
+                            provider=clean_provider,
                             temperature=dto.temperature,
                         ):
                             yield f"event: {sup_evt.get('event','data')}\ndata: {json.dumps(sup_evt.get('data', {}), default=str)}\n\n"
@@ -827,6 +844,7 @@ async def chat_stream(
                         user_id=str(_uid) if _uid else None,
                         workspace_id=str(dto.workspaceId) if dto.workspaceId else None,
                         db=db,
+                        provider_override=clean_provider,
                         reasoning_effort=dto.reasoningEffort,
                     )
                     conv_content = conv_resp.get("content", "").strip()
@@ -908,6 +926,7 @@ async def chat_stream(
                 correlation_id=req_id,
                 execution_plan=plan,
                 model=dto.model,
+                provider=clean_provider,
                 temperature=dto.temperature if dto.temperature is not None else 0.7,
                 pinned_skill=pinned_skill,
                 reasoning_effort=dto.reasoningEffort,
@@ -1007,23 +1026,49 @@ async def list_agents(
 @router.get("/models", response_model=dict)
 async def get_models(
     workspace_id: str | None = Query(default=None),
+    refresh: bool = Query(default=False),
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Return dynamic foundation model matrix from the single registry plus BYOK keys."""
+    """Discover live chat models from configured provider credentials (platform + BYOK)."""
     from ..config import settings
-    from ..services.model_router import build_model_catalog_payload
+    from ..services.model_discovery_service import discover_models_payload
 
     user_id = current_user.get("sub") or current_user.get("user_id") if current_user else None
 
     if workspace_id:
         await authorize_workspace(db, workspace_id, caller_id(current_user))
 
-    return await build_model_catalog_payload(
+    return await discover_models_payload(
         settings=settings,
         db=db,
         user_id=str(user_id) if user_id else None,
         workspace_id=str(workspace_id) if workspace_id else None,
+        refresh=refresh,
+    )
+
+
+@router.post("/models/refresh", response_model=dict)
+async def refresh_models(
+    workspace_id: str | None = Query(default=None),
+    current_user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Bypass cache and re-query every configured provider's live /models endpoint."""
+    from ..config import settings
+    from ..services.model_discovery_service import discover_models_payload
+
+    user_id = current_user.get("sub") or current_user.get("user_id") if current_user else None
+
+    if workspace_id:
+        await authorize_workspace(db, workspace_id, caller_id(current_user))
+
+    return await discover_models_payload(
+        settings=settings,
+        db=db,
+        user_id=str(user_id) if user_id else None,
+        workspace_id=str(workspace_id) if workspace_id else None,
+        refresh=True,
     )
 
 

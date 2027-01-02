@@ -445,6 +445,7 @@ class AgentRequest:
         temperature: float | None = 0.7,
         pinned_skill: str | None = None,
         reasoning_effort: str | None = None,
+        provider: str | None = None,
     ):
         self.agent = agent
         self.id = request_id
@@ -467,6 +468,7 @@ class AgentRequest:
         # the user did not pin a skill.
         self.pinned_skill = pinned_skill
         self.reasoning_effort = reasoning_effort
+        self.provider = provider
 
     def _derive_agent_name(self) -> str:
         name = type(self.agent).__name__
@@ -1280,6 +1282,8 @@ async def _try_react_loop(
     pinned_skill: str | None = None,
     temperature: float | None = None,
     reasoning_effort: str | None = None,
+    model: str | None = None,
+    provider: str | None = None,
 ) -> dict[str, Any] | None:
     """Attempt dynamic LLM-driven tool calling with AgentCard prompt and schema contracts.
 
@@ -1296,11 +1300,42 @@ async def _try_react_loop(
     has_llm = bool(
         settings.llm_api_key
         or getattr(settings, "ollama_api_key", None)
+        or getattr(settings, "openrouter_api_key", None)
+        or getattr(settings, "mistral_api_key", None)
+        or getattr(settings, "anthropic_api_key", None)
+        or getattr(settings, "gemini_api_key", None)
+        or getattr(settings, "openai_api_key", None)
+        or getattr(settings, "groq_api_key", None)
         or _os.environ.get("OLLAMA_API_KEY")
         or _os.environ.get("GROQ_API_KEY")
-        or getattr(settings, "groq_api_key", None)
         or _os.environ.get("OPENAI_API_KEY")
+        or _os.environ.get("OPENROUTER_API_KEY")
+        or _os.environ.get("MISTRAL_API_KEY")
+        or _os.environ.get("ANTHROPIC_API_KEY")
+        or _os.environ.get("GEMINI_API_KEY")
     )
+    if not has_llm and user_id and (provider or db is not None):
+        try:
+            from ..services.llm_service import llm_service as _chk_llm
+            _chk_prov = provider or (getattr(settings, "llm_provider", "") or "").strip().lower()
+            if db is not None:
+                _res_p, _res_k = await _chk_llm._resolve_api_key(
+                    _chk_prov, user_id=user_id, workspace_id=workspace_id, db=db
+                )
+                has_llm = bool(_res_k and (not provider or _res_p == provider))
+            else:
+                from ..database import scoped_session
+                async with scoped_session(
+                    workspace_id=str(workspace_id) if workspace_id else None,
+                    tenant_id=tenant_id,
+                    user_id=str(user_id),
+                ) as _tmp_db:
+                    _res_p, _res_k = await _chk_llm._resolve_api_key(
+                        _chk_prov, user_id=user_id, workspace_id=workspace_id, db=_tmp_db
+                    )
+                    has_llm = bool(_res_k and (not provider or _res_p == provider))
+        except Exception:
+            has_llm = False
     if not _REACT_AVAILABLE or not has_llm:
         return None
     # Only attempt ReAct for agents that could benefit from live tools
@@ -1350,8 +1385,8 @@ async def _try_react_loop(
     # still build honest terminal cards.
     prompt_manifest: dict[str, Any] = {"compiler": "prompt_compiler/v1", "compiled": False}
     try:
-        _rec.model_name = getattr(settings, "llm_model", "")
-        _rec.model_provider = getattr(settings, "llm_provider", "")
+        _rec.model_name = model or getattr(settings, "llm_model", "")
+        _rec.model_provider = provider or getattr(settings, "llm_provider", "")
     except Exception:
         pass
 
@@ -1732,6 +1767,7 @@ async def _try_react_loop(
             # was a no-op. `_rec.model_name` already falls back to
             # settings.llm_model (see _rec setup above).
             _req_model = _rec.model_name or getattr(settings, "llm_model", None)
+            _req_provider = provider or None
             _req_temp = temperature if temperature is not None else (getattr(settings, "llm_temperature", 0.7) or 0.7)
             _req_effort = reasoning_effort
             try:
@@ -1739,6 +1775,7 @@ async def _try_react_loop(
                     messages=messages, tools=tool_schemas,
                     model=_req_model,
                     temperature=_req_temp,
+                    provider_override=_req_provider,
                     user_id=user_id, workspace_id=workspace_id, db=db,
                     correlation_id=corr,
                     reasoning_effort=_req_effort,
@@ -1773,6 +1810,7 @@ async def _try_react_loop(
                             messages=messages, tools=tool_schemas,
                             model=_req_model,
                             temperature=_req_temp,
+                            provider_override=_req_provider,
                             user_id=user_id, workspace_id=workspace_id, db=db,
                             correlation_id=corr,
                             reasoning_effort=_req_effort,
@@ -2691,6 +2729,8 @@ async def _act_phase_inner(plan: dict[str, Any], request: AgentRequest, on_token
                 pinned_skill=getattr(request, "pinned_skill", None),
                 temperature=getattr(request, "temperature", None),
                 reasoning_effort=getattr(request, "reasoning_effort", None),
+                model=getattr(request, "model", None),
+                provider=getattr(request, "provider", None),
             )
             if react_result is not None:
                 logger.info(f"ACT: ReAct loop succeeded for {agent_name}")

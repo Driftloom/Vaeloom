@@ -15,6 +15,7 @@ from ..schemas.provider_key import (
     ProviderKeyUpdate,
     ValidateKeyResponse,
 )
+from ..services.model_discovery_service import invalidate_model_discovery_cache
 from ..services.provider_key_service import (
     normalize_custom_models,
     provider_key_service,
@@ -105,6 +106,7 @@ async def create_provider_key(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    invalidate_model_discovery_cache(provider)
     return ProviderKeyResponse.model_validate(row)
 
 
@@ -120,6 +122,7 @@ async def delete_provider_key(
     ok = await provider_key_service.delete(db, key_id, user_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Provider key not found")
+    invalidate_model_discovery_cache()
     return None
 
 
@@ -136,6 +139,7 @@ async def validate_provider_key(
     if not row:
         raise HTTPException(status_code=404, detail="Provider key not found")
     is_valid, msg, latency = await provider_key_service.validate(db, row)
+    invalidate_model_discovery_cache(row.provider)
     return ValidateKeyResponse(is_valid=is_valid, provider=row.provider, message=msg, latency_ms=latency)
 
 
@@ -187,4 +191,5 @@ async def update_provider_key(
     row.updated_at = datetime.now(UTC)
     await db.flush()
     await db.refresh(row)
+    invalidate_model_discovery_cache(row.provider)
     return ProviderKeyResponse.model_validate(row)

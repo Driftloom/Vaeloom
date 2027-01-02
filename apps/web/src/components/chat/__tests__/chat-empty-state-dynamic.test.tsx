@@ -31,4 +31,37 @@ describe('Minimal Chat Empty State', () => {
     );
     expect(screen.getByText('Commands unavailable')).toBeInTheDocument();
   });
+
+  it('shows Connect an AI provider CTA and provider errors when zero models are connected', () => {
+    const onRefreshModels = jest.fn();
+    render(
+      <ChatEmptyState
+        commandsState="ready"
+        onSend={jest.fn()}
+        workspaceId="ws-abc"
+        hasModels={false}
+        modelsLoading={false}
+        onRefreshModels={onRefreshModels}
+        providers={[
+          {
+            id: 'openai',
+            label: 'OpenAI',
+            status: 'error',
+            modelCount: 0,
+            error: 'OpenAI returned HTTP 401',
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByTestId('chat-no-models-empty-state')).toBeInTheDocument();
+    expect(screen.getByText('Connect an AI provider to start chatting')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Add API key/i })).toHaveAttribute(
+      'href',
+      '/workspace/ws-abc/settings?tab=byok',
+    );
+    expect(screen.getByText(/OpenAI returned HTTP 401/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Refresh models/i }));
+    expect(onRefreshModels).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1246,11 +1246,31 @@ export interface paths {
         };
         /**
          * Get Models
-         * @description Return dynamic foundation model matrix from the single registry plus BYOK keys.
+         * @description Discover live chat models from configured provider credentials (platform + BYOK).
          */
         get: operations["get_models_api_v1_agents_models_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/models/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Models
+         * @description Bypass cache and re-query every configured provider's live /models endpoint.
+         */
+        post: operations["refresh_models_api_v1_agents_models_refresh_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7799,6 +7819,8 @@ export interface components {
             agentNames?: string[] | null;
             /** Model */
             model?: string | null;
+            /** Provider */
+            provider?: string | null;
             /**
              * Temperature
              * @default 0.7
@@ -19415,6 +19437,84 @@ export interface operations {
         };
     };
     get_models_api_v1_agents_models_get: {
+        parameters: {
+            query?: {
+                workspace_id?: string | null;
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Unauthorized — missing or invalid Bearer JWT access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        type?: string;
+                        title?: string;
+                        status?: number;
+                        detail: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests — rate limit exceeded (sliding window). See docs/backend/Rate-Limiting.md. Retry after the seconds given in the `Retry-After` header. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Configured request quota for the window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests remaining in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp when the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.vaeloom.app/errors/rate-limited",
+                     *       "title": "Too Many Requests",
+                     *       "status": 429,
+                     *       "detail": "Rate limit exceeded"
+                     *     }
+                     */
+                    "application/problem+json": {
+                        type?: string;
+                        title?: string;
+                        status?: number;
+                        detail: string;
+                    };
+                };
+            };
+        };
+    };
+    refresh_models_api_v1_agents_models_refresh_post: {
         parameters: {
             query?: {
                 workspace_id?: string | null;

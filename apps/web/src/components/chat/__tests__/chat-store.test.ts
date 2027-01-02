@@ -2085,18 +2085,32 @@ describe('useChatStore', () => {
   });
 
   describe('chat preferences persistence', () => {
-    it('restores model, temperature, reasoningEffort, and squad across remount without overwriting storage with defaults', async () => {
+    it('restores model, temperature, reasoningEffort, and squad across remount when model exists in live list', async () => {
+      (agentApi.listModels as jest.Mock).mockResolvedValueOnce({
+        models: [{ id: 'gpt-oss-120b', name: 'GPT-OSS 120B', provider: 'groq', tier: 'fast' }],
+        total: 1,
+        defaultModel: 'gpt-oss-120b',
+      });
       const first = await renderStore();
       act(() => {
-        first.result.current.setSelectedModel('gpt-oss-120b');
+        first.result.current.setSelectedModel('gpt-oss-120b', 'groq');
         first.result.current.setTemperature(0.2);
         first.result.current.setReasoningEffort('high');
         first.result.current.setSelectedSquad(['ats', 'resume']);
       });
       first.unmount();
 
+      (agentApi.listModels as jest.Mock).mockResolvedValueOnce({
+        models: [
+          { id: 'other-model', name: 'Other Model', provider: 'openai', tier: 'balanced' },
+          { id: 'gpt-oss-120b', name: 'GPT-OSS 120B', provider: 'groq', tier: 'fast' },
+        ],
+        total: 2,
+        defaultModel: 'other-model',
+      });
       const second = await renderStore();
       expect(second.result.current.selectedModel).toBe('gpt-oss-120b');
+      expect(second.result.current.selectedProvider).toBe('groq');
       expect(second.result.current.temperature).toBe(0.2);
       expect(second.result.current.reasoningEffort).toBe('high');
       expect(second.result.current.selectedSquad).toEqual(['ats', 'resume']);
@@ -2106,10 +2120,25 @@ describe('useChatStore', () => {
       const stored = JSON.parse(localStorage.getItem(`vaeloom.chat.prefs.${WORKSPACE}`) ?? '{}');
       expect(stored).toEqual({
         model: 'gpt-oss-120b',
+        provider: 'groq',
         temperature: 0.2,
         reasoningEffort: 'high',
         squad: ['ats', 'resume'],
       });
+    });
+
+    it('clears selectedModel honestly with zero fake fallback models when API returns empty', async () => {
+      (agentApi.listModels as jest.Mock).mockResolvedValueOnce({
+        models: [],
+        providers: [{ id: 'openai', label: 'OpenAI', status: 'missing_key', modelCount: 0 }],
+        total: 0,
+        defaultModel: null,
+      });
+      const view = await renderStore();
+      expect(view.result.current.availableModels).toEqual([]);
+      expect(view.result.current.selectedModel).toBe('');
+      expect(view.result.current.providers).toHaveLength(1);
+      view.unmount();
     });
   });
 });

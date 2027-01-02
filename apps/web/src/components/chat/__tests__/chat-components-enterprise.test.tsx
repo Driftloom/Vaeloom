@@ -152,16 +152,11 @@ describe('Chat Enterprise UI Components', () => {
       expect(screen.getByTestId('model-option-claude-3-5-sonnet-20241022')).toBeInTheDocument();
       expect(screen.getByTestId('model-option-gemini-1.5-pro')).toBeInTheDocument();
 
-      // Click "Fast" tier tab
-      const fastTab = screen.getByRole('button', { name: /^fast$/i });
-      fireEvent.click(fastTab);
+      // Click "Reasoning" capability tab
+      const reasoningTab = screen.getByRole('button', { name: /^reasoning$/i });
+      fireEvent.click(reasoningTab);
 
-      expect(screen.getByTestId('model-option-gpt-4o-mini')).toBeInTheDocument();
-      expect(screen.queryByTestId('model-option-gpt-4o')).not.toBeInTheDocument();
-      expect(
-        screen.queryByTestId('model-option-claude-3-5-sonnet-20241022'),
-      ).not.toBeInTheDocument();
-
+      expect(screen.queryByTestId('model-option-gpt-4o-mini')).not.toBeInTheDocument();
       // Click "All" tab to reset filter
       fireEvent.click(screen.getByRole('button', { name: /^all$/i }));
       expect(screen.getByTestId('model-option-gpt-4o')).toBeInTheDocument();
@@ -177,7 +172,7 @@ describe('Chat Enterprise UI Components', () => {
       fireEvent.click(optionClaude);
 
       expect(onSelectModel).toHaveBeenCalledTimes(1);
-      expect(onSelectModel).toHaveBeenCalledWith('claude-3-5-sonnet-20241022');
+      expect(onSelectModel).toHaveBeenCalledWith('claude-3-5-sonnet-20241022', 'anthropic');
       expect(screen.queryByTestId('chat-model-selector-popover')).not.toBeInTheDocument();
     });
 
@@ -301,12 +296,56 @@ describe('Chat Enterprise UI Components', () => {
       const customOption = screen.getByTestId('model-option-astra-1');
       // Provider 'custom' should not duplicate the 'Custom' badge
       expect(customOption.textContent?.match(/Custom/g)?.length).toBe(1);
+      // Unknown pricing/context must never invent $0.00 or 128k
+      expect(customOption).not.toHaveTextContent('$0.00');
       const openrouterOption = screen.getByTestId('model-option-deepseek/deepseek-r1');
-      expect(openrouterOption).toHaveTextContent('openrouter');
       expect(openrouterOption).toHaveTextContent('Custom');
 
       const settingsLink = screen.getByRole('link', { name: /Manage API keys & custom models/i });
       expect(settingsLink).toHaveAttribute('href', '/workspace/ws-123/settings?tab=byok');
+    });
+
+    it('shows Add API key empty state, Refresh button, and provider errors when zero models are connected', () => {
+      const onRefresh = jest.fn();
+      render(
+        <ChatModelSelector
+          selectedModel=""
+          onSelectModel={jest.fn()}
+          availableModels={[]}
+          workspaceId="ws-999"
+          onRefresh={onRefresh}
+          defaultOpen
+          providers={[
+            {
+              id: 'openai',
+              label: 'OpenAI',
+              status: 'error',
+              modelCount: 0,
+              error: 'OpenAI returned HTTP 401',
+            },
+            {
+              id: 'openrouter',
+              label: 'OpenRouter',
+              status: 'missing_key',
+              modelCount: 0,
+            },
+          ]}
+        />,
+      );
+
+      expect(screen.getByTestId('chat-model-selector-trigger')).toHaveTextContent('Add key');
+      expect(screen.getByTestId('chat-model-selector-empty')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Add API key/i })).toHaveAttribute(
+        'href',
+        '/workspace/ws-999/settings?tab=byok',
+      );
+      expect(screen.getByText(/OpenAI returned HTTP 401/)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /Fix key/i })).toHaveAttribute(
+        'href',
+        '/workspace/ws-999/settings?tab=byok&provider=openai',
+      );
+      fireEvent.click(screen.getByTestId('chat-models-refresh-btn'));
+      expect(onRefresh).toHaveBeenCalledTimes(1);
     });
 
     it('closes on outside mousedown click', () => {
@@ -541,8 +580,8 @@ describe('Chat Enterprise UI Components', () => {
         />,
       );
 
-      // Should not throw or crash; displays custom-llm as active
-      expect(screen.getByText('custom-llm')).toBeInTheDocument();
+      // Should not throw or crash; honestly shows "Add key" when zero live models are connected
+      expect(screen.getByTestId('chat-model-selector-trigger')).toHaveTextContent('Add key');
     });
 
     it('ChatModelSelector safely renders models with missing optional metadata fields', () => {

@@ -116,14 +116,12 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       // Open selector popover
       fireEvent.click(trigger);
 
-      // Verify Platform Active section contains Gemma 4 and TypeSafe Jev
+      // Verify connected providers group models honestly without fake BYOK rows
       expect(screen.getByTestId('model-option-gemma4:31b')).toBeInTheDocument();
       expect(screen.getByText(/TypeSafe AI Jev/i)).toBeInTheDocument();
-
-      // Verify BYOK section is rendered and contains unprovisioned models
-      expect(screen.getByText(/Bring Your Own Key \(BYOK\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/OpenAI GPT-4o/i)).toBeInTheDocument();
-      expect(screen.getByText(/Claude 3.5 Sonnet/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Ollama/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/OpenAI/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/Anthropic/i).length).toBeGreaterThanOrEqual(1);
     });
 
     it('handles model selection and delegates temperature control to ChatStylePopover', () => {
@@ -146,7 +144,7 @@ describe('FDE Context Engineering & Foundation Model Matrix UI Suite', () => {
       // Click on Groq GPT-OSS
       const groqOption = screen.getByTestId('model-option-openai/gpt-oss-120b');
       fireEvent.click(groqOption);
-      expect(handleSelectModel).toHaveBeenCalledWith('openai/gpt-oss-120b');
+      expect(handleSelectModel).toHaveBeenCalledWith('openai/gpt-oss-120b', 'groq');
 
       // Open dedicated Style popover for temperature slider (tucked inside Advanced in User mode)
       fireEvent.click(screen.getByTestId('chat-style-popover-trigger'));
