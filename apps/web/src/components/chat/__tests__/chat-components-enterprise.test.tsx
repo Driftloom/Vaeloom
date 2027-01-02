@@ -201,15 +201,28 @@ describe('Chat Enterprise UI Components', () => {
   // 2. ChatStylePopover (temperature / response style)
   // =========================================================================
   describe('ChatStylePopover', () => {
-    it('opens upward dialog, applies style presets and slider changes, and restores focus on Escape', () => {
+    it('opens upward dialog, keeps temperature inside Advanced toggle, applies presets and effort, and restores focus on Escape', () => {
       const onTemperatureChange = jest.fn();
-      render(<ChatStylePopover temperature={0.7} onTemperatureChange={onTemperatureChange} />);
+      const onReasoningEffortChange = jest.fn();
+      render(
+        <ChatStylePopover
+          temperature={0.7}
+          onTemperatureChange={onTemperatureChange}
+          supportsReasoningEffort={true}
+          reasoningEffort="auto"
+          onReasoningEffortChange={onReasoningEffortChange}
+        />,
+      );
 
       const trigger = screen.getByTestId('chat-style-popover-trigger');
       expect(trigger).toHaveAttribute('aria-label', 'Response style: Balanced');
       fireEvent.click(trigger);
 
       expect(screen.getByTestId('chat-style-popover')).toBeInTheDocument();
+      // Temperature slider is tucked under Advanced in default User mode
+      expect(screen.queryByLabelText('Temperature slider')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('chat-style-advanced-toggle'));
+
       const slider = screen.getByLabelText('Temperature slider');
       fireEvent.change(slider, { target: { value: '0.45' } });
       expect(onTemperatureChange).toHaveBeenCalledWith(0.45);
@@ -220,9 +233,80 @@ describe('Chat Enterprise UI Components', () => {
       fireEvent.click(screen.getByRole('button', { name: /Creative/i }));
       expect(onTemperatureChange).toHaveBeenCalledWith(0.9);
 
+      // Effort selector renders when model supports reasoning effort
+      expect(screen.getByTestId('chat-effort-section')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'High' }));
+      expect(onReasoningEffortChange).toHaveBeenCalledWith('high');
+
       fireEvent.keyDown(window, { key: 'Escape' });
       expect(screen.queryByTestId('chat-style-popover')).not.toBeInTheDocument();
       expect(trigger).toHaveFocus();
+    });
+
+    it('hides effort selector when model does not support reasoning effort', () => {
+      render(
+        <ChatStylePopover
+          temperature={0.7}
+          onTemperatureChange={jest.fn()}
+          supportsReasoningEffort={false}
+          reasoningEffort="auto"
+          onReasoningEffortChange={jest.fn()}
+        />,
+      );
+      fireEvent.click(screen.getByTestId('chat-style-popover-trigger'));
+      expect(screen.queryByTestId('chat-effort-section')).not.toBeInTheDocument();
+    });
+
+    it('shows Reasoning badge, Custom badge, and BYOK settings link in ChatModelSelector', () => {
+      render(
+        <ChatModelSelector
+          selectedModel="o3-mini"
+          onSelectModel={jest.fn()}
+          workspaceId="ws-123"
+          defaultOpen
+          availableModels={[
+            {
+              id: 'o3-mini',
+              name: 'OpenAI o3-mini',
+              provider: 'openai',
+              tier: 'powerful',
+              maxTokens: 200000,
+              supportsReasoningEffort: true,
+              status: 'byok_required',
+            },
+            {
+              id: 'astra-1',
+              name: 'astra-1',
+              provider: 'custom',
+              tier: 'powerful',
+              maxTokens: 128000,
+              isCustom: true,
+              status: 'ready',
+            },
+            {
+              id: 'deepseek/deepseek-r1',
+              name: 'deepseek/deepseek-r1',
+              provider: 'openrouter',
+              tier: 'powerful',
+              maxTokens: 128000,
+              isCustom: true,
+              supportsReasoningEffort: true,
+              status: 'ready',
+            },
+          ]}
+        />,
+      );
+
+      expect(screen.getAllByText('Reasoning').length).toBe(2);
+      const customOption = screen.getByTestId('model-option-astra-1');
+      // Provider 'custom' should not duplicate the 'Custom' badge
+      expect(customOption.textContent?.match(/Custom/g)?.length).toBe(1);
+      const openrouterOption = screen.getByTestId('model-option-deepseek/deepseek-r1');
+      expect(openrouterOption).toHaveTextContent('openrouter');
+      expect(openrouterOption).toHaveTextContent('Custom');
+
+      const settingsLink = screen.getByRole('link', { name: /Manage API keys & custom models/i });
+      expect(settingsLink).toHaveAttribute('href', '/workspace/ws-123/settings?tab=byok');
     });
 
     it('closes on outside mousedown click', () => {

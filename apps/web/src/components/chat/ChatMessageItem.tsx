@@ -15,6 +15,7 @@ import {
   XIcon,
   ZapIcon,
 } from '@vaeloom/ui-kit';
+import { useAppMode } from '@/hooks/useAppMode';
 import { ChatMarkdown } from './ChatMarkdown';
 import { ParallelAgentStreamCard } from './ParallelAgentStreamCard';
 import { GroundingDossierModal } from './GroundingDossierModal';
@@ -234,14 +235,18 @@ function PhaseRow({ phase }: { phase: PhaseEvent }) {
 
 function PlanBlock({ plan }: { plan: ExecutionPlan }) {
   const { planId, goalSummary, subtasks, sequential } = plan;
+  const executionOrderLabel =
+    subtasks.length <= 1 || sequential === undefined
+      ? ''
+      : sequential
+        ? ' · sequential'
+        : ' · parallel';
   return (
     <details className="mt-3 rounded-lg border border-border bg-surface-100 p-3 text-xs">
       <summary className="flex cursor-pointer select-none items-center justify-between gap-2 text-text-muted hover:text-text">
         <span className="font-medium text-text">
           Execution Plan ({subtasks.length} subtask{subtasks.length === 1 ? '' : 's'}
-          {/* `sequential` is optional. Absent means the backend did not say, so
-              the label stays silent rather than asserting "parallel". */}
-          {sequential === undefined ? '' : sequential ? ' · sequential' : ' · parallel'})
+          {executionOrderLabel})
         </span>
       </summary>
       <div className="mt-2 space-y-1.5 border-l border-border-subtle pl-2.5 text-xs">
@@ -275,6 +280,8 @@ function ChatMessageItemComponent({
   onSend,
   onPinToMemory,
 }: ChatMessageItemProps): JSX.Element {
+  const { mode } = useAppMode();
+  const isDevMode = mode === 'developer';
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.text);
@@ -335,6 +342,8 @@ function ChatMessageItemComponent({
     message.text.includes('[Background Context from Workspace Memories') ||
     Boolean(message.metadata?.['grounded_in_memory']) ||
     (groundedContext?.hasMemories ?? false);
+  const hasPhases = Boolean(!isUser && message.phases && message.phases.length > 0);
+  const hasPlan = Boolean(!isUser && message.plan && message.plan.subtasks.length > 0);
   const hasTelemetryDetails = Boolean(
     confidence !== undefined ||
     message.highway ||
@@ -343,7 +352,8 @@ function ChatMessageItemComponent({
     message.model ||
     (message.squad && message.squad.length > 0) ||
     message.tokenUsage ||
-    message.latencyMs !== undefined,
+    message.latencyMs !== undefined ||
+    (!isDevMode && (hasPhases || hasPlan)),
   );
 
   return (
@@ -536,6 +546,24 @@ function ChatMessageItemComponent({
                     {message.latencyMs}ms
                   </span>
                 )}
+                {!isDevMode && hasPhases && message.phases && (
+                  <details className="w-full rounded-lg border border-border-subtle bg-surface p-2.5 text-xs">
+                    <summary className="cursor-pointer select-none text-text-muted hover:text-text">
+                      Reasoning trace ({message.phases.length} step
+                      {message.phases.length === 1 ? '' : 's'})
+                    </summary>
+                    <ol className="mt-2 space-y-1.5 border-l border-border-subtle pl-2.5">
+                      {message.phases.map((p, i) => (
+                        <PhaseRow key={`${p.kind}-${p.at}-${i}`} phase={p} />
+                      ))}
+                    </ol>
+                  </details>
+                )}
+                {!isDevMode && hasPlan && message.plan && (
+                  <div className="w-full">
+                    <PlanBlock plan={message.plan} />
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -655,7 +683,7 @@ function ChatMessageItemComponent({
           </div>
         )}
 
-        {!isUser && message.phases && message.phases.length > 0 && (
+        {isDevMode && !isUser && message.phases && message.phases.length > 0 && (
           <details className="mt-3 rounded-lg border border-border bg-surface-100 p-3 text-xs">
             <summary className="cursor-pointer select-none text-text-muted hover:text-text">
               Reasoning trace ({message.phases.length} step
@@ -706,7 +734,7 @@ function ChatMessageItemComponent({
           </div>
         )}
 
-        {!isUser && message.plan && message.plan.subtasks.length > 0 && (
+        {isDevMode && !isUser && message.plan && message.plan.subtasks.length > 0 && (
           <PlanBlock plan={message.plan} />
         )}
 
@@ -817,7 +845,7 @@ function ChatMessageItemComponent({
                 <button
                   type="button"
                   onClick={() => onSend(q)}
-                  className="rounded-lg border border-border bg-surface-50 px-3 py-1.5 text-left text-xs text-text hover:bg-surface-hover hover:border-border-strong transition-colors"
+                  className="rounded-lg border border-border bg-surface-100 px-3 py-1.5 text-left text-xs text-text hover:bg-surface-hover hover:border-border-strong transition-colors"
                 >
                   {q}
                 </button>
@@ -866,7 +894,7 @@ function ChatMessageItemComponent({
             <button
               type="button"
               onClick={handleCopy}
-              className="inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 py-0.5 text-text-dim transition-colors hover:bg-surface-hover hover:text-text"
+              className="inline-flex min-h-[36px] sm:min-h-[28px] items-center gap-1 rounded px-1.5 py-0.5 text-text-dim transition-colors hover:bg-surface-hover hover:text-text"
             >
               {copied ? (
                 <>
@@ -882,7 +910,7 @@ function ChatMessageItemComponent({
               <button
                 type="button"
                 onClick={() => onRetry(message.id)}
-                className="inline-flex min-h-[28px] items-center rounded px-1.5 py-0.5 text-text-dim transition-colors hover:bg-surface-hover hover:text-text"
+                className="inline-flex min-h-[36px] sm:min-h-[28px] items-center rounded px-1.5 py-0.5 text-text-dim transition-colors hover:bg-surface-hover hover:text-text"
               >
                 Regenerate
               </button>
@@ -893,7 +921,7 @@ function ChatMessageItemComponent({
                 type="button"
                 onClick={() => onPinToMemory(message.id)}
                 disabled={message.isPinnedToMemory}
-                className={`inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors ${
+                className={`inline-flex min-h-[36px] sm:min-h-[28px] items-center gap-1 rounded px-1.5 py-0.5 text-xs transition-colors ${
                   message.isPinnedToMemory
                     ? 'cursor-default text-success-fg'
                     : 'text-text-dim hover:bg-surface-hover hover:text-text'
@@ -909,7 +937,7 @@ function ChatMessageItemComponent({
               <button
                 type="button"
                 onClick={() => onRetry(message.id)}
-                className="inline-flex min-h-[28px] items-center rounded px-1.5 py-0.5 text-text hover:underline"
+                className="inline-flex min-h-[36px] sm:min-h-[28px] items-center rounded px-1.5 py-0.5 text-text hover:underline"
               >
                 Retry
               </button>
@@ -919,7 +947,7 @@ function ChatMessageItemComponent({
               <button
                 type="button"
                 onClick={startEdit}
-                className="inline-flex min-h-[28px] items-center rounded px-1.5 py-0.5 text-text-dim transition-colors hover:bg-surface-hover hover:text-text"
+                className="inline-flex min-h-[36px] sm:min-h-[28px] items-center rounded px-1.5 py-0.5 text-text-dim transition-colors hover:bg-surface-hover hover:text-text"
               >
                 Edit
               </button>
@@ -933,14 +961,14 @@ function ChatMessageItemComponent({
                     onDelete(message.id);
                     setConfirmingDelete(false);
                   }}
-                  className="min-h-[28px] rounded-md bg-error px-2 py-0.5 font-medium text-error-on-solid hover:opacity-90"
+                  className="min-h-[36px] sm:min-h-[28px] rounded-md bg-error px-2 py-0.5 font-medium text-error-on-solid hover:opacity-90"
                 >
                   Confirm delete
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmingDelete(false)}
-                  className="min-h-[28px] rounded px-1.5 py-0.5 text-text-dim hover:bg-surface-hover hover:text-text"
+                  className="min-h-[36px] sm:min-h-[28px] rounded px-1.5 py-0.5 text-text-dim hover:bg-surface-hover hover:text-text"
                 >
                   Cancel
                 </button>
@@ -949,7 +977,7 @@ function ChatMessageItemComponent({
               <button
                 type="button"
                 onClick={() => setConfirmingDelete(true)}
-                className="inline-flex min-h-[28px] items-center rounded px-1.5 py-0.5 text-text-dim transition-colors hover:bg-surface-hover hover:text-error-fg"
+                className="inline-flex min-h-[36px] sm:min-h-[28px] items-center rounded px-1.5 py-0.5 text-text-dim transition-colors hover:bg-surface-hover hover:text-error-fg"
               >
                 Delete
               </button>

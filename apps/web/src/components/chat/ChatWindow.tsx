@@ -318,6 +318,9 @@ export function ChatWindow({ workspaceId }: { workspaceId: string }) {
           defaultModelsOpen={paramModels === 'open'}
           temperature={store.temperature}
           onTemperatureChange={store.setTemperature}
+          reasoningEffort={store.reasoningEffort}
+          onReasoningEffortChange={store.setReasoningEffort}
+          workspaceId={workspaceId}
           durableMode={store.durableMode}
           onDurableModeChange={store.setDurableMode}
           durableUnavailable={store.durableUnavailable}

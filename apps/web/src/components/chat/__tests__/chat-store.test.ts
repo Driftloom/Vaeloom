@@ -2085,11 +2085,12 @@ describe('useChatStore', () => {
   });
 
   describe('chat preferences persistence', () => {
-    it('restores model, temperature, and squad across remount without overwriting storage with defaults', async () => {
+    it('restores model, temperature, reasoningEffort, and squad across remount without overwriting storage with defaults', async () => {
       const first = await renderStore();
       act(() => {
         first.result.current.setSelectedModel('gpt-oss-120b');
         first.result.current.setTemperature(0.2);
+        first.result.current.setReasoningEffort('high');
         first.result.current.setSelectedSquad(['ats', 'resume']);
       });
       first.unmount();
@@ -2097,6 +2098,7 @@ describe('useChatStore', () => {
       const second = await renderStore();
       expect(second.result.current.selectedModel).toBe('gpt-oss-120b');
       expect(second.result.current.temperature).toBe(0.2);
+      expect(second.result.current.reasoningEffort).toBe('high');
       expect(second.result.current.selectedSquad).toEqual(['ats', 'resume']);
       second.unmount();
 
@@ -2105,6 +2107,7 @@ describe('useChatStore', () => {
       expect(stored).toEqual({
         model: 'gpt-oss-120b',
         temperature: 0.2,
+        reasoningEffort: 'high',
         squad: ['ats', 'resume'],
       });
     });

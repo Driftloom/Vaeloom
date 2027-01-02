@@ -3486,8 +3486,8 @@ paths:
       tags:
       - agents
       summary: Get Models
-      description: Return authentic live foundation model matrix reporting platform-managed
-        vs BYOK availability.
+      description: Return dynamic foundation model matrix from the single registry
+        plus BYOK keys.
       operationId: get_models_api_v1_agents_models_get
       parameters:
       - name: workspace_id
@@ -24267,6 +24267,11 @@ components:
           - type: 'null'
           title: Maxtokens
           default: 4096
+        reasoningEffort:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reasoningeffort
       type: object
       required:
       - workspaceId
@@ -26358,6 +26363,18 @@ components:
             format: date-time
           - type: 'null'
           title: Last Validated At
+        base_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Url
+        custom_models:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Custom Models
         fallback_provider:
           anyOf:
           - type: string
@@ -30168,6 +30185,22 @@ components:
           - type: 'null'
           title: Workspace Id
           description: If null => user-global key; if set => workspace-scoped override
+        base_url:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Base Url
+          description: Optional OpenAI-compatible API base URL (required for provider='custom')
+        custom_models:
+          anyOf:
+          - items:
+              type: string
+            type: array
+            maxItems: 50
+          - type: 'null'
+          title: Custom Models
+          description: Optional list of user-configured model IDs exposed in Chat
       type: object
       required:
       - provider
@@ -30228,6 +30261,18 @@ components:
           - type: string
           - type: 'null'
           title: Validation Error
+        base_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Base Url
+        custom_models:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Custom Models
         workspace_id:
           anyOf:
           - type: string
@@ -30271,6 +30316,20 @@ components:
           - type: boolean
           - type: 'null'
           title: Is Active
+        base_url:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+          title: Base Url
+        custom_models:
+          anyOf:
+          - items:
+              type: string
+            type: array
+            maxItems: 50
+          - type: 'null'
+          title: Custom Models
       type: object
       title: ProviderKeyUpdate
     PublicProfileResponse:

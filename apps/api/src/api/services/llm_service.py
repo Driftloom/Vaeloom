@@ -38,7 +38,49 @@ class _PooledClientContext:
         return False
 
 from ..config import settings
-from .model_router import MODEL_CATALOG, model_router
+from .model_router import MODEL_CATALOG, model_router, resolve_reasoning_effort
+
+
+def _is_openai_reasoning_model(model: str) -> bool:
+    m = (model or "").strip().lower().split("/", 1)[-1]
+    return m.startswith(("o1", "o3", "o4-mini", "gpt-5"))
+
+
+def _resolve_openai_compat_endpoint(
+    provider: str,
+    api_key: str | None,
+    base_url: str | None = None,
+) -> tuple[str, str, str]:
+    """Single endpoint/name/key resolver shared by all OpenAI-compatible paths."""
+    key = api_key or ""
+    if provider == "groq":
+        return "https://api.groq.com/openai/v1/chat/completions", "Groq", key
+    if provider in ("google", "gemini"):
+        return "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "Gemini", key
+    if provider == "openrouter":
+        return "https://openrouter.ai/api/v1/chat/completions", "OpenRouter", key
+    if provider == "mistral":
+        return "https://api.mistral.ai/v1/chat/completions", "Mistral", key
+    if provider == "ollama":
+        resolved_base = base_url or getattr(settings, "ollama_base_url", "https://ollama.com") or "https://ollama.com"
+        ollama_key = getattr(settings, "ollama_api_key", "") or os.environ.get("OLLAMA_API_KEY", "")
+        if ollama_key and (not key or key == "ollama"):
+            key = ollama_key
+        if not key:
+            key = "ollama"
+        return f"{resolved_base.rstrip('/')}/v1/chat/completions", "Ollama", key
+    if provider == "custom":
+        from .provider_key_service import validate_provider_base_url
+
+        clean = validate_provider_base_url(base_url, provider="custom")
+        if not clean:
+            raise LLMProviderError("Custom provider requires a valid base_url in Settings > API Keys")
+        endpoint = clean if clean.endswith("/chat/completions") else f"{clean}/chat/completions"
+        return endpoint, "Custom", key
+    return "https://api.openai.com/v1/chat/completions", "OpenAI", key
+
+
+_OPENAI_COMPAT_PROVIDERS = frozenset({"openai", "groq", "google", "gemini", "ollama", "openrouter", "mistral", "custom"})
 
 
 def _infer_provider_from_model(model: str | None) -> str:
@@ -590,6 +632,35 @@ class LLMService:
     async def _anthropic_embedding(self, text: str) -> list[float]:
         raise LLMProviderError("Anthropic does not support standalone embeddings; use OpenAI for embeddings")
 
+    async def _resolve_model_byok_route(
+        self,
+        model: str | None,
+        *,
+        user_id: str | None = None,
+        workspace_id: str | None = None,
+        db=None,
+    ) -> tuple[str | None, str | None, str | None]:
+        """Match a user/workspace custom model ID to its BYOK (provider, key, base_url)."""
+        if not model or db is None or not user_id:
+            return None, None, None
+        try:
+            from .provider_key_service import provider_key_service
+
+            rows = await provider_key_service.list_for_user(db, user_id, workspace_id)
+            ws_str = str(workspace_id) if workspace_id else None
+            # Prefer workspace-scoped keys over user-global keys.
+            ordered = sorted(
+                (r for r in rows if r.is_active),
+                key=lambda r: 0 if (r.workspace_id is not None and str(r.workspace_id) == ws_str) else 1,
+            )
+            for row in ordered:
+                if model in (row.custom_models or []):
+                    await provider_key_service.mark_used(db, row)
+                    return row.provider.lower(), provider_key_service.decrypt(row), row.base_url
+        except Exception:
+            pass
+        return None, None, None
+
     @retry(
         stop=(stop_after_attempt(3) | stop_after_delay(_RETRY_SPAN_S)),
         wait=wait_exponential(multiplier=0.5, min=0.5, max=10),
@@ -605,11 +676,31 @@ class LLMService:
         inferred_provider: str,
         effective_key: str | None,
         json_mode: bool = False,
+        base_url: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
-        if inferred_provider in ("openai", "groq", "google", "gemini", "ollama"):
-            return await self._openai_completion(messages, effective_model, temperature, max_tokens, api_key=effective_key, provider=inferred_provider, json_mode=json_mode)
+        if inferred_provider in _OPENAI_COMPAT_PROVIDERS:
+            return await self._openai_completion(
+                messages,
+                effective_model,
+                temperature,
+                max_tokens,
+                api_key=effective_key,
+                provider=inferred_provider,
+                json_mode=json_mode,
+                base_url=base_url,
+                reasoning_effort=reasoning_effort,
+            )
         else:
-            return await self._anthropic_completion(messages, effective_model, temperature, max_tokens, api_key=effective_key, json_mode=json_mode)
+            return await self._anthropic_completion(
+                messages,
+                effective_model,
+                temperature,
+                max_tokens,
+                api_key=effective_key,
+                json_mode=json_mode,
+                reasoning_effort=reasoning_effort,
+            )
 
     async def generate_completion(
         self,
@@ -628,6 +719,7 @@ class LLMService:
         json_mode: bool = False,
         correlation_id: str | None = None,
         fallback_time_budget_s: float = 90.0,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
         """Generate a completion. json_mode=True requests provider-native JSON
         enforcement (Phase B §11): OpenAI/Groq get response_format json_object;
@@ -736,9 +828,17 @@ class LLMService:
                 if (time.monotonic() - start) > fallback_time_budget_s:
                     raise LLMProviderError(
                         f"Fallback time budget exhausted ({fallback_time_budget_s}s) after {hop} hops")
-            _prov, effective_key = await self._resolve_api_key(
-                candidate_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
+            custom_prov, custom_key, custom_base_url = await self._resolve_model_byok_route(
+                candidate_model, user_id=user_id, workspace_id=workspace_id, db=db
             )
+            if custom_prov and custom_key and not provider_override and not api_key_override:
+                candidate_provider = custom_prov
+                _prov, effective_key = custom_prov, custom_key
+            else:
+                custom_base_url = None
+                _prov, effective_key = await self._resolve_api_key(
+                    candidate_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
+                )
             if _prov != candidate_provider or not effective_key:
                 import logging as _lg
                 _lg.getLogger(__name__).warning(
@@ -746,6 +846,7 @@ class LLMService:
                     f"reason=missing_api_key requested_provider={candidate_provider} resolved_provider={_prov}")
                 continue
             _hop_start = time.monotonic()
+            _effort = resolve_reasoning_effort(reasoning_effort, task_type=task_type, model_id=candidate_model)
             try:
                 result = await self._generate_completion_with_retry(
                     messages=messages,
@@ -755,6 +856,8 @@ class LLMService:
                     inferred_provider=candidate_provider,
                     effective_key=effective_key,
                     json_mode=json_mode,
+                    base_url=custom_base_url,
+                    reasoning_effort=_effort,
                 )
                 effective_model = candidate_model
                 try:
@@ -894,32 +997,27 @@ class LLMService:
     _raw_generate_completion = generate_completion
 
     async def _openai_completion(
-        self, messages: list[dict[str, Any]], model: str, temperature: float, max_tokens: int, api_key: str | None = None, provider: str = "openai", json_mode: bool = False
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        api_key: str | None = None,
+        provider: str = "openai",
+        json_mode: bool = False,
+        base_url: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
-        key = api_key or self.api_key
-        if provider == "groq":
-            url = "https://api.groq.com/openai/v1/chat/completions"
-            pname = "Groq"
-        elif provider in ("google", "gemini"):
-            url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-            pname = "Gemini"
-        elif provider == "ollama":
-            base_url = getattr(settings, "ollama_base_url", "https://ollama.com") or "https://ollama.com"
-            url = f"{base_url.rstrip('/')}/v1/chat/completions"
-            pname = "Ollama"
-            ollama_key = getattr(settings, "ollama_api_key", "") or os.environ.get("OLLAMA_API_KEY", "")
-            if ollama_key and (not key or key == "ollama"):
-                key = ollama_key
-        else:
-            url = "https://api.openai.com/v1/chat/completions"
-            pname = "OpenAI"
+        url, pname, key = _resolve_openai_compat_endpoint(provider, api_key or self.api_key, base_url=base_url)
 
         if not key and provider != "ollama":
             raise LLMProviderError(f"Missing {pname} API key — configure in Settings > API Keys (BYOK)")
-        if provider == "ollama" and not key:
-            key = getattr(settings, "ollama_api_key", "") or os.environ.get("OLLAMA_API_KEY", "") or "ollama"
         _check_failure_injection(provider)
-        body: dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+        body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens}
+        if not (provider == "openai" and _is_openai_reasoning_model(model)):
+            body["temperature"] = temperature
+        if reasoning_effort:
+            body["reasoning_effort"] = reasoning_effort
         if json_mode:
             # Provider-native structured enforcement (Phase B §11).
             body["response_format"] = {"type": "json_object"}
@@ -960,7 +1058,14 @@ class LLMService:
         }
 
     async def _anthropic_completion(
-        self, messages: list[dict[str, Any]], model: str, temperature: float, max_tokens: int, api_key: str | None = None, json_mode: bool = False
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        api_key: str | None = None,
+        json_mode: bool = False,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
         system, anthropic_messages = _convert_to_anthropic_messages(messages)
         if json_mode:
@@ -974,6 +1079,13 @@ class LLMService:
             "temperature": temperature,
             "messages": anthropic_messages,
         }
+        if reasoning_effort in ("low", "medium", "high"):
+            budget_map = {"low": 2048, "medium": 4096, "high": 8192}
+            budget = budget_map[reasoning_effort]
+            if max_tokens > budget:
+                body["thinking"] = {"type": "enabled", "budget_tokens": budget}
+                # Anthropic requires temperature=1 (or omitted) when extended thinking is enabled.
+                body.pop("temperature", None)
         # P1b: cache stable system prompt (ephemeral ttl) — 75% input savings on repeated ReAct rounds
         if system:
             body["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
@@ -1035,6 +1147,7 @@ class LLMService:
         correlation_id: str | None = None,
         fallback_time_budget_s: float = 90.0,
         max_tokens: int = 4096,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
         """Tool-calling completion with capability-aware fallback (Phase B §12).
 
@@ -1109,9 +1222,17 @@ class LLMService:
                 if (time.monotonic() - _tool_start) > fallback_time_budget_s:
                     raise LLMProviderError(
                         f"Tool fallback time budget exhausted ({fallback_time_budget_s}s) after {hop} hops")
-            _prov, effective_key = await self._resolve_api_key(
-                candidate_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
+            custom_prov, custom_key, custom_base_url = await self._resolve_model_byok_route(
+                candidate_model, user_id=user_id, workspace_id=workspace_id, db=db
             )
+            if custom_prov and custom_key and not provider_override and not api_key_override:
+                candidate_provider = custom_prov
+                _prov, effective_key = custom_prov, custom_key
+            else:
+                custom_base_url = None
+                _prov, effective_key = await self._resolve_api_key(
+                    candidate_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
+                )
             if _prov != candidate_provider or not effective_key:
                 import logging as _lg
                 _lg.getLogger(__name__).warning(
@@ -1119,9 +1240,24 @@ class LLMService:
                     f"reason=missing_api_key requested_provider={candidate_provider} resolved_provider={_prov}")
                 continue
             _hop_start = time.monotonic()
+            _effort = resolve_reasoning_effort(reasoning_effort, task_type="general", model_id=candidate_model)
             try:
-                if candidate_provider in ("openai", "groq", "google", "gemini"):
-                    result = await self._openai_tool_completion(messages, tools, candidate_model, temperature, api_key=effective_key, provider=candidate_provider)
+                if candidate_provider in _OPENAI_COMPAT_PROVIDERS:
+                    tool_kwargs: dict[str, Any] = {
+                        "api_key": effective_key,
+                        "provider": candidate_provider,
+                    }
+                    if custom_base_url is not None:
+                        tool_kwargs["base_url"] = custom_base_url
+                    if _effort is not None:
+                        tool_kwargs["reasoning_effort"] = _effort
+                    result = await self._openai_tool_completion(
+                        messages,
+                        tools,
+                        candidate_model,
+                        temperature,
+                        **tool_kwargs,
+                    )
                 else:
                     result = await self._anthropic_tool_completion(messages, tools, candidate_model, temperature, api_key=effective_key)
                 try:
@@ -1207,30 +1343,34 @@ class LLMService:
         return cleaned
 
     async def _openai_tool_completion(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], model: str, temperature: float, api_key: str | None = None, provider: str = "openai"
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        model: str,
+        temperature: float,
+        api_key: str | None = None,
+        provider: str = "openai",
+        base_url: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> dict[str, Any]:
-        key = api_key or self.api_key
-        if provider == "groq":
-            url = "https://api.groq.com/openai/v1/chat/completions"
-            pname = "Groq"
-        elif provider in ("google", "gemini"):
-            url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-            pname = "Gemini"
-        else:
-            url = "https://api.openai.com/v1/chat/completions"
-            pname = "OpenAI"
+        url, pname, key = _resolve_openai_compat_endpoint(provider, api_key or self.api_key, base_url=base_url)
 
         if not key:
             raise LLMProviderError(f"Missing {pname} API key — configure BYOK")
         _check_failure_injection(provider)
         norm_messages = self._normalize_openai_messages(messages)
+        body: dict[str, Any] = {"model": model, "messages": norm_messages, "tools": tools}
+        if not (provider == "openai" and _is_openai_reasoning_model(model)):
+            body["temperature"] = temperature
+        if reasoning_effort:
+            body["reasoning_effort"] = reasoning_effort
         resp = None
         for attempt in range(2):
             async with httpx.AsyncClient(timeout=120.0) as client:
                 resp = await client.post(
                     url,
                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                    json={"model": model, "messages": norm_messages, "tools": tools, "temperature": temperature},
+                    json=body,
                 )
             if resp.status_code == 429 and attempt == 0:
                 delay = _parse_retry_delay(resp)
@@ -1330,6 +1470,7 @@ class LLMService:
         workspace_id: str | None = None,
         db=None,
         correlation_id: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         """Streaming variant of generate_completion_with_tools (true SSE token streaming).
 
@@ -1351,10 +1492,18 @@ class LLMService:
         """
         effective_model = model or self.model
         inferred_provider = provider_override or _infer_provider_from_model(effective_model)
-        _prov, effective_key = await self._resolve_api_key(
-            inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db,
-            explicit_key=api_key_override
+        custom_prov, custom_key, custom_base_url = await self._resolve_model_byok_route(
+            effective_model, user_id=user_id, workspace_id=workspace_id, db=db
         )
+        if custom_prov and custom_key and not provider_override and not api_key_override:
+            inferred_provider = custom_prov
+            _prov, effective_key = custom_prov, custom_key
+        else:
+            custom_base_url = None
+            _prov, effective_key = await self._resolve_api_key(
+                inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db,
+                explicit_key=api_key_override
+            )
         if not effective_key:
             # No key — fall back to the buffered path (mocked in tests, raises clearly in prod)
             result = await self.generate_completion_with_tools(
@@ -1368,6 +1517,7 @@ class LLMService:
                 workspace_id=workspace_id,
                 db=db,
                 correlation_id=correlation_id,
+                reasoning_effort=reasoning_effort,
             )
             content = result.get("content", "")
             if isinstance(content, list):  # Anthropic block style
@@ -1382,28 +1532,37 @@ class LLMService:
             yield {"type": "done", "finish_reason": result.get("finish_reason") or ("tool_calls" if tool_calls else "end_turn")}
             return
 
-        if inferred_provider in ("openai", "groq", "google", "gemini"):
-            async for evt in self._openai_tool_completion_stream(messages, tools, effective_model, temperature, api_key=effective_key, provider=inferred_provider):
+        _effort = resolve_reasoning_effort(reasoning_effort, task_type="general", model_id=effective_model)
+        if inferred_provider in _OPENAI_COMPAT_PROVIDERS:
+            async for evt in self._openai_tool_completion_stream(
+                messages,
+                tools,
+                effective_model,
+                temperature,
+                api_key=effective_key,
+                provider=inferred_provider,
+                base_url=custom_base_url,
+                reasoning_effort=_effort,
+            ):
                 yield evt
         else:
             async for evt in self._anthropic_tool_completion_stream(messages, tools, effective_model, temperature, api_key=effective_key):
                 yield evt
 
     async def _openai_tool_completion_stream(
-        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]], model: str, temperature: float, api_key: str | None = None, provider: str = "openai"
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        model: str,
+        temperature: float,
+        api_key: str | None = None,
+        provider: str = "openai",
+        base_url: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         import json as _json
 
-        key = api_key or self.api_key
-        if provider == "groq":
-            url = "https://api.groq.com/openai/v1/chat/completions"
-            pname = "Groq"
-        elif provider in ("google", "gemini"):
-            url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-            pname = "Gemini"
-        else:
-            url = "https://api.openai.com/v1/chat/completions"
-            pname = "OpenAI"
+        url, pname, key = _resolve_openai_compat_endpoint(provider, api_key or self.api_key, base_url=base_url)
 
         if not key:
             raise LLMProviderError(f"Missing {pname} API key — configure BYOK")
@@ -1412,11 +1571,16 @@ class LLMService:
         fragments: dict[int, dict[str, Any]] = {}
         finish_reason: str | None = None
         norm_messages = self._normalize_openai_messages(messages)
+        body: dict[str, Any] = {"model": model, "messages": norm_messages, "tools": tools, "stream": True}
+        if not (provider == "openai" and _is_openai_reasoning_model(model)):
+            body["temperature"] = temperature
+        if reasoning_effort:
+            body["reasoning_effort"] = reasoning_effort
         async with httpx.AsyncClient(timeout=120.0) as client:
             async with client.stream(
                 "POST", url,
                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                json={"model": model, "messages": norm_messages, "tools": tools, "temperature": temperature, "stream": True},
+                json=body,
             ) as resp:
                 if resp.status_code != 200:
                     body = (await resp.aread())[:300]
@@ -1541,41 +1705,57 @@ class LLMService:
         db=None,
         api_key_override: str | None = None,
         provider_override: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         effective_model = model or self.model
         inferred_provider = provider_override or _infer_provider_from_model(effective_model)
-        _prov, effective_key = await self._resolve_api_key(
-            inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
+        custom_prov, custom_key, custom_base_url = await self._resolve_model_byok_route(
+            effective_model, user_id=user_id, workspace_id=workspace_id, db=db
         )
-        if inferred_provider in ("openai", "groq", "google", "gemini", "ollama"):
-            async for chunk in self._openai_completion_stream(messages, effective_model, temperature, max_tokens, api_key=effective_key, provider=inferred_provider):
+        if custom_prov and custom_key and not provider_override and not api_key_override:
+            inferred_provider = custom_prov
+            _prov, effective_key = custom_prov, custom_key
+        else:
+            custom_base_url = None
+            _prov, effective_key = await self._resolve_api_key(
+                inferred_provider, user_id=user_id, workspace_id=workspace_id, db=db, explicit_key=api_key_override
+            )
+        _effort = resolve_reasoning_effort(reasoning_effort, task_type="general", model_id=effective_model)
+        if inferred_provider in _OPENAI_COMPAT_PROVIDERS:
+            async for chunk in self._openai_completion_stream(
+                messages,
+                effective_model,
+                temperature,
+                max_tokens,
+                api_key=effective_key,
+                provider=inferred_provider,
+                base_url=custom_base_url,
+                reasoning_effort=_effort,
+            ):
                 yield chunk
         else:
-            async for chunk in self._anthropic_completion_stream(messages, effective_model, temperature, max_tokens, api_key=effective_key):
+            async for chunk in self._anthropic_completion_stream(
+                messages,
+                effective_model,
+                temperature,
+                max_tokens,
+                api_key=effective_key,
+                reasoning_effort=_effort,
+            ):
                 yield chunk
 
     async def _openai_completion_stream(
-        self, messages: list[dict[str, Any]], model: str, temperature: float, max_tokens: int, api_key: str | None = None, provider: str = "openai"
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        api_key: str | None = None,
+        provider: str = "openai",
+        base_url: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
-        key = api_key or self.api_key
-        if provider == "groq":
-            url = "https://api.groq.com/openai/v1/chat/completions"
-            pname = "Groq"
-        elif provider in ("google", "gemini"):
-            url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-            pname = "Gemini"
-        elif provider == "ollama":
-            base_url = getattr(settings, "ollama_base_url", "https://ollama.com") or "https://ollama.com"
-            url = f"{base_url.rstrip('/')}/v1/chat/completions"
-            pname = "Ollama"
-            ollama_key = getattr(settings, "ollama_api_key", "") or os.environ.get("OLLAMA_API_KEY", "")
-            if ollama_key and (not key or key == "ollama"):
-                key = ollama_key
-            if not key:
-                key = "ollama"
-        else:
-            url = "https://api.openai.com/v1/chat/completions"
-            pname = "OpenAI"
+        url, pname, key = _resolve_openai_compat_endpoint(provider, api_key or self.api_key, base_url=base_url)
 
         if not key:
             raise LLMProviderError(f"Missing {pname} API key — configure BYOK")
@@ -1583,11 +1763,14 @@ class LLMService:
         req_json: dict[str, Any] = {
             "model": model,
             "messages": messages,
-            "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": True,
         }
-        if provider in ("openai", "groq"):
+        if not (provider == "openai" and _is_openai_reasoning_model(model)):
+            req_json["temperature"] = temperature
+        if reasoning_effort:
+            req_json["reasoning_effort"] = reasoning_effort
+        if provider in ("openai", "groq", "openrouter"):
             req_json["stream_options"] = {"include_usage": True}
 
         async with httpx.AsyncClient(timeout=120.0) as client:
@@ -1618,7 +1801,13 @@ class LLMService:
                             yield {"type": "done", "finish_reason": choice["finish_reason"]}
 
     async def _anthropic_completion_stream(
-        self, messages: list[dict[str, Any]], model: str, temperature: float, max_tokens: int, api_key: str | None = None
+        self,
+        messages: list[dict[str, Any]],
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        api_key: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         system = None
         anthropic_messages = []
@@ -1635,6 +1824,12 @@ class LLMService:
             "stream": True,
             "messages": anthropic_messages,
         }
+        if reasoning_effort in ("low", "medium", "high"):
+            budget_map = {"low": 2048, "medium": 4096, "high": 8192}
+            budget = budget_map[reasoning_effort]
+            if max_tokens > budget:
+                body["thinking"] = {"type": "enabled", "budget_tokens": budget}
+                body.pop("temperature", None)
         if system:
             body["system"] = system
 

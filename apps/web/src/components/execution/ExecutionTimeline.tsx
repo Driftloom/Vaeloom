@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckIcon, XIcon } from '@vaeloom/ui-kit';
 import { ApiError, temporalApi, type TemporalWorkflowStatus } from '@/lib/api-client';
 
 /**
@@ -80,18 +81,21 @@ const STEP_STATE_NAME: Record<StepState, string> = {
   error: 'failed here',
 };
 
-const STEP_STATE_GLYPH: Record<StepState, string> = {
-  done: '&#10003;',
-  active: '&#9679;',
-  pending: '&#9675;',
-  error: '&#10007;',
-};
+function StepStateIcon({ state }: { state: StepState }) {
+  if (state === 'done') return <CheckIcon size={12} aria-hidden="true" />;
+  if (state === 'error') return <XIcon size={12} aria-hidden="true" />;
+  if (state === 'active') {
+    return <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />;
+  }
+  return <span className="h-1.5 w-1.5 rounded-full border border-current" aria-hidden="true" />;
+}
 
 const STEP_STATE_CLASS: Record<StepState, string> = {
-  done: 'border-border bg-success/10 text-success',
-  active: 'border-border bg-info/10 text-info font-medium animate-pulse motion-reduce:animate-none',
+  done: 'border-border bg-success/10 text-success-fg',
+  active:
+    'border-border bg-info/10 text-info-fg font-medium animate-pulse motion-reduce:animate-none',
   pending: 'border-border-subtle bg-surface-200 text-text-dim',
-  error: 'border-error/30 bg-error/10 text-error font-medium',
+  error: 'border-error/30 bg-error/10 text-error-fg font-medium',
 };
 
 /** Workflow state arrives as `unknown`; only non-empty strings are safe to surface. */
@@ -279,7 +283,7 @@ export function ExecutionTimeline({
               disabled={cancelling}
               aria-busy={cancelling ? 'true' : undefined}
               aria-label={cancelling ? 'Cancelling execution' : 'Cancel execution'}
-              className="rounded-lg border border-border bg-surface px-2 py-1 text-xs font-medium text-error transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
+              className="rounded-lg border border-border bg-surface px-2 py-1 text-xs font-medium text-error-fg transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
             >
               {cancelling ? 'Cancelling…' : 'Cancel'}
             </button>
@@ -309,7 +313,7 @@ export function ExecutionTimeline({
               // (`running_agents`) while the page showed "Running agents".
               aria-label={`${text} — ${STEP_STATE_NAME[state]}`}
             >
-              <span aria-hidden="true">{STEP_STATE_GLYPH[state]}</span>
+              <StepStateIcon state={state} />
               {text}
             </li>
           );
@@ -320,19 +324,19 @@ export function ExecutionTimeline({
       <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
         <div>
           <span className="text-text-muted">Agent: </span>
-          <span className="font-mono text-text">{resolvedAgent}</span>
+          <span className="font-medium text-text">{resolvedAgent}</span>
         </div>
         <div>
           <span className="text-text-muted">Tool: </span>
-          <span className="font-mono text-text">{resolvedTool ?? '—'}</span>
+          <span className="font-medium text-text">{resolvedTool ?? '—'}</span>
         </div>
         <div>
           <span className="text-text-muted">RAG: </span>
-          <span className="font-mono text-text">{resolvedRagStatus ?? '—'}</span>
+          <span className="font-medium text-text">{resolvedRagStatus ?? '—'}</span>
         </div>
         <div>
           <span className="text-text-muted">Stage: </span>
-          <span className="font-mono text-text">{STAGE_LABEL[stage]}</span>
+          <span className="font-medium text-text">{STAGE_LABEL[stage]}</span>
         </div>
         {dag && dag.length > 0 ? (
           <div className="col-span-2">
@@ -344,12 +348,12 @@ export function ExecutionTimeline({
         ) : null}
       </div>
 
-      {error ? <p className="mt-2 text-xs text-error">Error: {error.slice(0, 200)}</p> : null}
+      {error ? <p className="mt-2 text-xs text-error-fg">Error: {error.slice(0, 200)}</p> : null}
       {isTerminal && workflowError ? (
-        <p className="mt-2 text-xs text-error">Workflow error: {workflowError.slice(0, 300)}</p>
+        <p className="mt-2 text-xs text-error-fg">Workflow error: {workflowError.slice(0, 300)}</p>
       ) : null}
       {stage === 'waiting_approval' ? (
-        <p className="mt-2 text-xs text-warning">
+        <p className="mt-2 text-xs text-warning-fg">
           Waiting for approval — check the Approvals inbox to continue.
         </p>
       ) : null}

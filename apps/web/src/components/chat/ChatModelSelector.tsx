@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -19,6 +20,7 @@ export interface ChatModelSelectorProps {
   isLoading?: boolean;
   defaultOpen?: boolean;
   placement?: 'up' | 'down';
+  workspaceId?: string;
 }
 
 const TIER_LABELS: Record<ModelTier, string> = {
@@ -55,6 +57,7 @@ export function ChatModelSelector({
   isLoading = false,
   defaultOpen = false,
   placement = 'up',
+  workspaceId,
 }: ChatModelSelectorProps): React.JSX.Element {
   const [isOpen, setIsOpen] = useState(defaultOpen);
   const [filterTier, setFilterTier] = useState<ModelTier | 'all'>('all');
@@ -134,8 +137,18 @@ export function ChatModelSelector({
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs font-medium text-text">{model.name}</span>
             <span className="inline-block rounded border border-border bg-surface-200 px-1.5 py-0.5 text-xs text-text-secondary">
-              {model.provider}
+              {model.provider === 'custom' ? 'Custom' : model.provider}
             </span>
+            {model.isCustom && model.provider !== 'custom' && (
+              <span className="rounded border border-border bg-surface-200 px-1.5 py-0.5 text-xs text-text-secondary">
+                Custom
+              </span>
+            )}
+            {model.supportsReasoningEffort && (
+              <span className="rounded border border-info/25 bg-info/10 px-1.5 py-0.5 text-xs text-info-fg">
+                Reasoning
+              </span>
+            )}
             {isByok ? (
               <span className="inline-flex items-center gap-1 rounded border border-warning/30 bg-warning/10 px-1.5 py-0.5 text-xs text-warning-fg">
                 <KeyIcon size={11} aria-hidden="true" />
@@ -176,7 +189,7 @@ export function ChatModelSelector({
         ref={triggerRef}
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
+        className={`inline-flex h-10 min-w-10 sm:h-8 sm:min-w-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
           isOpen
             ? 'border-border-strong bg-surface-200 text-text'
             : 'border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-text'
@@ -262,6 +275,21 @@ export function ChatModelSelector({
               </div>
             )}
           </div>
+
+          {workspaceId && (
+            <div className="mt-2.5 border-t border-border-subtle pt-2">
+              <Link
+                href={`/workspace/${workspaceId}/settings?tab=byok`}
+                onClick={() => setIsOpen(false)}
+                className="inline-flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs text-text-secondary transition-colors hover:bg-surface-hover hover:text-text"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <KeyIcon size={12} aria-hidden="true" />
+                  Manage API keys &amp; custom models
+                </span>
+              </Link>
+            </div>
+          )}
         </div>
       )}
     </div>

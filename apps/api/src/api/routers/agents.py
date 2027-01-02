@@ -171,6 +171,7 @@ class ChatMessage(BaseModel):
     model: str | None = None
     temperature: float | None = 0.7
     maxTokens: int | None = 4096
+    reasoningEffort: str | None = None
 
 
 @router.get("/commands", response_model=dict[str, Any])
@@ -649,6 +650,7 @@ async def chat(
         temperature=dto.temperature,
         agent_names=dto.agentNames,
         pinned_skill=pinned_skill,
+        reasoning_effort=dto.reasoningEffort,
     )
     result = await handle(req)
     return result
@@ -792,7 +794,9 @@ async def chat_stream(
             yield f"event: intent\ndata: {json.dumps({'agent': agent_name, 'confidence': confidence, 'request_id': req_id})}\n\n"
             if plan:
                 plan_data = plan.model_dump() if hasattr(plan, "model_dump") else (plan.dict() if hasattr(plan, "dict") else {"plan_id": getattr(plan, "plan_id", "plan_default")})
-                yield f"event: plan\ndata: {json.dumps(plan_data, default=str)}\n\n"
+                _subtasks = plan_data.get("subtasks") if isinstance(plan_data, dict) else None
+                if not (agent_name == "conversation" and isinstance(_subtasks, list) and len(_subtasks) <= 1):
+                    yield f"event: plan\ndata: {json.dumps(plan_data, default=str)}\n\n"
 
             # ── MVP scope lock ──────────────────────────────────
             if settings.mvp_scope_enforced and not getattr(settings, "enterprise_routes_enabled", False) and agent_name not in __import__('api.orchestrator.router', fromlist=['MVP_CANONICAL_AGENTS']).MVP_CANONICAL_AGENTS:
@@ -820,6 +824,10 @@ async def chat_stream(
                         model=dto.model,
                         temperature=dto.temperature if dto.temperature is not None else 0.7,
                         max_tokens=512,
+                        user_id=str(_uid) if _uid else None,
+                        workspace_id=str(dto.workspaceId) if dto.workspaceId else None,
+                        db=db,
+                        reasoning_effort=dto.reasoningEffort,
                     )
                     conv_content = conv_resp.get("content", "").strip()
                     if conv_content:
@@ -902,6 +910,7 @@ async def chat_stream(
                 model=dto.model,
                 temperature=dto.temperature if dto.temperature is not None else 0.7,
                 pinned_skill=pinned_skill,
+                reasoning_effort=dto.reasoningEffort,
             )
 
             final_summary = ""
@@ -1001,145 +1010,21 @@ async def get_models(
     current_user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Return authentic live foundation model matrix reporting platform-managed vs BYOK availability."""
+    """Return dynamic foundation model matrix from the single registry plus BYOK keys."""
     from ..config import settings
+    from ..services.model_router import build_model_catalog_payload
+
     user_id = current_user.get("sub") or current_user.get("user_id") if current_user else None
 
     if workspace_id:
         await authorize_workspace(db, workspace_id, caller_id(current_user))
 
-    has_user_openai = False
-    has_user_anthropic = False
-    if user_id:
-        try:
-            from ..services.provider_key_service import provider_key_service
-            res_oa = await provider_key_service.resolve_effective(db, str(user_id), "openai", workspace_id=str(workspace_id) if workspace_id else None)
-            if res_oa and res_oa.get("key"):
-                has_user_openai = True
-        except Exception:
-            pass
-        try:
-            from ..services.provider_key_service import provider_key_service
-            res_ant = await provider_key_service.resolve_effective(db, str(user_id), "anthropic", workspace_id=str(workspace_id) if workspace_id else None)
-            if res_ant and res_ant.get("key"):
-                has_user_anthropic = True
-        except Exception:
-            pass
-
-    has_system_openai = bool(getattr(settings, "openai_api_key", None))
-    has_system_anthropic = bool(getattr(settings, "anthropic_api_key", None))
-    has_groq = bool(getattr(settings, "groq_api_key", None) or (getattr(settings, "llm_provider", None) == "groq" and getattr(settings, "llm_api_key", None)))
-    has_gemini = bool(getattr(settings, "gemini_api_key", None))
-    has_ollama = bool(getattr(settings, "ollama_api_key", None) or getattr(settings, "ollama_base_url", None))
-    has_jev = bool(getattr(settings, "jev_api_key", None))
-
-    models = [
-        {
-            "id": "gemma4:31b",
-            "name": "Ollama Cloud Gemma 4 31B",
-            "provider": "ollama",
-            "tier": "balanced",
-            "maxTokens": 32768,
-            "costPer1kInput": 0.0,
-            "costPer1kOutput": 0.0,
-            "status": "ready" if has_ollama else "degraded",
-            "systemRole": "system2",
-            "isPlatformManaged": True,
-            "isDefault": True,
-            "badge": "Platform ready",
-            "description": "Balanced general synthesis grounded in your workspace documents and notes.",
-        },
-        {
-            "id": "typesafe-ai/jev",
-            "name": "TypeSafe AI Jev",
-            "provider": "typesafe",
-            "tier": "fast",
-            "maxTokens": 8192,
-            "costPer1kInput": 0.0,
-            "costPer1kOutput": 0.0,
-            "status": "ready" if has_jev else "degraded",
-            "systemRole": "system1",
-            "isPlatformManaged": True,
-            "isDefault": False,
-            "badge": "Fast routing",
-            "description": "Low-latency routing and semantic matching.",
-        },
-        {
-            "id": "openai/gpt-oss-120b",
-            "name": "Groq GPT-OSS 120B",
-            "provider": "groq",
-            "tier": "fast",
-            "maxTokens": 131072,
-            "costPer1kInput": 0.00015,
-            "costPer1kOutput": 0.0006,
-            "status": "ready" if has_groq else "degraded",
-            "systemRole": "system2",
-            "isPlatformManaged": True,
-            "isDefault": False,
-            "badge": "Platform ready",
-            "description": "Fast inference for responsive agent runs.",
-        },
-        {
-            "id": "gemini-3.5-flash",
-            "name": "Gemini 3.5 Flash",
-            "provider": "google",
-            "tier": "fast",
-            "maxTokens": 1000000,
-            "costPer1kInput": 0.000075,
-            "costPer1kOutput": 0.0003,
-            "status": "ready" if has_gemini else "degraded",
-            "systemRole": "system2",
-            "isPlatformManaged": True,
-            "isDefault": False,
-            "badge": "Platform ready",
-            "description": "Long-context processing for large document sets.",
-        },
-        {
-            "id": "gpt-4o",
-            "name": "OpenAI GPT-4o",
-            "provider": "openai",
-            "tier": "powerful",
-            "maxTokens": 128000,
-            "costPer1kInput": 0.0025,
-            "costPer1kOutput": 0.01,
-            "status": "ready" if (has_system_openai or has_user_openai) else "byok_required",
-            "systemRole": "byok",
-            "isPlatformManaged": has_system_openai,
-            "isDefault": False,
-            "badge": "Active (BYOK)" if has_user_openai else ("Platform ready" if has_system_openai else "BYOK required"),
-            "description": "Requires your OpenAI API key. Add it in Workspace Settings." if not (has_system_openai or has_user_openai) else "Advanced reasoning and code generation.",
-        },
-        {
-            "id": "claude-3-5-sonnet-20241022",
-            "name": "Claude 3.5 Sonnet",
-            "provider": "anthropic",
-            "tier": "powerful",
-            "maxTokens": 200000,
-            "costPer1kInput": 0.003,
-            "costPer1kOutput": 0.015,
-            "status": "ready" if (has_system_anthropic or has_user_anthropic) else "byok_required",
-            "systemRole": "byok",
-            "isPlatformManaged": has_system_anthropic,
-            "isDefault": False,
-            "badge": "Active (BYOK)" if has_user_anthropic else ("Platform ready" if has_system_anthropic else "BYOK required"),
-            "description": "Requires your Anthropic API key. Add it in Workspace Settings." if not (has_system_anthropic or has_user_anthropic) else "Strong writing and multi-step reasoning.",
-        },
-    ]
-
-    for m in models:
-        m["healthStatus"] = m["status"]
-        m["health_status"] = m["status"]
-        m["isActive"] = m.get("isDefault", False)
-
-    return {
-        "active_default": "gemma4:31b",
-        "default_model": "gemma4:31b",
-        "defaultModel": "gemma4:31b",
-        "models": models,
-        "total": len(models),
-        "platform_managed_count": sum(1 for m in models if m["isPlatformManaged"]),
-        "byok_required_count": sum(1 for m in models if m["status"] == "byok_required"),
-    }
+    return await build_model_catalog_payload(
+        settings=settings,
+        db=db,
+        user_id=str(user_id) if user_id else None,
+        workspace_id=str(workspace_id) if workspace_id else None,
+    )
 
 
 @router.get("/{agent_id}", response_model=AgentResponse)

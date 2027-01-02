@@ -692,6 +692,7 @@ export interface ChatMessage {
   agentNames?: string[];
   model?: string;
   temperature?: number;
+  reasoningEffort?: string;
   maxTokens?: number;
 }
 
@@ -821,7 +822,16 @@ export const agentApi = {
       costPer1kInput?: number;
       costPer1kOutput?: number;
       healthStatus?: string;
+      status?: string;
       isActive?: boolean;
+      isDefault?: boolean;
+      supportsReasoningEffort?: boolean;
+      isCustom?: boolean;
+      isPlatformManaged?: boolean;
+      cognitiveRole?: string;
+      systemRole?: string;
+      badge?: string;
+      description?: string;
     }>;
     total: number;
     defaultModel: string;
@@ -3458,6 +3468,8 @@ export interface ProviderKeyResponse {
   provider: string;
   keyHint: string;
   keyPrefix: string;
+  baseUrl?: string | null;
+  customModels?: string[] | null;
   isActive: boolean;
   isValid: boolean | null;
   lastValidatedAt: string | null;
@@ -3479,6 +3491,8 @@ export interface EffectiveKeyResponse {
   hasCustomKey: boolean;
   source: 'workspace' | 'user' | 'system' | 'none';
   keyHint: string | null;
+  baseUrl?: string | null;
+  customModels?: string[] | null;
   isValid: boolean | null;
   lastValidatedAt: string | null;
 }
@@ -3500,6 +3514,8 @@ export const providerKeysApi = {
     provider: string;
     api_key: string;
     workspace_id?: string | null;
+    base_url?: string | null;
+    custom_models?: string[] | null;
   }): Promise<ProviderKeyResponse> {
     return apiClient.post<ProviderKeyResponse>('/provider-keys', body);
   },
@@ -3518,7 +3534,12 @@ export const providerKeysApi = {
   },
   update(
     id: string,
-    body: { api_key?: string; is_active?: boolean },
+    body: {
+      api_key?: string;
+      is_active?: boolean;
+      base_url?: string | null;
+      custom_models?: string[] | null;
+    },
   ): Promise<ProviderKeyResponse> {
     return apiClient.patch<ProviderKeyResponse>(`/provider-keys/${id}`, body);
   },

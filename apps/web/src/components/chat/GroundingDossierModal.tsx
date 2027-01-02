@@ -87,7 +87,7 @@ export function GroundingDossierModal({
             Sources checked before answering: workspace documents take priority over saved notes.
           </span>
           {typeof tokenEstimate === 'number' && (
-            <span className="font-mono text-[11px] text-text-muted shrink-0 tabular-nums">
+            <span className="text-xs text-text-muted shrink-0 tabular-nums">
               ~{tokenEstimate.toLocaleString()} tokens
             </span>
           )}
@@ -121,24 +121,24 @@ export function GroundingDossierModal({
                         <Icon size={14} aria-hidden="true" />
                       </div>
                       <span className="text-xs font-semibold text-text truncate">{item.title}</span>
-                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-200 text-text-secondary border border-border shrink-0">
+                      <span className="text-xs px-1.5 py-0.5 rounded bg-surface-200 text-text-secondary border border-border shrink-0">
                         {sourceLabel}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] font-mono text-success-fg bg-success/10 px-1.5 py-0.5 rounded border border-success/20 font-medium tabular-nums">
+                      <span className="text-xs text-success-fg bg-success/10 px-1.5 py-0.5 rounded border border-success/20 font-medium tabular-nums">
                         {scorePct}% match
                       </span>
                       {item.updatedAt && (
-                        <span className="text-[11px] text-text-dim">
+                        <span className="text-xs text-text-dim">
                           {new Date(item.updatedAt).toLocaleDateString()}
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <blockquote className="text-xs text-text font-mono bg-surface-50 p-3 rounded border border-border-subtle whitespace-pre-wrap leading-relaxed">
+                  <blockquote className="text-xs text-text font-mono bg-surface-100 p-3 rounded border border-border-subtle whitespace-pre-wrap leading-relaxed">
                     {item.snippet}
                   </blockquote>
                 </div>

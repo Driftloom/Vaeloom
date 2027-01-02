@@ -57,11 +57,28 @@ const CATEGORIES: Array<{
   { id: 'appearance', label: 'Appearance', icon: SunIcon },
 ];
 
+const VALID_SETTINGS_TABS: readonly SettingsTab[] = [
+  'autonomy',
+  'connectors',
+  'consent',
+  'byok',
+  'privacy',
+  'appearance',
+];
+
 export default function SettingsPage() {
   const params = useParams();
   const workspaceId = params?.['workspaceId'] as string | undefined;
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<SettingsTab>('autonomy');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    if (requested && VALID_SETTINGS_TABS.includes(requested as SettingsTab)) {
+      setActiveTab(requested as SettingsTab);
+    }
+  }, []);
 
   const {
     data: agentsRes,

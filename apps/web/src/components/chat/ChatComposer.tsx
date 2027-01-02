@@ -16,7 +16,7 @@ import { ChatModelSelector } from './ChatModelSelector';
 import { ChatSessionInspectorPopover } from './ChatSessionInspectorPopover';
 import { ChatSquadPopover } from './ChatSquadPopover';
 import { ChatStylePopover } from './ChatStylePopover';
-import type { ChatSkill, MentionTarget, ModelOption, SlashCommand } from './types';
+import type { ChatSkill, MentionTarget, ModelOption, ReasoningEffort, SlashCommand } from './types';
 
 /** Auto-grow ceiling so the composer can never push the transcript off-screen. */
 const MAX_TEXTAREA_PX = 160;
@@ -49,6 +49,9 @@ export interface ChatComposerProps {
   defaultModelsOpen?: boolean;
   temperature?: number;
   onTemperatureChange?: (temp: number) => void;
+  reasoningEffort?: ReasoningEffort;
+  onReasoningEffortChange?: (effort: ReasoningEffort) => void;
+  workspaceId?: string;
   durableMode?: boolean;
   onDurableModeChange?: (v: boolean) => void;
   durableUnavailable?: boolean;
@@ -128,6 +131,9 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
     defaultModelsOpen = false,
     temperature = 0.7,
     onTemperatureChange,
+    reasoningEffort = 'auto',
+    onReasoningEffortChange,
+    workspaceId,
     durableMode = false,
     onDurableModeChange,
     durableUnavailable = false,
@@ -396,7 +402,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
     }`;
 
   const badgeClasses =
-    'flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-200 font-mono text-xs text-text-secondary';
+    'flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-200 text-xs font-medium text-text-secondary';
 
   return (
     <div className="shrink-0 bg-background pb-[env(safe-area-inset-bottom,0px)]">
@@ -621,7 +627,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                 onClick={() => fileInputRef.current?.click()}
                 aria-label="Attach file"
                 title="Attach file"
-                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent text-text-muted transition-colors hover:border-border hover:bg-surface-hover hover:text-text motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40"
+                className="inline-flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent text-text-muted transition-colors hover:border-border hover:bg-surface-hover hover:text-text motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40"
               >
                 <PlusIcon size={16} aria-hidden="true" />
               </button>
@@ -637,7 +643,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                   aria-label="Active agent"
                   title={isAutoAgent ? 'Routing: Auto' : `Routing: @${selectedAgent}`}
                   data-testid="chat-agent-selector-trigger"
-                  className={`inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
+                  className={`inline-flex h-10 min-w-10 sm:h-8 sm:min-w-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors motion-reduce:transition-none focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
                     !isAutoAgent || agentMenuOpen
                       ? 'border-border-strong bg-surface-200 text-text'
                       : 'border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-text'
@@ -726,6 +732,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                   availableModels={availableModels}
                   defaultOpen={defaultModelsOpen}
                   placement="up"
+                  workspaceId={workspaceId}
                 />
               )}
 
@@ -733,6 +740,9 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                 <ChatStylePopover
                   temperature={temperature}
                   onTemperatureChange={onTemperatureChange}
+                  supportsReasoningEffort={Boolean(activeModelOption?.supportsReasoningEffort)}
+                  reasoningEffort={reasoningEffort}
+                  onReasoningEffortChange={onReasoningEffortChange}
                   placement="up"
                 />
               )}
@@ -742,7 +752,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
               {(length > 0 || nearLimit) && (
                 <span
                   aria-live={nearLimit ? 'polite' : undefined}
-                  className={`hidden whitespace-nowrap font-mono text-xs tabular-nums sm:inline ${
+                  className={`hidden whitespace-nowrap text-xs tabular-nums sm:inline ${
                     nearLimit
                       ? 'text-error-fg'
                       : length >= maxLength * 0.75
@@ -776,7 +786,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                   aria-label="Stop generation"
                   title="Stop generating"
                   onClick={onStop}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-error text-error-on-solid transition-opacity hover:opacity-90 motion-reduce:transition-none"
+                  className="flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-error text-error-on-solid transition-opacity hover:opacity-90 motion-reduce:transition-none"
                 >
                   <span className="h-2.5 w-2.5 rounded-xs bg-current" />
                 </button>
@@ -786,7 +796,7 @@ export function ChatComposer(props: ChatComposerProps): React.JSX.Element {
                   aria-label="Send message"
                   onClick={submit}
                   disabled={!canSend}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-action text-action-fg transition-colors hover:bg-action-hover disabled:opacity-40 motion-reduce:transition-none"
+                  className="flex h-10 w-10 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full bg-action text-action-fg transition-colors hover:bg-action-hover disabled:opacity-40 motion-reduce:transition-none"
                 >
                   <ArrowUpIcon size={16} aria-hidden="true" />
                 </button>

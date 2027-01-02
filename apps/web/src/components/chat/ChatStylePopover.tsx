@@ -2,10 +2,15 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckIcon, ChevronDownIcon, ZapIcon } from '@vaeloom/ui-kit';
+import { useAppMode } from '@/hooks/useAppMode';
+import type { ReasoningEffort } from './types';
 
 export interface ChatStylePopoverProps {
   temperature: number;
   onTemperatureChange: (temp: number) => void;
+  supportsReasoningEffort?: boolean;
+  reasoningEffort?: ReasoningEffort;
+  onReasoningEffortChange?: (effort: ReasoningEffort) => void;
   placement?: 'up' | 'down';
 }
 
@@ -30,6 +35,13 @@ const STYLE_PRESETS = [
   },
 ] as const;
 
+const EFFORT_OPTIONS: ReadonlyArray<{ id: ReasoningEffort; label: string }> = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
+];
+
 export function styleLabelForTemp(temp: number): string {
   if (temp <= 0.35) return 'Precise';
   if (temp >= 0.8) return 'Creative';
@@ -39,11 +51,21 @@ export function styleLabelForTemp(temp: number): string {
 export function ChatStylePopover({
   temperature,
   onTemperatureChange,
+  supportsReasoningEffort = false,
+  reasoningEffort = 'auto',
+  onReasoningEffortChange,
   placement = 'up',
 }: ChatStylePopoverProps): React.JSX.Element {
+  const { mode } = useAppMode();
+  const isDevMode = mode === 'developer';
   const [open, setOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(isDevMode);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (isDevMode) setAdvancedOpen(true);
+  }, [isDevMode]);
 
   useEffect(() => {
     if (!open) return;
@@ -81,9 +103,9 @@ export function ChatStylePopover({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`Response style: ${activeLabel}`}
-        title={`Response style: ${activeLabel} (temperature ${temperature.toFixed(2)})`}
+        title={`Response style: ${activeLabel}`}
         data-testid="chat-style-popover-trigger"
-        className={`inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors motion-reduce:transition-none shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
+        className={`inline-flex h-10 min-w-10 sm:h-8 sm:min-w-8 items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors motion-reduce:transition-none shrink-0 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 ${
           open
             ? 'border-border-strong bg-surface-200 text-text'
             : 'border-transparent bg-transparent text-text-secondary hover:border-border hover:bg-surface-hover hover:text-text'
@@ -107,9 +129,7 @@ export function ChatStylePopover({
         >
           <div className="border-b border-border-subtle pb-2 mb-2">
             <h2 className="text-xs font-semibold text-text">Response style</h2>
-            <p className="text-xs text-text-muted mt-0.5">
-              Controls randomness via temperature ({temperature.toFixed(2)}).
-            </p>
+            <p className="text-xs text-text-muted mt-0.5">How focused or creative replies are.</p>
           </div>
 
           <div className="space-y-1">
@@ -139,24 +159,81 @@ export function ChatStylePopover({
             })}
           </div>
 
-          <div className="mt-3 pt-2.5 border-t border-border-subtle">
-            <div className="flex items-center justify-between text-xs mb-1.5">
-              <label htmlFor="chat-temperature-slider" className="font-medium text-text-secondary">
-                Temperature
-              </label>
-              <span className="font-mono text-text tabular-nums">{temperature.toFixed(2)}</span>
+          {supportsReasoningEffort && onReasoningEffortChange && (
+            <div
+              className="mt-3 pt-2.5 border-t border-border-subtle"
+              data-testid="chat-effort-section"
+            >
+              <div className="flex items-center justify-between text-xs mb-1.5">
+                <span className="font-medium text-text-secondary">Effort</span>
+                <span className="text-text-dim">Auto adapts to task</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1 rounded-lg border border-border-subtle bg-surface-100 p-0.5">
+                {EFFORT_OPTIONS.map((opt) => {
+                  const active = reasoningEffort === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onReasoningEffortChange(opt.id)}
+                      className={`rounded-md py-1 text-xs font-medium transition-colors ${
+                        active
+                          ? 'border border-border bg-surface-elevated text-text'
+                          : 'border border-transparent text-text-muted hover:text-text'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <input
-              id="chat-temperature-slider"
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={temperature}
-              onChange={(e) => onTemperatureChange(parseFloat(e.target.value))}
-              className="w-full accent-action cursor-pointer h-1.5 bg-surface-200 rounded-lg"
-              aria-label="Temperature slider"
-            />
+          )}
+
+          <div className="mt-3 pt-2.5 border-t border-border-subtle">
+            <button
+              type="button"
+              onClick={() => setAdvancedOpen((prev) => !prev)}
+              aria-expanded={advancedOpen}
+              data-testid="chat-style-advanced-toggle"
+              className="flex w-full items-center justify-between text-xs font-medium text-text-secondary hover:text-text transition-colors"
+            >
+              <span>Advanced</span>
+              <ChevronDownIcon
+                size={12}
+                className={`text-text-dim transition-transform duration-150 ${advancedOpen ? 'rotate-180' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {advancedOpen && (
+              <div className="mt-2.5" data-testid="chat-style-advanced-panel">
+                <div className="flex items-center justify-between text-xs mb-1.5">
+                  <label
+                    htmlFor="chat-temperature-slider"
+                    className="font-medium text-text-secondary"
+                  >
+                    Temperature
+                  </label>
+                  <span className="text-text tabular-nums">{temperature.toFixed(2)}</span>
+                </div>
+                <input
+                  id="chat-temperature-slider"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={temperature}
+                  onChange={(e) => onTemperatureChange(parseFloat(e.target.value))}
+                  className="w-full accent-action cursor-pointer h-1.5 bg-surface-200 rounded-lg"
+                  aria-label="Temperature slider"
+                />
+                <p className="mt-1.5 text-xs text-text-dim">
+                  Lower values stay consistent; higher values add variety.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
